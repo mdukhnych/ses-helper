@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { Menu } from "lucide-react";
+import { USER_ROLE_LABELS, type UserProfile } from "@ses-helper/shared";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -13,7 +15,11 @@ import {
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Sidebar } from "./sidebar";
 
-export function Header() {
+interface HeaderProps {
+  user: UserProfile;
+}
+
+export function Header({ user }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
   return (
@@ -35,7 +41,7 @@ export function Header() {
             <SheetDescription className="sr-only">
               Меню розділів інформаційної бази
             </SheetDescription>
-            <Sidebar onNavigate={() => setMobileMenuOpen(false)} />
+            <Sidebar user={user} onNavigate={() => setMobileMenuOpen(false)} />
           </SheetContent>
         </Sheet>
 
@@ -45,6 +51,9 @@ export function Header() {
       </div>
 
       <div className="flex items-center gap-2">
+        <Badge variant="outline" className="hidden sm:inline-flex">
+          {USER_ROLE_LABELS[user.role]}
+        </Badge>
         <ThemeToggle />
       </div>
     </header>

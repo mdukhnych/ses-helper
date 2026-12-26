@@ -33,6 +33,8 @@ ses-helper/
 │   └── COMMIT_CHECKLIST.md   # Чекліст перед кожним комітом
 ├── packages/
 │   └── shared/               # @ses-helper/shared: типи, StorageProvider (Supabase/R2), токени теми
+├── supabase/
+│   └── migrations/           # SQL-міграції схеми БД, тригерів і RLS-політик Supabase
 └── apps/
     ├── web/                  # @ses-helper/web: Next.js 16 (App Router), TS, Tailwind v4, shadcn/ui
     └── mobile/               # @ses-helper/mobile: Expo SDK 58 (CNG), Expo Router, NativeWind v4

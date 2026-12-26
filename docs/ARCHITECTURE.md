@@ -20,24 +20,31 @@
 
 ## 2. Web-додаток (`apps/web`)
 
-### Маршрутизація та Layout
-- **Next.js 16 App Router** у `apps/web/src/app/`.
-- `src/app/layout.tsx` встановлює `lang="uk"`, підключає `ThemeProvider` (`next-themes`, `attribute="class"`, підтримка `light` / `dark` / `system`) і обгортає сторінки в адаптивний `AppShell`.
-- `AppShell` (`src/components/layout/app-shell.tsx`):
-  - На екранах `md+` відображається фіксований `Sidebar` (256px) ліворуч.
-  - На мобільних екранах `Sidebar` ховається у висувне меню (`Sheet` / Radix Dialog), яке відкривається з `Header`.
-  - У `Header` розміщено перемикач теми (`ThemeToggle`: Світла / Темна / Системна).
+### Маршрутизація та Layout (Route Groups)
+- **Next.js 16 App Router** у `apps/web/src/app/` розділено на дві Route Groups:
+  - `src/app/layout.tsx` — мінімальний кореневий layout (`lang="uk"`, `ThemeProvider` із підтримкою `light` / `dark` / `system`).
+  - `src/app/(auth)/` — відкриті сторінки без `Sidebar` (центрований layout із перемикачем теми):
+    - `/login` — вхід за Email + Пароль (самостійна реєстрація вимкнена);
+    - `/forgot-password` — запит відновлення пароля на пошту;
+    - `/reset-password` — встановлення нового пароля після переходу за посиланням.
+  - `src/app/auth/callback/route.ts` — обробник PKCE `code` / `token_hash` відновлення пароля; `src/app/auth/deactivated/route.ts` — очищення сесії деактивованого користувача.
+  - `src/app/(app)/` — захищена зона основного додатку:
+    - `src/app/(app)/layout.tsx` викликає `requireActiveUser()` (обгорнутий у `<Suspense>` для сумісності з `cacheComponents: true`) та рендерить адаптивний `AppShell`.
+    - Єдиний рольовий інтерфейс: у `Sidebar` для ролі `admin` автоматично з'являється секція **«Адміністрування»** (`/admin/users`), а надалі — контекстні кнопки редагування прямо на сторінках бази знань.
+    - На екранах `md+` відображається фіксований `Sidebar` (256px) із профілем, роллю й кнопкою «Вийти»; на мобільних — висувне меню (`Sheet`).
 
 ### Дизайн-система
 - Базується на `shadcn/ui` (стиль `new-york`, палітра `neutral`, `components.json` налаштовано під Tailwind v4).
 - У `src/app/globals.css` оголошено `@custom-variant dark (&:is(.dark *));` для коректної роботи класового перемикання тем `next-themes` у Tailwind v4.
 - Кольорові змінні `:root` та `.dark` синхронізовані з `packages/shared/src/config/theme-tokens.ts`.
 
-### Інтеграція Supabase (SSR)
-- `src/lib/supabase/env.ts` — безпечна перевірка публічних змінних середовища (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`). Повертає `null`, якщо `.env.local` ще порожній, тому каркас збирається й працює без падінь.
+### Інтеграція Supabase (SSR + Admin Server Actions)
+- `src/lib/supabase/env.ts` — перевірка публічних (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) і серверного (`SUPABASE_SECRET_KEY`) ключів.
 - `src/lib/supabase/client.ts` — браузерний клієнт (`createBrowserClient`).
 - `src/lib/supabase/server.ts` — серверний клієнт (`createServerClient` із `await cookies()`).
-- `src/lib/supabase/proxy.ts` + `src/proxy.ts` — Next.js 16 Proxy (замінює застарілий `middleware.ts`): оновлює сесію через `supabase.auth.getClaims()` та прокидає cache-headers (`Cache-Control`, `Expires`, `Pragma`) у відповідь, щоб запобігти кешуванню приватних сесій на CDN.
+- `src/lib/supabase/admin.ts` — серверний клієнт із `SUPABASE_SECRET_KEY` (`persistSession: false`) виключно для захищених адмін-операцій (`createUser`, зміна `app_metadata`, `ban_duration`).
+- `src/lib/supabase/auth.ts` — серверні гарди `getCurrentUserProfile()`, `requireActiveUser()`, `requireAdmin()` на базі `supabase.auth.getClaims()`.
+- `src/lib/supabase/proxy.ts` + `src/proxy.ts` — Next.js 16 Proxy: оновлює сесію через `getClaims()`, прокидає cache-headers проти кешування сесії CDN, перенаправляє неавторизованих на `/login`, а авторизованих із `/login` одразу в `/`.
 
 ---
 
@@ -67,10 +74,16 @@
 
 ## 4. База даних, ролі та пошук (Supabase PostgreSQL)
 
-- **Автентифікація:** Supabase Auth (cookies + SSR на Web, `AsyncStorage` на Android).
-- **Ролі (RBAC):** `admin`, `editor`, `reader` (типізовані в `packages/shared/src/types/auth.ts`). Авторизація будуватиметься на таблиці профілів/ролей та `app_metadata` із жорсткими RLS-політиками на кожній таблиці в `public`.
-- **Повнотекстовий пошук:** вбудований PostgreSQL Full-Text Search (`tsvector` + GIN-індекс + `pg_trgm` для неточного пошуку по українському/технічному тексту).
-- **Типізація БД:** після створення таблиць файл `packages/shared/src/types/database.ts` буде автогенеруватись зі схеми Supabase.
+- **Проєкт Supabase:** `ses-helper` (`eu-central-1`, організація `MDukhnych`). Міграції зберігаються в `supabase/migrations/`.
+- **Автентифікація:** Supabase Auth (вхід лише Email + Пароль, публічна реєстрація вимкнена, відновлення пароля через `/forgot-password` → `/auth/callback` → `/reset-password`). Сесія зберігається в cookies (Web) і `AsyncStorage` (Android).
+- **Модель ролей (RBAC) у `public.profiles`:**
+  - `admin` (**Адміністратор**) — повний доступ до бази знань і керування користувачами (`/admin/users`).
+  - `store` (**Магазин**) — доступ до матеріалів магазину та своїх продавців (через `store_id`).
+  - `seller` (**Продавець**) — доступ до матеріалів, дозволених адміністратором; може бути прив'язаний до магазину через `store_id`.
+- **Деактивація користувачів:** поле `is_active` у `public.profiles` + бан у Supabase Auth (`ban_duration: '876000h'`) + серверна перевірка в `requireActiveUser()`.
+- **RLS і приватні функції:** `public.profiles` захищена RLS (`TO authenticated`, доступ для `anon` відкликано). Тригер `private.handle_new_user()` (бере роль лише з `raw_app_meta_data`) та helper-функції `private.is_active_admin()` / `private.is_active_store()` винесено у неекспоновану схему `private`.
+- **Повнотекстовий пошук (наступний етап):** вбудований PostgreSQL Full-Text Search (`tsvector` + GIN-індекс + `pg_trgm`).
+- **Типізація БД:** автогенерований файл `packages/shared/src/types/database.ts`.
 
 ---
 
