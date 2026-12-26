@@ -29,6 +29,7 @@
   - сторінки `/login` (без реєстрації), `/forgot-password`, `/reset-password`, Route Handlers `/auth/callback` та `/auth/deactivated`;
   - оновлено `AppShell` / `Sidebar` / `Header` (профіль, бейдж ролі, кнопка виходу, секція «Адміністрування» лише для `admin`);
   - створено сторінку `/admin/users` із Server Actions для створення користувачів, зміни ролей/магазину та деактивації (`is_active` + Auth ban).
+- Виправлено помилку пререндеру Next.js 16 (`blocking-prerender-current-time`): додано `await io()` та `React.cache` у `getCurrentUserProfile()`.
 
 ### 2026-12-26 — Ініціалізація порожнього каркасу (`v0.1.0`)
 - Створено монорепозиторій на `npm workspaces` (`apps/web`, `apps/mobile`, `packages/shared`).

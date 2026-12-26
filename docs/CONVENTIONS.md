@@ -31,6 +31,7 @@
    - `service_role` / secret key дозволений виключно у серверному коді й ніколи не потрапляє в клієнтський бандл або Git.
 2. **Сесії та перевірка користувача (SSR):**
    - У серверному коді (Next.js `src/proxy.ts`, Server Components, Server Actions, Route Handlers) **завжди** використовуємо `supabase.auth.getClaims()` (або `getUser()`), **ніколи** не довіряємо `supabase.auth.getSession()`.
+   - У Server Components Next.js 16 (з `cacheComponents` та `partialPrefetching`) перед викликами, які читають поточний час (`Date.now()` всередині `getClaims()`), викликаємо `await io()` з `next/cache` за межею `<Suspense>` (реалізовано централізовано в `getCurrentUserProfile()`).
    - У `src/proxy.ts` обов'язково передаємо cache-headers від `@supabase/ssr` у відповідь.
 3. **Ролі та авторизація:**
    - **Ніколи** не використовувати `user_metadata` (`raw_user_meta_data`) у RLS або перевірках прав — користувач може змінити його самостійно. Зберігати ролі у захищених таблицях або `app_metadata`.

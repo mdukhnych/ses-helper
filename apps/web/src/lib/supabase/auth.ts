@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   isUserRole,
@@ -24,33 +26,40 @@ export function mapProfileRow(row: Tables<"profiles">): UserProfile {
 
 /**
  * Повертає профіль поточного авторизованого користувача або null.
- * Для перевірки сесії на сервері використовує `getClaims()` (ніколи не `getSession()`).
+ * Використовує `await io()` перед `getClaims()`, оскільки Next.js 16
+ * (cacheComponents + partialPrefetching) блокує внутрішній `Date.now()` у JWT-перевірці під час пререндеру.
+ * Обгорнуто в `React.cache` для дедуплікації запитів у межах одного рендеру.
  */
-export async function getCurrentUserProfile(): Promise<UserProfile | null> {
-  if (!isSupabaseConfigured()) {
-    return null;
+export const getCurrentUserProfile = cache(
+  async (): Promise<UserProfile | null> => {
+    await io();
+
+    if (!isSupabaseConfigured()) {
+      return null;
+    }
+
+    const supabase = await createClient();
+    const { data: claimsData, error: claimsError } =
+      await supabase.auth.getClaims();
+
+    const userId = claimsData?.claims?.sub;
+    if (claimsError || typeof userId !== "string" || !userId) {
+      return null;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (profileError || !profile) {
+      return null;
+    }
+
+    return mapProfileRow(profile);
   }
-
-  const supabase = await createClient();
-  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-
-  const userId = claimsData?.claims?.sub;
-  if (claimsError || typeof userId !== "string" || !userId) {
-    return null;
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", userId)
-    .maybeSingle();
-
-  if (profileError || !profile) {
-    return null;
-  }
-
-  return mapProfileRow(profile);
-}
+);
 
 /**
  * Гарантує наявність активного авторизованого користувача в захищених маршрутах.
