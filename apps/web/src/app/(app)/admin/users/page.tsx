@@ -2,6 +2,7 @@ import * as React from "react";
 import type { Metadata } from "next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { AdminUsersSkeleton } from "@/components/ui/page-loader";
 import { mapProfileRow, requireAdmin } from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -96,13 +97,7 @@ async function AdminUsersContent() {
 
 export default function AdminUsersPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="text-sm text-muted-foreground">
-          Завантаження списку користувачів...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<AdminUsersSkeleton />}>
       <AdminUsersContent />
     </React.Suspense>
   );

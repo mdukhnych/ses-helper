@@ -12,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { PageSkeleton } from "@/components/ui/page-loader";
 import { requireActiveUser } from "@/lib/supabase/auth";
 import { getActiveStorageProviderType } from "@/lib/supabase/storage";
 
@@ -130,11 +131,7 @@ async function HomeContent() {
 
 export default function HomePage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="text-sm text-muted-foreground">Завантаження...</div>
-      }
-    >
+    <React.Suspense fallback={<PageSkeleton />}>
       <HomeContent />
     </React.Suspense>
   );

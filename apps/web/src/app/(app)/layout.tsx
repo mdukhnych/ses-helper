@@ -1,5 +1,6 @@
 import * as React from "react";
 import { AppShell } from "@/components/layout/app-shell";
+import { AppShellSpinner } from "@/components/ui/page-loader";
 import { requireActiveUser } from "@/lib/supabase/auth";
 
 async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
@@ -13,13 +14,7 @@ export default function AppLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <React.Suspense
-      fallback={
-        <div className="flex min-h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
-          Завантаження SES-helper...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<AppShellSpinner />}>
       <AuthenticatedShell>{children}</AuthenticatedShell>
     </React.Suspense>
   );

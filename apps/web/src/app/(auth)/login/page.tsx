@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { Metadata } from "next";
-import { Card, CardContent } from "@/components/ui/card";
+import { LoginFormSkeleton } from "@/components/ui/page-loader";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = {
@@ -9,15 +9,7 @@ export const metadata: Metadata = {
 
 export default function LoginPage() {
   return (
-    <React.Suspense
-      fallback={
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Завантаження форми входу...
-          </CardContent>
-        </Card>
-      }
-    >
+    <React.Suspense fallback={<LoginFormSkeleton />}>
       <LoginForm />
     </React.Suspense>
   );

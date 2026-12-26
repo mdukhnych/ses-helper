@@ -24,6 +24,7 @@
 - Створено сторінку `/settings` для всіх авторизованих ролей: перегляд профілю, інтерактивний вибір теми (Світла / Темна / Системна), форма зміни пароля з серверною перевіркою поточного пароля (`changePasswordAction`) та кнопка виходу з облікового запису.
 - Очищено `Header` (прибрано перемикач теми) і `Sidebar` (прибрано «Вийти», додано пункт «Налаштування» та клікабельний блок профілю); перемикач теми залишено на екранах авторизації `(auth)`.
 - Встановлено `tw-animate-css` та додано стримані CSS-анімації в `globals.css` (`animate-page-enter`, `animate-card-enter`, `prefers-reduced-motion`) і компоненти `sheet`, `dropdown-menu`, `button`, `card`, `input`, `alert`.
+- Замінено всі текстові фолбеки завантаження на центрований спінер (`AppShellSpinner`) та адаптивні skeleton-заглушки (`Skeleton`, `PageSkeleton`, `SettingsSkeleton`, `AdminUsersSkeleton`, `LoginFormSkeleton`, `(app)/loading.tsx`).
 
 ### 2026-12-27 — Підключення Supabase, БД ролей та авторизація Web (`v0.2.0`)
 - Створено проєкт Supabase **`ses-helper`** в організації `MDukhnych` (`eu-central-1`), підключено URL та publishable key у локальні `apps/web/.env.local` і `apps/mobile/.env`.

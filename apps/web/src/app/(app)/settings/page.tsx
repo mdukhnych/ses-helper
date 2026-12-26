@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { SettingsSkeleton } from "@/components/ui/page-loader";
 import { requireActiveUser } from "@/lib/supabase/auth";
 import { ChangePasswordForm } from "./change-password-form";
 import { ThemeSelector } from "./theme-selector";
@@ -137,13 +138,7 @@ async function SettingsContent() {
 
 export default function SettingsPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="text-sm text-muted-foreground">
-          Завантаження налаштувань...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<SettingsSkeleton />}>
       <SettingsContent />
     </React.Suspense>
   );
