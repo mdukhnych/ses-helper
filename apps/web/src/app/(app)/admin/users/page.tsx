@@ -35,7 +35,7 @@ async function AdminUsersContent() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-page-enter">
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">Адміністрування</Badge>

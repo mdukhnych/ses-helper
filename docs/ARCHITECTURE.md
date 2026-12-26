@@ -30,12 +30,13 @@
   - `src/app/auth/callback/route.ts` — обробник PKCE `code` / `token_hash` відновлення пароля; `src/app/auth/deactivated/route.ts` — очищення сесії деактивованого користувача.
   - `src/app/(app)/` — захищена зона основного додатку:
     - `src/app/(app)/layout.tsx` викликає `requireActiveUser()` (обгорнутий у `<Suspense>` для сумісності з `cacheComponents: true`) та рендерить адаптивний `AppShell`.
-    - Єдиний рольовий інтерфейс: у `Sidebar` для ролі `admin` автоматично з'являється секція **«Адміністрування»** (`/admin/users`), а надалі — контекстні кнопки редагування прямо на сторінках бази знань.
-    - На екранах `md+` відображається фіксований `Sidebar` (256px) із профілем, роллю й кнопкою «Вийти»; на мобільних — висувне меню (`Sheet`).
+    - Єдиний рольовий інтерфейс: у `Sidebar` доступні «Головна» (`/`), «Налаштування» (`/settings`), а для ролі `admin` — секція **«Адміністрування»** (`/admin/users`).
+    - `/settings` — сторінка налаштувань для всіх ролей: перегляд профілю, інтерактивний вибір теми (Світла / Темна / Системна), зміна пароля (з серверною перевіркою поточного пароля) та вихід з облікового запису.
+    - На екранах `md+` відображається фіксований `Sidebar` (256px) із клікабельним блоком профілю (веде в `/settings`); на мобільних — анімоване висувне меню (`Sheet`).
 
-### Дизайн-система
-- Базується на `shadcn/ui` (стиль `new-york`, палітра `neutral`, `components.json` налаштовано під Tailwind v4).
-- У `src/app/globals.css` оголошено `@custom-variant dark (&:is(.dark *));` для коректної роботи класового перемикання тем `next-themes` у Tailwind v4.
+### Дизайн-система та анімації
+- Базується на `shadcn/ui` (стиль `new-york`, палітра `neutral`, `components.json` налаштовано під Tailwind v4) + `tw-animate-css`.
+- У `src/app/globals.css` оголошено `@custom-variant dark (&:is(.dark *));`, класи плавної появи (`animate-page-enter`, `animate-card-enter`) та глобальну підтримку `@media (prefers-reduced-motion: reduce)`.
 - Кольорові змінні `:root` та `.dark` синхронізовані з `packages/shared/src/config/theme-tokens.ts`.
 
 ### Інтеграція Supabase (SSR + Admin Server Actions)

@@ -12,7 +12,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Sidebar } from "./sidebar";
 
 interface HeaderProps {
@@ -51,10 +50,7 @@ export function Header({ user }: HeaderProps) {
       </div>
 
       <div className="flex items-center gap-2">
-        <Badge variant="outline" className="hidden sm:inline-flex">
-          {USER_ROLE_LABELS[user.role]}
-        </Badge>
-        <ThemeToggle />
+        <Badge variant="outline">{USER_ROLE_LABELS[user.role]}</Badge>
       </div>
     </header>
   );

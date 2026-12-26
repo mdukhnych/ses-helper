@@ -22,7 +22,7 @@ export default function AuthLayout({
       </header>
 
       <main className="flex flex-1 items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-sm">{children}</div>
+        <div className="w-full max-w-sm animate-page-enter">{children}</div>
       </main>
     </div>
   );

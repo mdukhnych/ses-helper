@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Home, LogOut, Users } from "lucide-react";
+import { BookOpen, ChevronRight, Home, Settings, Users } from "lucide-react";
 import { USER_ROLE_LABELS, type UserProfile } from "@ses-helper/shared";
-import { signOutAction } from "@/app/(auth)/actions";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +18,11 @@ const mainNavItems = [
     href: "/",
     label: "Головна",
     icon: Home,
+  },
+  {
+    href: "/settings",
+    label: "Налаштування",
+    icon: Settings,
   },
 ];
 
@@ -50,7 +53,10 @@ export function Sidebar({ user, onNavigate }: SidebarProps) {
         </p>
         {mainNavItems.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href;
+          const isActive =
+            item.href === "/"
+              ? pathname === "/"
+              : pathname.startsWith(item.href);
 
           return (
             <Link
@@ -58,13 +64,13 @@ export function Sidebar({ user, onNavigate }: SidebarProps) {
               href={item.href}
               onClick={onNavigate}
               className={cn(
-                "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors",
+                "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-all duration-150 active:scale-[0.99]",
                 isActive
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
-              <Icon className="h-4 w-4 shrink-0" />
+              <Icon className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               <span>{item.label}</span>
             </Link>
           );
@@ -88,13 +94,13 @@ export function Sidebar({ user, onNavigate }: SidebarProps) {
               href="/admin/users"
               onClick={onNavigate}
               className={cn(
-                "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors",
+                "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-all duration-150 active:scale-[0.99]",
                 pathname.startsWith("/admin/users")
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
-              <Users className="h-4 w-4 shrink-0" />
+              <Users className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               <span>Користувачі</span>
             </Link>
           </div>
@@ -103,32 +109,27 @@ export function Sidebar({ user, onNavigate }: SidebarProps) {
 
       <Separator />
 
-      <div className="space-y-3 p-3">
-        <div className="space-y-1 px-1">
-          <p className="truncate text-sm font-medium leading-tight">
-            {user.fullName || user.email}
-          </p>
-          {user.fullName ? (
-            <p className="truncate text-xs text-muted-foreground">
-              {user.email}
+      <div className="p-3">
+        <Link
+          href="/settings"
+          onClick={onNavigate}
+          className="group flex items-center justify-between gap-2 rounded-md p-2 transition-colors duration-150 hover:bg-accent/60"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="truncate text-sm font-medium leading-tight">
+              {user.fullName || user.email}
             </p>
-          ) : null}
-          <div className="pt-0.5">
-            <Badge variant="secondary">{USER_ROLE_LABELS[user.role]}</Badge>
+            {user.fullName ? (
+              <p className="truncate text-xs text-muted-foreground">
+                {user.email}
+              </p>
+            ) : null}
+            <div className="pt-0.5">
+              <Badge variant="secondary">{USER_ROLE_LABELS[user.role]}</Badge>
+            </div>
           </div>
-        </div>
-
-        <form action={signOutAction}>
-          <Button
-            type="submit"
-            variant="outline"
-            size="sm"
-            className="w-full justify-start"
-          >
-            <LogOut className="h-4 w-4" />
-            <span>Вийти</span>
-          </Button>
-        </form>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground" />
+        </Link>
       </div>
     </div>
   );

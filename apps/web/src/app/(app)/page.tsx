@@ -20,7 +20,7 @@ async function HomeContent() {
   const storageProvider = getActiveStorageProviderType();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-page-enter">
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">{USER_ROLE_LABELS[user.role]}</Badge>
@@ -36,7 +36,7 @@ async function HomeContent() {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card>
+        <Card className="animate-card-enter hover:border-foreground/20" style={{ animationDelay: "30ms" }}>
           <CardHeader>
             <div className="flex items-center gap-2 text-muted-foreground">
               <ShieldCheck className="h-4 w-4" />
@@ -54,7 +54,7 @@ async function HomeContent() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="animate-card-enter hover:border-foreground/20" style={{ animationDelay: "70ms" }}>
           <CardHeader>
             <div className="flex items-center gap-2 text-muted-foreground">
               <Database className="h-4 w-4" />
@@ -74,7 +74,10 @@ async function HomeContent() {
         </Card>
 
         {user.role === "admin" ? (
-          <Card className="sm:col-span-2 lg:col-span-1">
+          <Card
+            className="animate-card-enter hover:border-foreground/20 sm:col-span-2 lg:col-span-1"
+            style={{ animationDelay: "110ms" }}
+          >
             <CardHeader>
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Users className="h-4 w-4" />
@@ -98,7 +101,10 @@ async function HomeContent() {
             </CardFooter>
           </Card>
         ) : (
-          <Card className="sm:col-span-2 lg:col-span-1">
+          <Card
+            className="animate-card-enter hover:border-foreground/20 sm:col-span-2 lg:col-span-1"
+            style={{ animationDelay: "110ms" }}
+          >
             <CardHeader>
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Smartphone className="h-4 w-4" />

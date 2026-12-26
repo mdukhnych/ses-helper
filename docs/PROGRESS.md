@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-27
-> **Поточний етап:** `v0.2.0` — Підключення Supabase, БД ролей (`admin`/`store`/`seller`), авторизація та адмін-керування користувачами (Web)
+> **Поточний етап:** `v0.3.0` — Сторінка налаштувань (`/settings`) та стримані CSS-анімації компонентів (Web)
 
 ---
 
@@ -12,13 +12,18 @@
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
 | `supabase/migrations/` | Готово (Auth/RBAC) | Проєкт `ses-helper` (`eu-central-1`), таблиця `public.profiles` (`admin`/`store`/`seller`, `store_id`, `is_active`), `private` RLS-хелпери, Security Advisors: 0 попереджень |
 | `packages/shared` | Готово | Оновлені ролі `admin`/`store`/`seller`, автогенеровані типи `Database`, `StorageProvider` (`SupabaseStorageProvider` + заготовка `R2StorageProvider`), токени Light/Dark |
-| `apps/web` | Готово (Auth + Admin Users) | Next.js 16 App Router, `(auth)` і `(app)` Route Groups, захист маршрутів у `src/proxy.ts`, `/login`, `/forgot-password`, `/reset-password`, `/auth/callback`, `/admin/users` |
+| `apps/web` | Готово (Auth + Settings + Animations) | Next.js 16 App Router, `(auth)` і `(app)`, `/login`, `/forgot-password`, `/reset-password`, `/settings` (тема, зміна пароля, вихід), `/admin/users`, `tw-animate-css` анімації |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4, підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-007, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-27 — Сторінка налаштувань (`/settings`) та анімації компонентів (`v0.3.0`)
+- Створено сторінку `/settings` для всіх авторизованих ролей: перегляд профілю, інтерактивний вибір теми (Світла / Темна / Системна), форма зміни пароля з серверною перевіркою поточного пароля (`changePasswordAction`) та кнопка виходу з облікового запису.
+- Очищено `Header` (прибрано перемикач теми) і `Sidebar` (прибрано «Вийти», додано пункт «Налаштування» та клікабельний блок профілю); перемикач теми залишено на екранах авторизації `(auth)`.
+- Встановлено `tw-animate-css` та додано стримані CSS-анімації в `globals.css` (`animate-page-enter`, `animate-card-enter`, `prefers-reduced-motion`) і компоненти `sheet`, `dropdown-menu`, `button`, `card`, `input`, `alert`.
 
 ### 2026-12-27 — Підключення Supabase, БД ролей та авторизація Web (`v0.2.0`)
 - Створено проєкт Supabase **`ses-helper`** в організації `MDukhnych` (`eu-central-1`), підключено URL та publishable key у локальні `apps/web/.env.local` і `apps/mobile/.env`.

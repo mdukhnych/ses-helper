@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
-  "relative w-full rounded-lg border px-4 py-3 text-sm",
+  "relative w-full rounded-lg border px-4 py-3 text-sm animate-in fade-in-0 slide-in-from-top-1 duration-200",
   {
     variants: {
       variant: {
