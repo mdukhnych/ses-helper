@@ -1,28 +1,29 @@
 import * as React from "react";
 import type { UserProfile } from "@ses-helper/shared";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { AppSidebar } from "./app-sidebar";
 import { Header } from "./header";
-import { Sidebar } from "./sidebar";
 
 interface AppShellProps {
   user: UserProfile;
+  defaultSidebarOpen?: boolean;
   children: React.ReactNode;
 }
 
-export function AppShell({ user, children }: AppShellProps) {
+export function AppShell({
+  user,
+  defaultSidebarOpen = true,
+  children,
+}: AppShellProps) {
   return (
-    <div className="flex min-h-dvh w-full bg-background text-foreground">
-      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-sidebar-border">
-        <div className="sticky top-0 h-dvh">
-          <Sidebar user={user} />
-        </div>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
+    <SidebarProvider defaultOpen={defaultSidebarOpen}>
+      <AppSidebar user={user} />
+      <SidebarInset>
         <Header user={user} />
         <main className="mx-auto w-full max-w-5xl flex-1 p-4 sm:p-6 lg:p-8">
           {children}
         </main>
-      </div>
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

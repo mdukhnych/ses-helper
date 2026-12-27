@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-27
-> **Поточний етап:** `v0.3.1` — Сторінка налаштувань (`/settings`), анімації компонентів та редагування користувачів (`/admin/users`)
+> **Поточний етап:** `v0.4.0` — Новий сайдбар у стилі `shadcn sidebar-07` + `sidebar-08` (`inset` + `collapsible="icon"`) та хлібні крихти (`Breadcrumb`)
 
 ---
 
@@ -12,13 +12,19 @@
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
 | `supabase/migrations/` | Готово (Auth/RBAC) | Проєкт `ses-helper` (`eu-central-1`), таблиця `public.profiles` (`admin`/`store`/`seller`, `store_id`, `is_active`), `private` RLS-хелпери, Security Advisors: 0 попереджень |
 | `packages/shared` | Готово | Оновлені ролі `admin`/`store`/`seller`, автогенеровані типи `Database`, `StorageProvider` (`SupabaseStorageProvider` + заготовка `R2StorageProvider`), токени Light/Dark |
-| `apps/web` | Готово (Auth + Settings + Animations) | Next.js 16 App Router, `(auth)` і `(app)`, `/login`, `/forgot-password`, `/reset-password`, `/settings` (тема, зміна пароля, вихід), `/admin/users`, `tw-animate-css` анімації |
+| `apps/web` | Готово (Auth + Settings + Sidebar) | Next.js 16 App Router, `(auth)` і `(app)`, `/login`, `/forgot-password`, `/reset-password`, `/settings`, `/admin/users`, новий сайдбар (`inset` + `collapsible="icon"` + дерево меню + `Breadcrumb`), `tw-animate-css` анімації |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4, підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-007, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-27 — Новий сайдбар (`shadcn sidebar-07` + `sidebar-08`) та хлібні крихти (`v0.4.0`)
+- Встановлено `@radix-ui/react-collapsible` і `@radix-ui/react-tooltip` у `@ses-helper/web`, додано повний набір CSS-змінних `--sidebar-*` і плавні keyframe-анімації розкриття в `globals.css`.
+- Створено базові UI-примітиви `shadcn/ui`: `use-mobile.ts` (на `useSyncExternalStore`), `collapsible.tsx`, `tooltip.tsx`, `breadcrumb.tsx`, `ui/sidebar.tsx` (із підтримкою `variant="inset"`, `collapsible="icon"`, `SidebarRail`, хоткею `Ctrl+B` / `Cmd+B`, мобільного `Sheet` та збереження стану в cookie `sidebar_state` на сервері).
+- Створено конфігурацію дерева навігації `apps/web/src/config/navigation.ts` і компонент `AppSidebar`: пункти з підпунктами відкриваються акордеоном у розгорнутому режимі та спливаючим `DropdownMenu` у згорнутому режимі іконок; пункти без підпунктів і блок профілю (`NavUser` з ініціалами) працюють як прямі переходи на сторінки (профіль веде в `/settings`). Додано тимчасову демонстраційну структуру розділу «База знань» із підпунктами й прямим пунктом.
+- Перероблено `Header` усередині `SidebarInset`: кнопка `SidebarTrigger`, роздільник, динамічні хлібні крихти `Breadcrumb` і бейдж ролі праворуч.
 
 ### 2026-12-27 — Сторінка налаштувань (`/settings`), анімації та редагування користувачів (`v0.3.1`)
 - Створено сторінку `/settings` для всіх авторизованих ролей: перегляд профілю, інтерактивний вибір теми (Світла / Темна / Системна), форма зміни пароля з серверною перевіркою поточного пароля (`changePasswordAction`) та кнопка виходу з облікового запису.

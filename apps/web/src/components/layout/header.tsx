@@ -1,55 +1,72 @@
 "use client";
 
 import * as React from "react";
-import { Menu } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { USER_ROLE_LABELS, type UserProfile } from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
-import { Sidebar } from "./sidebar";
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { Separator } from "@/components/ui/separator";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { getBreadcrumbs } from "@/config/navigation";
 
 interface HeaderProps {
   user: UserProfile;
 }
 
 export function Header({ user }: HeaderProps) {
-  const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const currentSection = searchParams.get("section");
+  const breadcrumbs = React.useMemo(
+    () => getBreadcrumbs(pathname, currentSection),
+    [pathname, currentSection]
+  );
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-6">
-      <div className="flex items-center gap-2">
-        <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <SheetTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="md:hidden"
-              aria-label="Відкрити навігацію"
-            >
-              <Menu className="h-5 w-5" />
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="left" className="p-0">
-            <SheetTitle className="sr-only">Навігація SES-helper</SheetTitle>
-            <SheetDescription className="sr-only">
-              Меню розділів інформаційної бази
-            </SheetDescription>
-            <Sidebar user={user} onNavigate={() => setMobileMenuOpen(false)} />
-          </SheetContent>
-        </Sheet>
-
-        <span className="text-sm font-semibold tracking-tight md:hidden">
-          SES-helper
-        </span>
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:rounded-t-xl md:px-6">
+      <div className="flex min-w-0 items-center gap-2">
+        <SidebarTrigger className="-ml-1" />
+        <Separator orientation="vertical" className="mr-1 h-4" />
+        <Breadcrumb className="min-w-0">
+          <BreadcrumbList className="flex-nowrap">
+            {breadcrumbs.map((crumb, index) => {
+              const isLast = index === breadcrumbs.length - 1;
+              return (
+                <React.Fragment key={`${crumb.label}-${index}`}>
+                  <BreadcrumbItem
+                    className={isLast ? "min-w-0" : "hidden sm:inline-flex"}
+                  >
+                    {isLast ? (
+                      <BreadcrumbPage className="truncate">
+                        {crumb.label}
+                      </BreadcrumbPage>
+                    ) : crumb.href ? (
+                      <BreadcrumbLink asChild>
+                        <Link href={crumb.href}>{crumb.label}</Link>
+                      </BreadcrumbLink>
+                    ) : (
+                      <span>{crumb.label}</span>
+                    )}
+                  </BreadcrumbItem>
+                  {!isLast ? (
+                    <BreadcrumbSeparator className="hidden sm:list-item" />
+                  ) : null}
+                </React.Fragment>
+              );
+            })}
+          </BreadcrumbList>
+        </Breadcrumb>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <Badge variant="outline">{USER_ROLE_LABELS[user.role]}</Badge>
       </div>
     </header>
