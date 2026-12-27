@@ -14,19 +14,43 @@ export interface AdminActionState {
 const MISSING_SECRET_MESSAGE =
   "Для цієї дії додайте SUPABASE_SECRET_KEY у apps/web/.env.local (Project Settings -> API Keys -> Secret keys) і перезапустіть dev-сервер.";
 
-function mapAdminCreateError(message: string): string {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_FULL_NAME_LENGTH = 120;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+function mapAdminUserError(
+  message: string,
+  operation: "create" | "update"
+): string {
   const normalized = message.toLowerCase();
   if (
     normalized.includes("already been registered") ||
     normalized.includes("already exists") ||
-    normalized.includes("duplicate")
+    normalized.includes("email_exists") ||
+    normalized.includes("duplicate") ||
+    normalized.includes("unique")
   ) {
     return "Користувач із такою електронною поштою вже існує.";
   }
-  if (normalized.includes("password")) {
+  if (
+    normalized.includes("invalid email") ||
+    normalized.includes("unable to validate email")
+  ) {
+    return "Вкажіть коректну електронну пошту.";
+  }
+  if (operation === "create" && normalized.includes("password")) {
     return "Пароль не відповідає вимогам безпеки (мінімум 8 символів).";
   }
-  return `Не вдалося створити користувача: ${message}`;
+  return operation === "create"
+    ? `Не вдалося створити користувача: ${message}`
+    : `Не вдалося оновити дані користувача: ${message}`;
 }
 
 export async function createUserAction(
@@ -42,13 +66,21 @@ export async function createUserAction(
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
-  const fullName = String(formData.get("fullName") ?? "").trim() || null;
+  const rawFullName = String(formData.get("fullName") ?? "").trim();
+  const fullName = rawFullName || null;
   const password = String(formData.get("password") ?? "");
   const rawRole = String(formData.get("role") ?? "seller");
   const rawStoreId = String(formData.get("storeId") ?? "").trim() || null;
 
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email || !EMAIL_REGEX.test(email)) {
     return { status: "error", message: "Вкажіть коректну електронну пошту." };
+  }
+
+  if (rawFullName.length > MAX_FULL_NAME_LENGTH) {
+    return {
+      status: "error",
+      message: `Ім'я або назва не може перевищувати ${MAX_FULL_NAME_LENGTH} символів.`,
+    };
   }
 
   if (password.length < 8) {
@@ -92,7 +124,10 @@ export async function createUserAction(
   if (createError || !created.user) {
     return {
       status: "error",
-      message: mapAdminCreateError(createError?.message ?? "unknown_error"),
+      message: mapAdminUserError(
+        createError?.message ?? "unknown_error",
+        "create"
+      ),
     };
   }
 
@@ -131,6 +166,11 @@ export async function updateUserProfileAction(
   }
 
   const userId = String(formData.get("userId") ?? "").trim();
+  const email = String(formData.get("email") ?? "")
+    .trim()
+    .toLowerCase();
+  const rawFullName = String(formData.get("fullName") ?? "").trim();
+  const fullName = rawFullName || null;
   const rawRole = String(formData.get("role") ?? "");
   const rawStoreId = String(formData.get("storeId") ?? "").trim() || null;
 
@@ -138,15 +178,39 @@ export async function updateUserProfileAction(
     return { status: "error", message: "Некоректні параметри оновлення." };
   }
 
-  if (userId === currentAdmin.id && rawRole !== "admin") {
+  if (!email || !EMAIL_REGEX.test(email)) {
+    return { status: "error", message: "Вкажіть коректну електронну пошту." };
+  }
+
+  if (rawFullName.length > MAX_FULL_NAME_LENGTH) {
     return {
       status: "error",
-      message: "Ви не можете зняти роль адміністратора з власного облікового запису.",
+      message: `Ім'я або назва не може перевищувати ${MAX_FULL_NAME_LENGTH} символів.`,
     };
   }
 
-  const storeId = rawRole === "seller" && rawStoreId !== userId ? rawStoreId : null;
+  if (userId === currentAdmin.id && rawRole !== "admin") {
+    return {
+      status: "error",
+      message:
+        "Ви не можете зняти роль адміністратора з власного облікового запису.",
+    };
+  }
+
+  const storeId =
+    rawRole === "seller" && rawStoreId !== userId ? rawStoreId : null;
   const supabaseAdmin = createAdminClient();
+
+  const { data: existingProfile, error: existingProfileError } =
+    await supabaseAdmin
+      .from("profiles")
+      .select("id, email, full_name, role, store_id")
+      .eq("id", userId)
+      .maybeSingle();
+
+  if (existingProfileError || !existingProfile) {
+    return { status: "error", message: "Користувача не знайдено." };
+  }
 
   if (storeId) {
     const { data: storeProfile } = await supabaseAdmin
@@ -163,35 +227,123 @@ export async function updateUserProfileAction(
     }
   }
 
-  const { error: authUpdateError } =
-    await supabaseAdmin.auth.admin.updateUserById(userId, {
-      app_metadata: { role: rawRole },
-    });
+  const emailChanged = email !== existingProfile.email.trim().toLowerCase();
+  const fullNameChanged = fullName !== existingProfile.full_name;
+  const roleChanged = rawRole !== existingProfile.role;
+  const storeChanged = storeId !== existingProfile.store_id;
 
-  if (authUpdateError) {
-    return {
-      status: "error",
-      message: `Не вдалося оновити метадані Auth: ${authUpdateError.message}`,
+  if (!emailChanged && !fullNameChanged && !roleChanged && !storeChanged) {
+    return { status: "success", message: "Змін не виявлено." };
+  }
+
+  if (emailChanged) {
+    const { data: duplicateProfile } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .ilike("email", escapeLikePattern(email))
+      .neq("id", userId)
+      .maybeSingle();
+
+    if (duplicateProfile) {
+      return {
+        status: "error",
+        message: "Користувач із такою електронною поштою вже існує.",
+      };
+    }
+  }
+
+  const needsAuthUpdate = emailChanged || fullNameChanged || roleChanged;
+  let previousAuthEmail: string | undefined;
+  let previousAppMetadata: Record<string, unknown> = {};
+  let previousUserMetadata: Record<string, unknown> = {};
+
+  if (needsAuthUpdate) {
+    const { data: authUserData, error: getAuthUserError } =
+      await supabaseAdmin.auth.admin.getUserById(userId);
+
+    if (getAuthUserError || !authUserData.user) {
+      return {
+        status: "error",
+        message:
+          "Не вдалося отримати обліковий запис у системі автентифікації.",
+      };
+    }
+
+    previousAuthEmail = authUserData.user.email;
+    previousAppMetadata = isPlainRecord(authUserData.user.app_metadata)
+      ? authUserData.user.app_metadata
+      : {};
+    previousUserMetadata = isPlainRecord(authUserData.user.user_metadata)
+      ? authUserData.user.user_metadata
+      : {};
+
+    const authAttributes: {
+      email?: string;
+      email_confirm?: boolean;
+      app_metadata: Record<string, unknown>;
+      user_metadata: Record<string, unknown>;
+    } = {
+      app_metadata: {
+        ...previousAppMetadata,
+        role: rawRole,
+      },
+      user_metadata: {
+        ...previousUserMetadata,
+        full_name: fullName,
+      },
     };
+
+    if (emailChanged) {
+      authAttributes.email = email;
+      authAttributes.email_confirm = true;
+    }
+
+    const { error: authUpdateError } =
+      await supabaseAdmin.auth.admin.updateUserById(userId, authAttributes);
+
+    if (authUpdateError) {
+      return {
+        status: "error",
+        message: mapAdminUserError(authUpdateError.message, "update"),
+      };
+    }
   }
 
   const { error: profileError } = await supabaseAdmin
     .from("profiles")
     .update({
+      email,
+      full_name: fullName,
       role: rawRole,
       store_id: storeId,
     })
     .eq("id", userId);
 
   if (profileError) {
+    if (needsAuthUpdate) {
+      await supabaseAdmin.auth.admin.updateUserById(userId, {
+        ...(emailChanged && previousAuthEmail
+          ? { email: previousAuthEmail, email_confirm: true }
+          : {}),
+        app_metadata: previousAppMetadata,
+        user_metadata: previousUserMetadata,
+      });
+    }
+
     return {
       status: "error",
-      message: `Не вдалося оновити профіль: ${profileError.message}`,
+      message: mapAdminUserError(profileError.message, "update"),
     };
   }
 
+  revalidatePath("/", "layout");
   revalidatePath("/admin/users");
-  return { status: "success", message: "Зміни збережено." };
+  return {
+    status: "success",
+    message: emailChanged
+      ? `Дані користувача оновлено. Нова пошта для входу: ${email}.`
+      : "Дані користувача оновлено.",
+  };
 }
 
 export async function toggleUserActiveAction(

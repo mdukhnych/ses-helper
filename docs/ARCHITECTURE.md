@@ -43,7 +43,7 @@
 - `src/lib/supabase/env.ts` — перевірка публічних (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) і серверного (`SUPABASE_SECRET_KEY`) ключів.
 - `src/lib/supabase/client.ts` — браузерний клієнт (`createBrowserClient`).
 - `src/lib/supabase/server.ts` — серверний клієнт (`createServerClient` із `await cookies()`).
-- `src/lib/supabase/admin.ts` — серверний клієнт із `SUPABASE_SECRET_KEY` (`persistSession: false`) виключно для захищених адмін-операцій (`createUser`, зміна `app_metadata`, `ban_duration`).
+- `src/lib/supabase/admin.ts` — серверний клієнт із `SUPABASE_SECRET_KEY` (`persistSession: false`) виключно для захищених адмін-операцій (`createUser`, `getUserById`, `updateUserById`: зміна email із `email_confirm: true`, `user_metadata`, `app_metadata`, `ban_duration`).
 - `src/lib/supabase/auth.ts` — серверні гарди `getCurrentUserProfile()`, `requireActiveUser()`, `requireAdmin()` на базі `supabase.auth.getClaims()`.
 - `src/lib/supabase/proxy.ts` + `src/proxy.ts` — Next.js 16 Proxy: оновлює сесію через `getClaims()`, прокидає cache-headers проти кешування сесії CDN, перенаправляє неавторизованих на `/login`, а авторизованих із `/login` одразу в `/`.
 

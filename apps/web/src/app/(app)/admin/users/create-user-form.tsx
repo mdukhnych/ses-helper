@@ -95,6 +95,7 @@ export function CreateUserForm({
                 id="create-fullname"
                 name="fullName"
                 type="text"
+                maxLength={120}
                 placeholder="Напр. Магазин №1 або Олександр"
                 disabled={isPending || !adminConfigured}
               />
