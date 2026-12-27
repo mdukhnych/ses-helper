@@ -120,7 +120,10 @@ export function SearchCommand({ role }: SearchCommandProps) {
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+      if (
+        (event.key?.toLowerCase() === "k" || event.code === "KeyK") &&
+        (event.metaKey || event.ctrlKey)
+      ) {
         event.preventDefault();
         setOpen((prev) => {
           const next = !prev;

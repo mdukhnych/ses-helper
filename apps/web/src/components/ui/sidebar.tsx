@@ -97,7 +97,8 @@ const SidebarProvider = React.forwardRef<HTMLDivElement, SidebarProviderProps>(
     React.useEffect(() => {
       const handleKeyDown = (event: KeyboardEvent) => {
         if (
-          event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT &&
+          (event.key?.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT ||
+            event.code === "KeyB") &&
           (event.metaKey || event.ctrlKey)
         ) {
           event.preventDefault();
