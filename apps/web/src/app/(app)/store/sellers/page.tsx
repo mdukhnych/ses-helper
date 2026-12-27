@@ -162,6 +162,11 @@ async function StoreSellersContent() {
                       <Badge variant="secondary">
                         {USER_ROLE_LABELS[seller.role]}
                       </Badge>
+                      {seller.employee?.positionName ? (
+                        <Badge variant="outline">
+                          {seller.employee.positionName}
+                        </Badge>
+                      ) : null}
                       <Badge
                         variant="outline"
                         className={

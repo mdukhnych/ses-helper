@@ -5,6 +5,7 @@ import { Eye, EyeOff, Loader2, RefreshCw, UserPlus } from "lucide-react";
 import {
   USER_ROLES,
   USER_ROLE_LABELS,
+  type PositionItem,
   type UserRole,
 } from "@ses-helper/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -39,11 +40,13 @@ export interface StoreOption {
 
 interface CreateUserFormProps {
   stores: StoreOption[];
+  positions: PositionItem[];
   adminConfigured: boolean;
 }
 
 export function CreateUserForm({
   stores,
+  positions,
   adminConfigured,
 }: CreateUserFormProps) {
   const [role, setRole] = React.useState<UserRole>("seller");
@@ -286,6 +289,29 @@ export function CreateUserForm({
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-position">Посада</Label>
+                  <select
+                    id="create-position"
+                    name="positionId"
+                    defaultValue=""
+                    disabled={disabled}
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="">Не вказано</option>
+                    {positions.map((position) => (
+                      <option key={position.id} value={position.id}>
+                        {position.name}
+                      </option>
+                    ))}
+                  </select>
+                  {positions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Спочатку додайте посади через кнопку «Посади» вгорі.
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="space-y-2">

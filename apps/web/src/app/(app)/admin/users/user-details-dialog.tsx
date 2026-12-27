@@ -153,6 +153,11 @@ export function UserDetailsDialog({
                   value={profile.employee?.firstName}
                 />
                 <DetailItem
+                  label="Посада"
+                  value={profile.employee?.positionName}
+                  icon={Briefcase}
+                />
+                <DetailItem
                   label="Телефон"
                   value={profile.employee?.phone}
                   icon={Phone}
@@ -203,7 +208,9 @@ export function UserDetailsDialog({
                           {emp.fullName || emp.email}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {emp.employee?.phone || emp.email}
+                          {[emp.employee?.positionName, emp.employee?.phone || emp.email]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">

@@ -6,6 +6,7 @@ import {
   USER_ROLES,
   USER_ROLE_LABELS,
   formatUaPhoneInput,
+  type PositionItem,
   type UserProfile,
   type UserRole,
 } from "@ses-helper/shared";
@@ -33,6 +34,7 @@ interface EditUserDialogProps {
   profile: UserProfile;
   isCurrentUser: boolean;
   stores: StoreOption[];
+  positions: PositionItem[];
   adminConfigured: boolean;
   onSuccess: (message: string) => void;
 }
@@ -41,6 +43,7 @@ interface EditUserFormProps {
   profile: UserProfile;
   isCurrentUser: boolean;
   stores: StoreOption[];
+  positions: PositionItem[];
   adminConfigured: boolean;
   onPendingChange: (pending: boolean) => void;
   onCancel: () => void;
@@ -51,6 +54,7 @@ function EditUserForm({
   profile,
   isCurrentUser,
   stores,
+  positions,
   adminConfigured,
   onPendingChange,
   onCancel,
@@ -87,6 +91,9 @@ function EditUserForm({
   );
   const [hiredAt, setHiredAt] = React.useState(profile.employee?.hiredAt ?? "");
   const [storeId, setStoreId] = React.useState(profile.employee?.storeId ?? "");
+  const [positionId, setPositionId] = React.useState(
+    profile.employee?.positionId ?? ""
+  );
   const [residentialAddress, setResidentialAddress] = React.useState(
     profile.employee?.residentialAddress ?? ""
   );
@@ -132,6 +139,7 @@ function EditUserForm({
       (birthDate.trim() || null) !== (profile.employee?.birthDate ?? null) ||
       (hiredAt.trim() || null) !== (profile.employee?.hiredAt ?? null) ||
       (storeId || null) !== (profile.employee?.storeId ?? null) ||
+      (positionId || null) !== (profile.employee?.positionId ?? null) ||
       (residentialAddress.trim() || null) !==
         (profile.employee?.residentialAddress ?? null)
     );
@@ -150,6 +158,7 @@ function EditUserForm({
     birthDate,
     hiredAt,
     storeId,
+    positionId,
     residentialAddress,
   ]);
 
@@ -369,6 +378,25 @@ function EditUserForm({
           </div>
 
           <div className="space-y-2">
+            <Label htmlFor={`edit-position-${profile.id}`}>Посада</Label>
+            <select
+              id={`edit-position-${profile.id}`}
+              name="positionId"
+              value={positionId}
+              onChange={(event) => setPositionId(event.target.value)}
+              disabled={disabled}
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="">Не вказано</option>
+              {positions.map((position) => (
+                <option key={position.id} value={position.id}>
+                  {position.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2">
             <Label htmlFor={`edit-birth-date-${profile.id}`}>
               Дата народження
             </Label>
@@ -448,6 +476,7 @@ export function EditUserDialog({
   profile,
   isCurrentUser,
   stores,
+  positions,
   adminConfigured,
   onSuccess,
 }: EditUserDialogProps) {
@@ -493,6 +522,7 @@ export function EditUserDialog({
           profile={profile}
           isCurrentUser={isCurrentUser}
           stores={stores}
+          positions={positions}
           adminConfigured={adminConfigured}
           onPendingChange={setIsPending}
           onCancel={() => setOpen(false)}

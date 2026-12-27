@@ -128,6 +128,10 @@ async function SettingsContent() {
                   value={user.employee?.lastName}
                 />
                 <ProfileRow label="Ім'я" value={user.employee?.firstName} />
+                <ProfileRow
+                  label="Посада"
+                  value={user.employee?.positionName}
+                />
                 <ProfileRow label="Телефон" value={user.employee?.phone} />
                 <ProfileRow
                   label="Магазин"

@@ -9,6 +9,7 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
+import { createClient } from "@/lib/supabase/server";
 
 export interface AdminActionState {
   status: "idle" | "success" | "error";
@@ -22,6 +23,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_NAME_LENGTH = 80;
 const MAX_STORE_NAME_LENGTH = 120;
+const MAX_POSITION_NAME_LENGTH = 80;
 const MAX_ADDRESS_LENGTH = 250;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -310,6 +312,7 @@ export async function createUserAction(
   }
 
   const storeId = String(formData.get("storeId") ?? "").trim() || null;
+  const positionId = String(formData.get("positionId") ?? "").trim() || null;
 
   if (storeId) {
     const { data: storeRow } = await supabaseAdmin
@@ -322,6 +325,21 @@ export async function createUserAction(
       return {
         status: "error",
         message: "Обраний магазин не знайдено.",
+      };
+    }
+  }
+
+  if (positionId) {
+    const { data: positionRow } = await supabaseAdmin
+      .from("positions")
+      .select("id")
+      .eq("id", positionId)
+      .maybeSingle();
+
+    if (!positionRow) {
+      return {
+        status: "error",
+        message: "Обрану посаду не знайдено.",
       };
     }
   }
@@ -378,6 +396,7 @@ export async function createUserAction(
         birth_date: birthDate.value,
         hired_at: hiredAt.value,
         store_id: storeId,
+        position_id: positionId,
         residential_address: residentialAddress.value,
       },
       { onConflict: "profile_id" }
@@ -463,6 +482,7 @@ export async function updateUserProfileAction(
     birth_date: string | null;
     hired_at: string | null;
     store_id: string | null;
+    position_id: string | null;
     residential_address: string | null;
   } | null = null;
   let userMetadataPatch: Record<string, unknown> = {};
@@ -592,6 +612,7 @@ export async function updateUserProfileAction(
 
     const rawStoreId = String(formData.get("storeId") ?? "").trim() || null;
     const storeId = rawStoreId !== userId ? rawStoreId : null;
+    const positionId = String(formData.get("positionId") ?? "").trim() || null;
 
     if (storeId) {
       const { data: storeRow } = await supabaseAdmin
@@ -608,6 +629,21 @@ export async function updateUserProfileAction(
       }
     }
 
+    if (positionId) {
+      const { data: positionRow } = await supabaseAdmin
+        .from("positions")
+        .select("id")
+        .eq("id", positionId)
+        .maybeSingle();
+
+      if (!positionRow) {
+        return {
+          status: "error",
+          message: "Обрану посаду не знайдено.",
+        };
+      }
+    }
+
     displayName = formatEmployeeFullName(lastName, firstName);
     employeePayload = {
       last_name: lastName,
@@ -616,6 +652,7 @@ export async function updateUserProfileAction(
       birth_date: birthDate.value,
       hired_at: hiredAt.value,
       store_id: storeId,
+      position_id: positionId,
       residential_address: residentialAddress.value,
     };
     userMetadataPatch = {
@@ -842,4 +879,134 @@ export async function toggleUserActiveAction(
       ? "Користувача активовано."
       : "Користувача деактивовано.",
   };
+}
+
+export async function createPositionAction(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  await requireAdmin();
+
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) {
+    return { status: "error", message: "Вкажіть назву посади." };
+  }
+  if (name.length > MAX_POSITION_NAME_LENGTH) {
+    return {
+      status: "error",
+      message: `Назва посади не може перевищувати ${MAX_POSITION_NAME_LENGTH} символів.`,
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: duplicate } = await supabase
+    .from("positions")
+    .select("id")
+    .ilike("name", escapeLikePattern(name))
+    .maybeSingle();
+
+  if (duplicate) {
+    return { status: "error", message: "Така посада вже існує." };
+  }
+
+  const { error } = await supabase.from("positions").insert({ name });
+  if (error) {
+    if (error.message.toLowerCase().includes("duplicate") || error.message.toLowerCase().includes("unique")) {
+      return { status: "error", message: "Така посада вже існує." };
+    }
+    return {
+      status: "error",
+      message: `Не вдалося створити посаду: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/admin/users");
+  revalidatePath("/store/sellers");
+  revalidatePath("/settings");
+  return { status: "success", message: `Посаду «${name}» додано.` };
+}
+
+export async function updatePositionAction(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  await requireAdmin();
+
+  const positionId = String(formData.get("positionId") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+
+  if (!positionId) {
+    return { status: "error", message: "Не вказано посаду." };
+  }
+  if (!name) {
+    return { status: "error", message: "Вкажіть назву посади." };
+  }
+  if (name.length > MAX_POSITION_NAME_LENGTH) {
+    return {
+      status: "error",
+      message: `Назва посади не може перевищувати ${MAX_POSITION_NAME_LENGTH} символів.`,
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: duplicate } = await supabase
+    .from("positions")
+    .select("id")
+    .ilike("name", escapeLikePattern(name))
+    .neq("id", positionId)
+    .maybeSingle();
+
+  if (duplicate) {
+    return { status: "error", message: "Посада з такою назвою вже існує." };
+  }
+
+  const { error } = await supabase
+    .from("positions")
+    .update({ name })
+    .eq("id", positionId);
+
+  if (error) {
+    if (error.message.toLowerCase().includes("duplicate") || error.message.toLowerCase().includes("unique")) {
+      return { status: "error", message: "Посада з такою назвою вже існує." };
+    }
+    return {
+      status: "error",
+      message: `Не вдалося оновити посаду: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/admin/users");
+  revalidatePath("/store/sellers");
+  revalidatePath("/settings");
+  return { status: "success", message: `Посаду оновлено на «${name}».` };
+}
+
+export async function deletePositionAction(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  await requireAdmin();
+
+  const positionId = String(formData.get("positionId") ?? "").trim();
+  if (!positionId) {
+    return { status: "error", message: "Не вказано посаду." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("positions")
+    .delete()
+    .eq("id", positionId);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити посаду: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/admin/users");
+  revalidatePath("/store/sellers");
+  revalidatePath("/settings");
+  return { status: "success", message: "Посаду видалено." };
 }

@@ -24,6 +24,7 @@ export type Database = {
           hired_at: string | null;
           last_name: string;
           phone: string | null;
+          position_id: string | null;
           profile_id: string;
           residential_address: string | null;
           store_id: string | null;
@@ -37,6 +38,7 @@ export type Database = {
           hired_at?: string | null;
           last_name?: string;
           phone?: string | null;
+          position_id?: string | null;
           profile_id: string;
           residential_address?: string | null;
           store_id?: string | null;
@@ -49,12 +51,20 @@ export type Database = {
           hired_at?: string | null;
           last_name?: string;
           phone?: string | null;
+          position_id?: string | null;
           profile_id?: string;
           residential_address?: string | null;
           store_id?: string | null;
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "employee_profiles_position_id_fkey";
+            columns: ["position_id"];
+            isOneToOne: false;
+            referencedRelation: "positions";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "employee_profiles_profile_id_fkey";
             columns: ["profile_id"];
@@ -119,6 +129,28 @@ export type Database = {
             referencedColumns: ["profile_id"];
           },
         ];
+      };
+      positions: {
+        Row: {
+          created_at: string;
+          id: string;
+          name: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          name: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          name?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
       profiles: {
         Row: {

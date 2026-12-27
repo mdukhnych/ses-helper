@@ -84,10 +84,11 @@
 - **Модель користувачів і ролей (RBAC, нормалізована 1:1 схема):**
   - `public.profiles` — спільна базова таблиця облікових записів (`id`, `email`, кешоване `full_name`, `role`: `admin | store | seller`, `is_active`).
   - `public.store_profiles` — дані магазинів (`profile_id`, `store_name`, `work_phone`, `corporate_phone`, `address`, `opened_at`).
-  - `public.employee_profiles` — дані працівників (`seller` та `admin`: `profile_id`, `last_name`, `first_name`, `phone`, `birth_date`, `hired_at`, `store_id` → `store_profiles`, `residential_address`).
+  - `public.positions` — довідник посад працівників (`id`, унікальна `name`), яким керує `admin` на `/admin/users`.
+  - `public.employee_profiles` — дані працівників (`seller` та `admin`: `profile_id`, `last_name`, `first_name`, `phone`, `birth_date`, `hired_at`, `store_id` → `store_profiles`, `position_id` → `positions`, `residential_address`).
   - `public.orders` — базова таблиця замовлень працівників (`id`, `order_number`, `title`, `status`, `seller_id` → `employee_profiles`, `store_id` → `store_profiles`).
 - **Деактивація користувачів:** поле `is_active` у `public.profiles` + бан у Supabase Auth (`ban_duration: '876000h'`) + серверна перевірка в `requireActiveUser()`.
-- **RLS і приватні функції:** усі таблиці `public` захищені RLS (`TO authenticated`, доступ для `anon` відкликано). Тригер `private.handle_new_user()` (бере роль лише з `raw_app_meta_data`) та helper-функції `private.is_active_admin()`, `private.is_active_store()`, `private.is_employee_of_current_store()`, `private.current_user_store_id()` винесено в неекспоновану схему `private`.
+- **RLS і приватні функції:** усі таблиці `public` захищені RLS (`TO authenticated`, доступ для `anon` відкликано). Тригер `private.handle_new_user()` (бере роль лише з `raw_app_meta_data`) та helper-функції `private.is_active_user()`, `private.is_active_admin()`, `private.is_active_store()`, `private.is_employee_of_current_store()`, `private.current_user_store_id()` винесено в неекспоновану схему `private`.
 - **Повнотекстовий пошук (наступний етап):** вбудований PostgreSQL Full-Text Search (`tsvector` + GIN-індекс + `pg_trgm`).
 - **Типізація БД:** автогенерований файл `packages/shared/src/types/database.ts`.
 

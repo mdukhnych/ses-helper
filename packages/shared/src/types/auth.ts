@@ -44,6 +44,13 @@ export interface AssignedStoreSummary {
   openedAt: string | null;
 }
 
+export interface PositionItem {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface EmployeeDetails {
   lastName: string;
   firstName: string;
@@ -51,6 +58,8 @@ export interface EmployeeDetails {
   birthDate: string | null;
   hiredAt: string | null;
   storeId: string | null;
+  positionId: string | null;
+  positionName: string | null;
   residentialAddress: string | null;
 }
 

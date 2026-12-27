@@ -7,6 +7,7 @@ import { AdminUsersSkeleton } from "@/components/ui/page-loader";
 import {
   PROFILE_WITH_DETAILS_SELECT,
   mapOrderRow,
+  mapPositionRow,
   mapProfileRow,
   requireAdmin,
   type ProfileWithDetailsRow,
@@ -14,6 +15,7 @@ import {
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { CreateUserForm, type StoreOption } from "./create-user-form";
+import { ManagePositionsDialog } from "./manage-positions-dialog";
 import { UsersList } from "./users-list";
 
 export const metadata: Metadata = {
@@ -25,21 +27,24 @@ async function AdminUsersContent() {
   const adminConfigured = isSupabaseAdminConfigured();
 
   const supabase = await createClient();
-  const [{ data: profileRows }, { data: orderRows }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select(PROFILE_WITH_DETAILS_SELECT)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false }),
-  ]);
+  const [{ data: profileRows }, { data: orderRows }, { data: positionRows }] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select(PROFILE_WITH_DETAILS_SELECT)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("orders")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase.from("positions").select("*").order("name", { ascending: true }),
+    ]);
 
   const profiles = ((profileRows ?? []) as unknown as ProfileWithDetailsRow[]).map(
     mapProfileRow
   );
   const orders = (orderRows ?? []).map(mapOrderRow);
+  const positions = (positionRows ?? []).map(mapPositionRow);
 
   const stores: StoreOption[] = profiles
     .filter((item) => item.role === "store")
@@ -57,12 +62,18 @@ async function AdminUsersContent() {
   }
 
   const employeesByStoreId: Record<string, UserProfile[]> = {};
+  const employeeCountByPositionId: Record<string, number> = {};
   for (const profile of profiles) {
     const storeId = profile.employee?.storeId;
     if (profile.role !== "store" && storeId) {
       const list = employeesByStoreId[storeId] ?? [];
       list.push(profile);
       employeesByStoreId[storeId] = list;
+    }
+    const positionId = profile.employee?.positionId;
+    if (profile.role !== "store" && positionId) {
+      employeeCountByPositionId[positionId] =
+        (employeeCountByPositionId[positionId] ?? 0) + 1;
     }
   }
 
@@ -75,19 +86,28 @@ async function AdminUsersContent() {
 
   return (
     <div className="space-y-6 animate-page-enter">
-      <section className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="secondary">Адміністрування</Badge>
-          <Badge variant="outline">Всього: {counts.total}</Badge>
-          <Badge variant="outline">Магазини: {counts.store}</Badge>
-          <Badge variant="outline">Продавці: {counts.seller}</Badge>
-          <Badge variant="outline">Адміни: {counts.admin}</Badge>
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">Адміністрування</Badge>
+            <Badge variant="outline">Всього: {counts.total}</Badge>
+            <Badge variant="outline">Магазини: {counts.store}</Badge>
+            <Badge variant="outline">Продавці: {counts.seller}</Badge>
+            <Badge variant="outline">Адміни: {counts.admin}</Badge>
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight">Користувачі</h1>
+          <p className="text-sm text-muted-foreground">
+            Реєстрація магазинів, продавців і адміністраторів, керування
+            посадами, контактними даними та перегляд замовлень.
+          </p>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">Користувачі</h1>
-        <p className="text-sm text-muted-foreground">
-          Реєстрація магазинів, продавців і адміністраторів, редагування
-          контактних даних, прив&apos;язка до магазинів і перегляд замовлень.
-        </p>
+
+        <div className="shrink-0">
+          <ManagePositionsDialog
+            positions={positions}
+            employeeCountByPositionId={employeeCountByPositionId}
+          />
+        </div>
       </section>
 
       {!adminConfigured ? (
@@ -104,12 +124,17 @@ async function AdminUsersContent() {
         </Alert>
       ) : null}
 
-      <CreateUserForm stores={stores} adminConfigured={adminConfigured} />
+      <CreateUserForm
+        stores={stores}
+        positions={positions}
+        adminConfigured={adminConfigured}
+      />
 
       <UsersList
         profiles={profiles}
         currentAdminId={currentAdmin.id}
         stores={stores}
+        positions={positions}
         ordersBySellerId={ordersBySellerId}
         employeesByStoreId={employeesByStoreId}
         adminConfigured={adminConfigured}

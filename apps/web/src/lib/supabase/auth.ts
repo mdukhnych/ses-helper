@@ -8,6 +8,7 @@ import {
   type AssignedStoreSummary,
   type EmployeeDetails,
   type OrderSummary,
+  type PositionItem,
   type StoreDetails,
   type Tables,
   type UserProfile,
@@ -26,6 +27,8 @@ type StoreProfileSubset = Pick<
   | "opened_at"
 >;
 
+type PositionSubset = Pick<Tables<"positions">, "id" | "name">;
+
 type EmployeeProfileSubset = Pick<
   Tables<"employee_profiles">,
   | "profile_id"
@@ -35,9 +38,11 @@ type EmployeeProfileSubset = Pick<
   | "birth_date"
   | "hired_at"
   | "store_id"
+  | "position_id"
   | "residential_address"
 > & {
   store_profiles?: StoreProfileSubset | StoreProfileSubset[] | null;
+  positions?: PositionSubset | PositionSubset[] | null;
 };
 
 export type ProfileWithDetailsRow = Tables<"profiles"> & {
@@ -69,7 +74,12 @@ export const PROFILE_WITH_DETAILS_SELECT = `
     birth_date,
     hired_at,
     store_id,
+    position_id,
     residential_address,
+    positions:position_id (
+      id,
+      name
+    ),
     store_profiles:store_id (
       profile_id,
       store_name,
@@ -93,6 +103,7 @@ export function mapProfileRow(row: ProfileWithDetailsRow): UserProfile {
   const rawStore = unwrapSingle(row.store_profiles);
   const rawEmployee = unwrapSingle(row.employee_profiles);
   const rawAssignedStore = unwrapSingle(rawEmployee?.store_profiles);
+  const rawPosition = unwrapSingle(rawEmployee?.positions);
 
   const store: StoreDetails | null =
     role === "store" && rawStore
@@ -114,6 +125,8 @@ export function mapProfileRow(row: ProfileWithDetailsRow): UserProfile {
           birthDate: rawEmployee.birth_date,
           hiredAt: rawEmployee.hired_at,
           storeId: rawEmployee.store_id,
+          positionId: rawEmployee.position_id,
+          positionName: rawPosition?.name ?? null,
           residentialAddress: rawEmployee.residential_address,
         }
       : null;
@@ -147,6 +160,15 @@ export function mapProfileRow(row: ProfileWithDetailsRow): UserProfile {
     store,
     employee,
     assignedStore,
+  };
+}
+
+export function mapPositionRow(row: Tables<"positions">): PositionItem {
+  return {
+    id: row.id,
+    name: row.name,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 

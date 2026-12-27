@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  Briefcase,
   Loader2,
   MapPin,
   Package,
@@ -14,6 +15,7 @@ import {
 import {
   USER_ROLE_LABELS,
   type OrderSummary,
+  type PositionItem,
   type UserProfile,
 } from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +31,7 @@ interface UserRowProps {
   profile: UserProfile;
   isCurrentUser: boolean;
   stores: StoreOption[];
+  positions: PositionItem[];
   orders: OrderSummary[];
   storeEmployees: UserProfile[];
   adminConfigured: boolean;
@@ -38,6 +41,7 @@ export function UserRow({
   profile,
   isCurrentUser,
   stores,
+  positions,
   orders,
   storeEmployees,
   adminConfigured,
@@ -104,6 +108,14 @@ export function UserRow({
               </>
             ) : (
               <>
+                {profile.employee?.positionName ? (
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <Briefcase className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {profile.employee.positionName}
+                    </span>
+                  </span>
+                ) : null}
                 {profile.employee?.phone ? (
                   <span className="inline-flex items-center gap-1">
                     <Phone className="h-3.5 w-3.5 shrink-0" />
@@ -138,6 +150,7 @@ export function UserRow({
             profile={profile}
             isCurrentUser={isCurrentUser}
             stores={stores}
+            positions={positions}
             adminConfigured={adminConfigured}
             onSuccess={(message) =>
               setFeedback({ status: "success", message })

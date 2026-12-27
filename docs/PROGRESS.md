@@ -10,7 +10,7 @@
 | Модуль | Статус | Короткий опис |
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
-| `supabase/migrations/` | Готово (Users + Orders) | Проєкт `ses-helper` (`eu-central-1`), таблиці `public.profiles`, `public.store_profiles`, `public.employee_profiles`, `public.orders`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS |
+| `supabase/migrations/` | Готово (Users + Positions + Orders) | Проєкт `ses-helper` (`eu-central-1`), таблиці `public.profiles`, `public.store_profiles`, `public.employee_profiles`, `public.positions`, `public.orders`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS |
 | `packages/shared` | Готово | Доменні типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, хелпери форматування, автогенеровані типи `Database`, `StorageProvider` (`SupabaseStorageProvider` + заготовка `R2StorageProvider`), токени Light/Dark |
 | `apps/web` | Готово (Auth + Users + Store) | Next.js 16 App Router, `(auth)` і `(app)`, `/login`, `/forgot-password`, `/reset-password`, `/settings` (повний профіль + замовлення), `/admin/users` (повний CRUD магазинів/працівників, фільтри, деталі), `/store/sellers`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4, підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
@@ -26,6 +26,7 @@
   - перенесено наявні профілі, оновлено `private.handle_new_user()`, видалено дублюючу колонку `profiles.store_id`, додано приватні RLS-хелпери (`is_employee_of_current_store`, `current_user_store_id`) та RLS-політики (Security Advisor: 0 попереджень по таблицях/RLS).
 - Перегенеровано типи `packages/shared/src/types/database.ts`, додано `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `ORDER_STATUS_LABELS`, `formatEmployeeFullName`, `formatDateUk` та утиліти маски українського номера телефону `packages/shared/src/utils/phone.ts` (`+380 (XX) XXX-XX-XX`).
 - Оновлено `/admin/users`: динамічна форма створення залежно від ролі (`store` vs `seller`/`admin`), повне редагування всіх полів у `EditUserDialog`, компонент `PhoneInput` із маскою `+380 (XX) XXX-XX-XX` і серверною валідацією, модальна картка деталей `UserDetailsDialog` (включно зі списком працівників магазину або замовлень працівника) та фільтрація по ролях і пошук (включно з пошуком по цифрах телефону) у `UsersList`.
+- Застосовано та збережено міграцію `supabase/migrations/20261227000002_add_positions.sql`: створено довідник посад `public.positions` (унікальна назва без урахування регістру, RLS для читання активними користувачами та CRUD для `admin`) і зв'язок `employee_profiles.position_id`. Додано модальне вікно керування посадами `ManagePositionsDialog` на `/admin/users`, селект посади у формах створення/редагування та відображення посади в `/admin/users`, `/settings` і `/store/sellers`.
 - Оновлено `/settings` (розширені поля профілю для магазину й працівника + блок «Мої замовлення») та створено сторінку `/store/sellers` («Мої продавці») для ролі `store` із пунктом у `Sidebar` і `Breadcrumb`.
 
 ### 2026-12-27 — Новий сайдбар (`shadcn sidebar-07` + `sidebar-08`) та хлібні крихти (`v0.4.0`)

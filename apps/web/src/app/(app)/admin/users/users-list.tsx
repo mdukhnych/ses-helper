@@ -5,6 +5,7 @@ import { Search, X } from "lucide-react";
 import {
   extractPhoneDigits,
   type OrderSummary,
+  type PositionItem,
   type UserProfile,
   type UserRole,
 } from "@ses-helper/shared";
@@ -19,6 +20,7 @@ interface UsersListProps {
   profiles: UserProfile[];
   currentAdminId: string;
   stores: StoreOption[];
+  positions: PositionItem[];
   ordersBySellerId: Record<string, OrderSummary[]>;
   employeesByStoreId: Record<string, UserProfile[]>;
   adminConfigured: boolean;
@@ -35,6 +37,7 @@ export function UsersList({
   profiles,
   currentAdminId,
   stores,
+  positions,
   ordersBySellerId,
   employeesByStoreId,
   adminConfigured,
@@ -82,6 +85,7 @@ export function UsersList({
         profile.employee?.lastName,
         profile.employee?.firstName,
         profile.employee?.phone,
+        profile.employee?.positionName,
         profile.employee?.residentialAddress,
         profile.assignedStore?.storeName,
         ...phoneDigits,
@@ -161,6 +165,7 @@ export function UsersList({
               profile={profile}
               isCurrentUser={profile.id === currentAdminId}
               stores={stores}
+              positions={positions}
               orders={ordersBySellerId[profile.id] ?? []}
               storeEmployees={employeesByStoreId[profile.id] ?? []}
               adminConfigured={adminConfigured}
