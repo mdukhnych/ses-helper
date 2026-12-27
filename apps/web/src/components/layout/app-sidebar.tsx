@@ -79,7 +79,9 @@ function NavTreeItem({
         <SidebarMenuButton asChild isActive={isActive} tooltip={item.title}>
           <Link href={item.href ?? "/"} onClick={onMobileNavigate}>
             <Icon />
-            <span>{item.title}</span>
+            <span className="min-w-0 flex-1 break-words group-data-[collapsible=icon]:hidden">
+              {item.title}
+            </span>
           </Link>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -96,7 +98,7 @@ function NavTreeItem({
               <DropdownMenuTrigger asChild>
                 <SidebarMenuButton isActive={isActive}>
                   <Icon />
-                  <span>{item.title}</span>
+                  <span className="sr-only">{item.title}</span>
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
             </TooltipTrigger>
@@ -151,8 +153,10 @@ function NavTreeItem({
         <CollapsibleTrigger asChild>
           <SidebarMenuButton isActive={isActive} tooltip={item.title}>
             <Icon />
-            <span>{item.title}</span>
-            <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+            <span className="min-w-0 flex-1 break-words group-data-[collapsible=icon]:hidden">
+              {item.title}
+            </span>
+            <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
           </SidebarMenuButton>
         </CollapsibleTrigger>
         <CollapsibleContent>
@@ -167,7 +171,9 @@ function NavTreeItem({
                 <SidebarMenuSubItem key={subItem.id}>
                   <SidebarMenuSubButton asChild isActive={subActive}>
                     <Link href={subItem.href} onClick={onMobileNavigate}>
-                      <span>{subItem.title}</span>
+                      <span className="min-w-0 flex-1 break-words">
+                        {subItem.title}
+                      </span>
                     </Link>
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
@@ -214,7 +220,7 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                 <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
                   <BookOpen className="size-4" />
                 </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
+                <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                   <span className="truncate font-semibold tracking-tight">
                     SES-helper
                   </span>
@@ -267,7 +273,7 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                 <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-xs font-semibold text-foreground">
                   {initials}
                 </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
+                <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                   <span className="truncate font-medium">{displayName}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {secondaryText}
@@ -275,7 +281,7 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                 </div>
                 <Settings
                   className={cn(
-                    "ml-auto size-4 shrink-0 transition-transform duration-200 group-hover/profile:rotate-45",
+                    "ml-auto size-4 shrink-0 transition-transform duration-200 group-hover/profile:rotate-45 group-data-[collapsible=icon]:hidden",
                     isSettingsActive
                       ? "text-foreground"
                       : "text-muted-foreground group-hover/profile:text-foreground"
