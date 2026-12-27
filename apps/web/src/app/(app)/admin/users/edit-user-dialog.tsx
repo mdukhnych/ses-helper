@@ -5,6 +5,7 @@ import { Loader2, Pencil, Save } from "lucide-react";
 import {
   USER_ROLES,
   USER_ROLE_LABELS,
+  formatUaPhoneInput,
   type UserProfile,
   type UserRole,
 } from "@ses-helper/shared";
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Separator } from "@/components/ui/separator";
 import { updateUserProfileAction, type AdminActionState } from "./actions";
 import type { StoreOption } from "./create-user-form";
@@ -62,10 +64,10 @@ function EditUserForm({
     profile.store?.storeName ?? profile.fullName ?? ""
   );
   const [workPhone, setWorkPhone] = React.useState(
-    profile.store?.workPhone ?? ""
+    formatUaPhoneInput(profile.store?.workPhone ?? "")
   );
   const [corporatePhone, setCorporatePhone] = React.useState(
-    profile.store?.corporatePhone ?? ""
+    formatUaPhoneInput(profile.store?.corporatePhone ?? "")
   );
   const [address, setAddress] = React.useState(profile.store?.address ?? "");
   const [openedAt, setOpenedAt] = React.useState(profile.store?.openedAt ?? "");
@@ -77,7 +79,9 @@ function EditUserForm({
   const [firstName, setFirstName] = React.useState(
     profile.employee?.firstName ?? ""
   );
-  const [phone, setPhone] = React.useState(profile.employee?.phone ?? "");
+  const [phone, setPhone] = React.useState(
+    formatUaPhoneInput(profile.employee?.phone ?? "")
+  );
   const [birthDate, setBirthDate] = React.useState(
     profile.employee?.birthDate ?? ""
   );
@@ -260,14 +264,11 @@ function EditUserForm({
             <Label htmlFor={`edit-work-phone-${profile.id}`}>
               Телефон робочий
             </Label>
-            <Input
+            <PhoneInput
               id={`edit-work-phone-${profile.id}`}
               name="workPhone"
-              type="tel"
-              maxLength={40}
-              placeholder="+380 (XX) XXX-XX-XX"
               value={workPhone}
-              onChange={(event) => setWorkPhone(event.target.value)}
+              onValueChange={setWorkPhone}
               disabled={disabled}
             />
           </div>
@@ -276,14 +277,11 @@ function EditUserForm({
             <Label htmlFor={`edit-corp-phone-${profile.id}`}>
               Телефон корпоративний
             </Label>
-            <Input
+            <PhoneInput
               id={`edit-corp-phone-${profile.id}`}
               name="corporatePhone"
-              type="tel"
-              maxLength={40}
-              placeholder="+380 (XX) XXX-XX-XX"
               value={corporatePhone}
-              onChange={(event) => setCorporatePhone(event.target.value)}
+              onValueChange={setCorporatePhone}
               disabled={disabled}
             />
           </div>
@@ -338,14 +336,11 @@ function EditUserForm({
 
           <div className="space-y-2">
             <Label htmlFor={`edit-phone-${profile.id}`}>Телефон</Label>
-            <Input
+            <PhoneInput
               id={`edit-phone-${profile.id}`}
               name="phone"
-              type="tel"
-              maxLength={40}
-              placeholder="+380 (XX) XXX-XX-XX"
               value={phone}
-              onChange={(event) => setPhone(event.target.value)}
+              onValueChange={setPhone}
               disabled={disabled}
             />
           </div>

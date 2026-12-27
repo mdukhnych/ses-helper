@@ -1,7 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { formatEmployeeFullName, isUserRole } from "@ses-helper/shared";
+import {
+  formatEmployeeFullName,
+  isUserRole,
+  normalizeUaPhone,
+} from "@ses-helper/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
@@ -18,7 +22,6 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_NAME_LENGTH = 80;
 const MAX_STORE_NAME_LENGTH = 120;
-const MAX_PHONE_LENGTH = 40;
 const MAX_ADDRESS_LENGTH = 250;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -45,6 +48,20 @@ function parseOptionalText(
     };
   }
   return { value: trimmed };
+}
+
+function parseOptionalUaPhone(
+  raw: FormDataEntryValue | null,
+  label: string
+): { value: string | null; error?: string } {
+  const { value, isValid } = normalizeUaPhone(String(raw ?? ""));
+  if (!isValid) {
+    return {
+      value: null,
+      error: `Поле «${label}» має бути у форматі +380 (XX) XXX-XX-XX.`,
+    };
+  }
+  return { value };
 }
 
 function parseOptionalDate(
@@ -149,18 +166,16 @@ export async function createUserAction(
       };
     }
 
-    const workPhone = parseOptionalText(
+    const workPhone = parseOptionalUaPhone(
       formData.get("workPhone"),
-      MAX_PHONE_LENGTH,
       "Телефон робочий"
     );
     if (workPhone.error) {
       return { status: "error", message: workPhone.error };
     }
 
-    const corporatePhone = parseOptionalText(
+    const corporatePhone = parseOptionalUaPhone(
       formData.get("corporatePhone"),
-      MAX_PHONE_LENGTH,
       "Телефон корпоративний"
     );
     if (corporatePhone.error) {
@@ -264,11 +279,7 @@ export async function createUserAction(
     };
   }
 
-  const phone = parseOptionalText(
-    formData.get("phone"),
-    MAX_PHONE_LENGTH,
-    "Телефон"
-  );
+  const phone = parseOptionalUaPhone(formData.get("phone"), "Телефон");
   if (phone.error) {
     return { status: "error", message: phone.error };
   }
@@ -468,18 +479,16 @@ export async function updateUserProfileAction(
       };
     }
 
-    const workPhone = parseOptionalText(
+    const workPhone = parseOptionalUaPhone(
       formData.get("workPhone"),
-      MAX_PHONE_LENGTH,
       "Телефон робочий"
     );
     if (workPhone.error) {
       return { status: "error", message: workPhone.error };
     }
 
-    const corporatePhone = parseOptionalText(
+    const corporatePhone = parseOptionalUaPhone(
       formData.get("corporatePhone"),
-      MAX_PHONE_LENGTH,
       "Телефон корпоративний"
     );
     if (corporatePhone.error) {
@@ -551,11 +560,7 @@ export async function updateUserProfileAction(
       };
     }
 
-    const phone = parseOptionalText(
-      formData.get("phone"),
-      MAX_PHONE_LENGTH,
-      "Телефон"
-    );
+    const phone = parseOptionalUaPhone(formData.get("phone"), "Телефон");
     if (phone.error) {
       return { status: "error", message: phone.error };
     }

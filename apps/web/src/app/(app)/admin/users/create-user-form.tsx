@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Separator } from "@/components/ui/separator";
 import { createUserAction, type AdminActionState } from "./actions";
 
@@ -197,12 +198,9 @@ export function CreateUserForm({
 
                 <div className="space-y-2">
                   <Label htmlFor="create-work-phone">Телефон робочий</Label>
-                  <Input
+                  <PhoneInput
                     id="create-work-phone"
                     name="workPhone"
-                    type="tel"
-                    maxLength={40}
-                    placeholder="+380 (XX) XXX-XX-XX"
                     disabled={disabled}
                   />
                 </div>
@@ -211,12 +209,9 @@ export function CreateUserForm({
                   <Label htmlFor="create-corp-phone">
                     Телефон корпоративний
                   </Label>
-                  <Input
+                  <PhoneInput
                     id="create-corp-phone"
                     name="corporatePhone"
-                    type="tel"
-                    maxLength={40}
-                    placeholder="+380 (XX) XXX-XX-XX"
                     disabled={disabled}
                   />
                 </div>
@@ -268,12 +263,9 @@ export function CreateUserForm({
 
                 <div className="space-y-2">
                   <Label htmlFor="create-phone">Телефон</Label>
-                  <Input
+                  <PhoneInput
                     id="create-phone"
                     name="phone"
-                    type="tel"
-                    maxLength={40}
-                    placeholder="+380 (XX) XXX-XX-XX"
                     disabled={disabled}
                   />
                 </div>

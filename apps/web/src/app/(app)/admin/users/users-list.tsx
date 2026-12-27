@@ -2,7 +2,12 @@
 
 import * as React from "react";
 import { Search, X } from "lucide-react";
-import type { OrderSummary, UserProfile, UserRole } from "@ses-helper/shared";
+import {
+  extractPhoneDigits,
+  type OrderSummary,
+  type UserProfile,
+  type UserRole,
+} from "@ses-helper/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { StoreOption } from "./create-user-form";
@@ -58,6 +63,14 @@ export function UsersList({
         return true;
       }
 
+      const phoneDigits = [
+        profile.store?.workPhone,
+        profile.store?.corporatePhone,
+        profile.employee?.phone,
+      ]
+        .map((value) => extractPhoneDigits(value))
+        .filter(Boolean);
+
       const haystack = [
         profile.id,
         profile.email,
@@ -71,12 +84,26 @@ export function UsersList({
         profile.employee?.phone,
         profile.employee?.residentialAddress,
         profile.assignedStore?.storeName,
+        ...phoneDigits,
+        ...phoneDigits.map((digits) =>
+          digits.startsWith("380") ? `0${digits.slice(3)}` : digits
+        ),
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
 
-      return haystack.includes(normalized);
+      const queryDigits = extractPhoneDigits(normalized);
+      return (
+        haystack.includes(normalized) ||
+        (queryDigits.length >= 3 &&
+          phoneDigits.some(
+            (digits) =>
+              digits.includes(queryDigits) ||
+              (digits.startsWith("380") &&
+                `0${digits.slice(3)}`.includes(queryDigits))
+          ))
+      );
     });
   }, [profiles, roleFilter, searchQuery]);
 
