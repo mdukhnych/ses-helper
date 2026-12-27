@@ -151,7 +151,7 @@ function NavTreeItem({
     >
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton isActive={isActive} tooltip={item.title}>
+          <SidebarMenuButton tooltip={item.title}>
             <Icon />
             <span className="min-w-0 flex-1 break-words group-data-[collapsible=icon]:hidden">
               {item.title}
