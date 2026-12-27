@@ -49,7 +49,7 @@ export function CreateUserForm({
   positions,
   adminConfigured,
 }: CreateUserFormProps) {
-  const [role, setRole] = React.useState<UserRole>("seller");
+  const [role, setRole] = React.useState<UserRole>("employee");
   const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
   const [formKey, setFormKey] = React.useState(0);
@@ -60,7 +60,7 @@ export function CreateUserForm({
       if (result.status === "success") {
         setPassword("");
         setShowPassword(false);
-        setRole("seller");
+        setRole("employee");
         setFormKey((prev) => prev + 1);
       }
       return result;
@@ -75,8 +75,8 @@ export function CreateUserForm({
       <CardHeader>
         <CardTitle className="text-base">Реєстрація нового користувача</CardTitle>
         <CardDescription>
-          Оберіть роль — форма підлаштується під поля магазину або працівника
-          (продавця / адміністратора). Поля зі зірочкою обов&apos;язкові.
+          Оберіть роль — форма підлаштується під поля магазину або працівника.
+          Поля зі зірочкою обов&apos;язкові.
         </CardDescription>
       </CardHeader>
 

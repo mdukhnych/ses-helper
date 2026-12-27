@@ -123,9 +123,9 @@ export const NAV_GROUPS: NavGroup[] = [
     roles: ["store"],
     items: [
       {
-        id: "store-sellers",
-        title: "Мої продавці",
-        href: "/store/sellers",
+        id: "store-employees",
+        title: "Мої працівники",
+        href: "/store/employees",
         icon: Users,
       },
     ],
@@ -203,8 +203,8 @@ export function getBreadcrumbs(
     return [{ label: "Адміністрування" }, { label: "Користувачі" }];
   }
 
-  if (pathname.startsWith("/store/sellers")) {
-    return [{ label: "Мій магазин" }, { label: "Мої продавці" }];
+  if (pathname.startsWith("/store/employees")) {
+    return [{ label: "Мій магазин" }, { label: "Мої працівники" }];
   }
 
   if (pathname === "/" && currentSection) {

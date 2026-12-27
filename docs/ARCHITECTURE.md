@@ -33,7 +33,7 @@
     - Єдиний рольовий інтерфейс на базі `shadcn/ui` Sidebar (`variant="inset"` + `collapsible="icon"` — гібрид `sidebar-08` і `sidebar-07`):
       - `src/config/navigation.ts` описує групи та дерево пунктів (`NavGroup` / `NavItem` / `NavSubItem`); пункти з підпунктами рендеряться як випадаючий список (`Collapsible` у розгорнутому стані / `DropdownMenu` у згорнутому режимі іконок), а пункти без підпунктів — як прямі переходи;
       - у `SidebarFooter` блок профілю (аватар з ініціалами, ім'я, пошта, іконка налаштувань) веде напряму в `/settings`;
-      - для ролі `store` доступна секція **«Мій магазин»** (`/store/sellers` — перегляд своїх працівників і їхніх замовлень);
+      - для ролі `store` доступна секція **«Мій магазин»** (`/store/employees` — перегляд своїх працівників і їхніх замовлень);
       - для ролі `admin` доступна секція **«Адміністрування»** (`/admin/users`).
     - `/settings` — сторінка налаштувань для всіх ролей: розширений перегляд профілю (поля магазину або працівника), список власних замовлень для працівників, вибір теми (Світла / Темна / Системна), зміна пароля та вихід.
     - На екранах `md+` контент відображається в закругленій панелі `SidebarInset` із хедером (`SidebarTrigger`, `Breadcrumb`, швидкий пошук `SearchCommand` за `Ctrl+K`, бейдж ролі), а сайдбар згортається в компактну колонку іконок (`Ctrl+B` / `Cmd+B` або `SidebarRail`); на мобільних — відкривається анімований `Sheet`, а пошук доступний у 1 тап через іконку лупи в хедері.
@@ -82,11 +82,11 @@
 - **Проєкт Supabase:** `ses-helper` (`eu-central-1`, організація `MDukhnych`). Міграції зберігаються в `supabase/migrations/`.
 - **Автентифікація:** Supabase Auth (вхід лише Email + Пароль, публічна реєстрація вимкнена, відновлення пароля через `/forgot-password` → `/auth/callback` → `/reset-password`). Сесія зберігається в cookies (Web) і `AsyncStorage` (Android).
 - **Модель користувачів і ролей (RBAC, нормалізована 1:1 схема):**
-  - `public.profiles` — спільна базова таблиця облікових записів (`id`, `email`, кешоване `full_name`, `role`: `admin | store | seller`, `is_active`).
+  - `public.profiles` — спільна базова таблиця облікових записів (`id`, `email`, кешоване `full_name`, `role`: `admin | store | employee`, `is_active`).
   - `public.store_profiles` — дані магазинів (`profile_id`, `store_name`, `work_phone`, `corporate_phone`, `address`, `opened_at`).
   - `public.positions` — довідник посад працівників (`id`, унікальна `name`), яким керує `admin` на `/admin/users`.
-  - `public.employee_profiles` — дані працівників (`seller` та `admin`: `profile_id`, `last_name`, `first_name`, `phone`, `birth_date`, `hired_at`, `store_id` → `store_profiles`, `position_id` → `positions`, `residential_address`).
-  - `public.orders` — базова таблиця замовлень працівників (`id`, `order_number`, `title`, `status`, `seller_id` → `employee_profiles`, `store_id` → `store_profiles`).
+  - `public.employee_profiles` — дані працівників (`employee` та `admin`: `profile_id`, `last_name`, `first_name`, `phone`, `birth_date`, `hired_at`, `store_id` → `store_profiles`, `position_id` → `positions`, `residential_address`).
+  - `public.orders` — базова таблиця замовлень працівників (`id`, `order_number`, `title`, `status`, `employee_id` → `employee_profiles`, `store_id` → `store_profiles`).
 - **Деактивація користувачів:** поле `is_active` у `public.profiles` + бан у Supabase Auth (`ban_duration: '876000h'`) + серверна перевірка в `requireActiveUser()`.
 - **RLS і приватні функції:** усі таблиці `public` захищені RLS (`TO authenticated`, доступ для `anon` відкликано). Тригер `private.handle_new_user()` (бере роль лише з `raw_app_meta_data`) та helper-функції `private.is_active_user()`, `private.is_active_admin()`, `private.is_active_store()`, `private.is_employee_of_current_store()`, `private.current_user_store_id()` винесено в неекспоновану схему `private`.
 - **Повнотекстовий пошук (наступний етап):** вбудований PostgreSQL Full-Text Search (`tsvector` + GIN-індекс + `pg_trgm`).

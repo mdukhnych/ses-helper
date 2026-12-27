@@ -247,7 +247,7 @@ export function ManagePositionsDialog({
           <DialogTitle>Довідник посад</DialogTitle>
           <DialogDescription>
             Створюйте, перейменовуйте або видаляйте посади, які призначаються
-            продавцям та адміністраторам.
+            працівникам та адміністраторам.
           </DialogDescription>
         </DialogHeader>
 

@@ -99,7 +99,7 @@ function unwrapSingle<T>(value: T | T[] | null | undefined): T | null {
 }
 
 export function mapProfileRow(row: ProfileWithDetailsRow): UserProfile {
-  const role: UserRole = isUserRole(row.role) ? row.role : "seller";
+  const role: UserRole = isUserRole(row.role) ? row.role : "employee";
   const rawStore = unwrapSingle(row.store_profiles);
   const rawEmployee = unwrapSingle(row.employee_profiles);
   const rawAssignedStore = unwrapSingle(rawEmployee?.store_profiles);
@@ -178,7 +178,7 @@ export function mapOrderRow(row: Tables<"orders">): OrderSummary {
     orderNumber: row.order_number,
     title: row.title,
     status: isOrderStatus(row.status) ? row.status : "new",
-    sellerId: row.seller_id,
+    employeeId: row.employee_id,
     storeId: row.store_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

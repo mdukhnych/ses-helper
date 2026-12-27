@@ -63,7 +63,7 @@ async function SettingsContent() {
     const { data: orderRows } = await supabase
       .from("orders")
       .select("*")
-      .eq("seller_id", user.id)
+      .eq("employee_id", user.id)
       .order("created_at", { ascending: false });
 
     myOrders = (orderRows ?? []).map(mapOrderRow);

@@ -21,7 +21,7 @@ interface UsersListProps {
   currentAdminId: string;
   stores: StoreOption[];
   positions: PositionItem[];
-  ordersBySellerId: Record<string, OrderSummary[]>;
+  ordersByEmployeeId: Record<string, OrderSummary[]>;
   employeesByStoreId: Record<string, UserProfile[]>;
   adminConfigured: boolean;
 }
@@ -29,7 +29,7 @@ interface UsersListProps {
 const FILTER_OPTIONS: { value: RoleFilter; label: string }[] = [
   { value: "all", label: "Усі" },
   { value: "store", label: "Магазини" },
-  { value: "seller", label: "Продавці" },
+  { value: "employee", label: "Працівники" },
   { value: "admin", label: "Адміністратори" },
 ];
 
@@ -38,7 +38,7 @@ export function UsersList({
   currentAdminId,
   stores,
   positions,
-  ordersBySellerId,
+  ordersByEmployeeId,
   employeesByStoreId,
   adminConfigured,
 }: UsersListProps) {
@@ -49,7 +49,7 @@ export function UsersList({
     () => ({
       all: profiles.length,
       store: profiles.filter((p) => p.role === "store").length,
-      seller: profiles.filter((p) => p.role === "seller").length,
+      employee: profiles.filter((p) => p.role === "employee").length,
       admin: profiles.filter((p) => p.role === "admin").length,
     }),
     [profiles]
@@ -166,7 +166,7 @@ export function UsersList({
               isCurrentUser={profile.id === currentAdminId}
               stores={stores}
               positions={positions}
-              orders={ordersBySellerId[profile.id] ?? []}
+              orders={ordersByEmployeeId[profile.id] ?? []}
               storeEmployees={employeesByStoreId[profile.id] ?? []}
               adminConfigured={adminConfigured}
             />

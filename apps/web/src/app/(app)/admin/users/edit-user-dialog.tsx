@@ -76,7 +76,7 @@ function EditUserForm({
   const [address, setAddress] = React.useState(profile.store?.address ?? "");
   const [openedAt, setOpenedAt] = React.useState(profile.store?.openedAt ?? "");
 
-  // Поля працівника (продавець / адмін)
+  // Поля працівника (працівник / адмін)
   const [lastName, setLastName] = React.useState(
     profile.employee?.lastName ?? ""
   );
@@ -231,7 +231,7 @@ function EditUserForm({
         <p className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
           {role === "store"
             ? "Зміна типу на «Магазин» замінить картку працівника на картку магазину (доступно, якщо за працівником немає замовлень)."
-            : "Зміна типу з «Магазин» на працівника відв'яже продавців, які були закріплені за цим магазином."}
+            : "Зміна типу з «Магазин» на працівника відв'яже працівників, які були закріплені за цим магазином."}
         </p>
       ) : null}
 

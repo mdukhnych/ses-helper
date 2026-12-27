@@ -3,28 +3,28 @@
  * ВАЖЛИВО: у Supabase ролі зберігаються в таблиці `public.profiles` та `app_metadata`,
  * ніколи не в `user_metadata` (який користувач може змінити самостійно).
  */
-export type UserRole = "admin" | "store" | "seller";
+export type UserRole = "admin" | "store" | "employee";
 
 export const USER_ROLES: readonly UserRole[] = [
   "admin",
   "store",
-  "seller",
+  "employee",
 ] as const;
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   admin: "Адміністратор",
   store: "Магазин",
-  seller: "Продавець",
+  employee: "Працівник",
 };
 
 export const USER_ROLE_DESCRIPTIONS: Record<UserRole, string> = {
   admin: "Профіль працівника з повними правами адміністрування бази знань і користувачів",
-  store: "Обліковий запис магазину з доступом до своїх продавців і замовлень",
-  seller: "Обліковий запис продавця, прив'язаний до магазину",
+  store: "Обліковий запис магазину з доступом до своїх працівників і замовлень",
+  employee: "Обліковий запис працівника, прив'язаний до магазину",
 };
 
 export function isUserRole(value: unknown): value is UserRole {
-  return value === "admin" || value === "store" || value === "seller";
+  return value === "admin" || value === "store" || value === "employee";
 }
 
 export interface StoreDetails {
@@ -93,7 +93,7 @@ export interface OrderSummary {
   orderNumber: string;
   title: string;
   status: OrderStatus;
-  sellerId: string;
+  employeeId: string;
   storeId: string | null;
   createdAt: string;
   updatedAt: string;

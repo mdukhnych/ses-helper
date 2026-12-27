@@ -137,7 +137,7 @@ export async function createUserAction(
     .trim()
     .toLowerCase();
   const password = String(formData.get("password") ?? "");
-  const rawRole = String(formData.get("role") ?? "seller");
+  const rawRole = String(formData.get("role") ?? "employee");
 
   if (!email || !EMAIL_REGEX.test(email)) {
     return { status: "error", message: "Вкажіть коректну електронну пошту." };
@@ -264,7 +264,7 @@ export async function createUserAction(
     };
   }
 
-  // Ролі seller та admin (профіль працівника)
+  // Ролі employee та admin (профіль працівника)
   const lastName = String(formData.get("lastName") ?? "").trim();
   const firstName = String(formData.get("firstName") ?? "").trim();
 
@@ -410,7 +410,7 @@ export async function createUserAction(
   }
 
   revalidatePath("/admin/users");
-  revalidatePath("/store/sellers");
+  revalidatePath("/store/employees");
   return {
     status: "success",
     message: `Користувача ${displayName} (${email}) успішно створено.`,
@@ -464,7 +464,7 @@ export async function updateUserProfileAction(
 
   const previousRole = isUserRole(existingProfile.role)
     ? existingProfile.role
-    : "seller";
+    : "employee";
 
   // Валідація специфічних полів до будь-яких записів
   let displayName: string;
@@ -536,7 +536,7 @@ export async function updateUserProfileAction(
       const { count: ordersCount } = await supabaseAdmin
         .from("orders")
         .select("id", { count: "exact", head: true })
-        .eq("seller_id", userId);
+        .eq("employee_id", userId);
 
       if ((ordersCount ?? 0) > 0) {
         return {
@@ -811,7 +811,7 @@ export async function updateUserProfileAction(
 
   revalidatePath("/", "layout");
   revalidatePath("/admin/users");
-  revalidatePath("/store/sellers");
+  revalidatePath("/store/employees");
   revalidatePath("/settings");
   return {
     status: "success",
@@ -872,7 +872,7 @@ export async function toggleUserActiveAction(
   }
 
   revalidatePath("/admin/users");
-  revalidatePath("/store/sellers");
+  revalidatePath("/store/employees");
   return {
     status: "success",
     message: nextActive
@@ -921,7 +921,7 @@ export async function createPositionAction(
   }
 
   revalidatePath("/admin/users");
-  revalidatePath("/store/sellers");
+  revalidatePath("/store/employees");
   revalidatePath("/settings");
   return { status: "success", message: `Посаду «${name}» додано.` };
 }
@@ -976,7 +976,7 @@ export async function updatePositionAction(
   }
 
   revalidatePath("/admin/users");
-  revalidatePath("/store/sellers");
+  revalidatePath("/store/employees");
   revalidatePath("/settings");
   return { status: "success", message: `Посаду оновлено на «${name}».` };
 }
@@ -1006,7 +1006,7 @@ export async function deletePositionAction(
   }
 
   revalidatePath("/admin/users");
-  revalidatePath("/store/sellers");
+  revalidatePath("/store/employees");
   revalidatePath("/settings");
   return { status: "success", message: "Посаду видалено." };
 }

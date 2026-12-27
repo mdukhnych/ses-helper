@@ -54,11 +54,11 @@ async function AdminUsersContent() {
       email: item.email,
     }));
 
-  const ordersBySellerId: Record<string, OrderSummary[]> = {};
+  const ordersByEmployeeId: Record<string, OrderSummary[]> = {};
   for (const order of orders) {
-    const list = ordersBySellerId[order.sellerId] ?? [];
+    const list = ordersByEmployeeId[order.employeeId] ?? [];
     list.push(order);
-    ordersBySellerId[order.sellerId] = list;
+    ordersByEmployeeId[order.employeeId] = list;
   }
 
   const employeesByStoreId: Record<string, UserProfile[]> = {};
@@ -81,7 +81,7 @@ async function AdminUsersContent() {
     total: profiles.length,
     admin: profiles.filter((p) => p.role === "admin").length,
     store: profiles.filter((p) => p.role === "store").length,
-    seller: profiles.filter((p) => p.role === "seller").length,
+    employee: profiles.filter((p) => p.role === "employee").length,
   };
 
   return (
@@ -92,12 +92,12 @@ async function AdminUsersContent() {
             <Badge variant="secondary">Адміністрування</Badge>
             <Badge variant="outline">Всього: {counts.total}</Badge>
             <Badge variant="outline">Магазини: {counts.store}</Badge>
-            <Badge variant="outline">Продавці: {counts.seller}</Badge>
+            <Badge variant="outline">Працівники: {counts.employee}</Badge>
             <Badge variant="outline">Адміни: {counts.admin}</Badge>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Користувачі</h1>
           <p className="text-sm text-muted-foreground">
-            Реєстрація магазинів, продавців і адміністраторів, керування
+            Реєстрація магазинів, працівників і адміністраторів, керування
             посадами, контактними даними та перегляд замовлень.
           </p>
         </div>
@@ -135,7 +135,7 @@ async function AdminUsersContent() {
         currentAdminId={currentAdmin.id}
         stores={stores}
         positions={positions}
-        ordersBySellerId={ordersBySellerId}
+        ordersByEmployeeId={ordersByEmployeeId}
         employeesByStoreId={employeesByStoreId}
         adminConfigured={adminConfigured}
       />

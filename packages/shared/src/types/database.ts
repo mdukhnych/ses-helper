@@ -84,9 +84,9 @@ export type Database = {
       orders: {
         Row: {
           created_at: string;
+          employee_id: string;
           id: string;
           order_number: string;
-          seller_id: string;
           status: string;
           store_id: string | null;
           title: string;
@@ -95,9 +95,9 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          employee_id: string;
           id?: string;
           order_number: string;
-          seller_id: string;
           status?: string;
           store_id?: string | null;
           title: string;
@@ -105,9 +105,9 @@ export type Database = {
         };
         Update: {
           created_at?: string;
+          employee_id?: string;
           id?: string;
           order_number?: string;
-          seller_id?: string;
           status?: string;
           store_id?: string | null;
           title?: string;
@@ -115,8 +115,8 @@ export type Database = {
         };
         Relationships: [
           {
-            foreignKeyName: "orders_seller_id_fkey";
-            columns: ["seller_id"];
+            foreignKeyName: "orders_employee_id_fkey";
+            columns: ["employee_id"];
             isOneToOne: false;
             referencedRelation: "employee_profiles";
             referencedColumns: ["profile_id"];
