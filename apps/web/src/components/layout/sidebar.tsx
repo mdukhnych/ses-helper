@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, ChevronRight, Home, Settings, Users } from "lucide-react";
+import { BookOpen, Home, Settings, Users } from "lucide-react";
 import { USER_ROLE_LABELS, type UserProfile } from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -19,15 +19,11 @@ const mainNavItems = [
     label: "Головна",
     icon: Home,
   },
-  {
-    href: "/settings",
-    label: "Налаштування",
-    icon: Settings,
-  },
 ];
 
 export function Sidebar({ user, onNavigate }: SidebarProps) {
   const pathname = usePathname();
+  const isSettingsActive = pathname.startsWith("/settings");
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -113,7 +109,14 @@ export function Sidebar({ user, onNavigate }: SidebarProps) {
         <Link
           href="/settings"
           onClick={onNavigate}
-          className="group flex items-center justify-between gap-2 rounded-md p-2 transition-colors duration-150 hover:bg-accent/60"
+          title="Налаштування"
+          aria-current={isSettingsActive ? "page" : undefined}
+          className={cn(
+            "group flex items-center justify-between gap-2 rounded-md p-2 transition-all duration-150 active:scale-[0.99]",
+            isSettingsActive
+              ? "bg-accent text-accent-foreground"
+              : "hover:bg-accent/60"
+          )}
         >
           <div className="min-w-0 space-y-1">
             <p className="truncate text-sm font-medium leading-tight">
@@ -128,7 +131,14 @@ export function Sidebar({ user, onNavigate }: SidebarProps) {
               <Badge variant="secondary">{USER_ROLE_LABELS[user.role]}</Badge>
             </div>
           </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground" />
+          <Settings
+            className={cn(
+              "h-4 w-4 shrink-0 transition-transform duration-200 group-hover:rotate-45",
+              isSettingsActive
+                ? "text-foreground"
+                : "text-muted-foreground group-hover:text-foreground"
+            )}
+          />
         </Link>
       </div>
     </div>
