@@ -1,19 +1,36 @@
 "use client";
 
 import * as React from "react";
-import { Loader2, ShieldBan, ShieldCheck, Store } from "lucide-react";
-import { USER_ROLE_LABELS, type UserProfile } from "@ses-helper/shared";
+import {
+  Loader2,
+  MapPin,
+  Package,
+  Phone,
+  ShieldBan,
+  ShieldCheck,
+  Store,
+  Users,
+} from "lucide-react";
+import {
+  USER_ROLE_LABELS,
+  type OrderSummary,
+  type UserProfile,
+} from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toggleUserActiveAction, type AdminActionState } from "./actions";
+import type { StoreOption } from "./create-user-form";
 import { EditUserDialog } from "./edit-user-dialog";
+import { UserDetailsDialog } from "./user-details-dialog";
 
 const INITIAL_STATE: AdminActionState = { status: "idle", message: null };
 
 interface UserRowProps {
   profile: UserProfile;
   isCurrentUser: boolean;
-  stores: Pick<UserProfile, "id" | "fullName" | "email">[];
+  stores: StoreOption[];
+  orders: OrderSummary[];
+  storeEmployees: UserProfile[];
   adminConfigured: boolean;
 }
 
@@ -21,6 +38,8 @@ export function UserRow({
   profile,
   isCurrentUser,
   stores,
+  orders,
+  storeEmployees,
   adminConfigured,
 }: UserRowProps) {
   const [feedback, setFeedback] = React.useState<AdminActionState | null>(null);
@@ -36,19 +55,17 @@ export function UserRow({
     INITIAL_STATE
   );
 
-  const assignedStore =
-    profile.role === "seller" && profile.storeId
-      ? stores.find((store) => store.id === profile.storeId) ?? null
-      : null;
+  const displayName =
+    profile.role === "store"
+      ? profile.store?.storeName || profile.fullName || profile.email
+      : profile.fullName || profile.email;
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-card p-4 transition-[border-color,box-shadow] duration-200 hover:border-foreground/20">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <p className="truncate text-sm font-medium">
-              {profile.fullName || profile.email}
-            </p>
+            <p className="truncate text-sm font-medium">{displayName}</p>
             {isCurrentUser ? <Badge variant="outline">Ви</Badge> : null}
             <Badge variant="secondary">{USER_ROLE_LABELS[profile.role]}</Badge>
             <Badge
@@ -64,23 +81,59 @@ export function UserRow({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {profile.fullName ? (
-              <span className="truncate">{profile.email}</span>
-            ) : null}
-            {assignedStore ? (
-              <span className="inline-flex items-center gap-1 truncate">
-                <Store className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  {assignedStore.fullName
-                    ? `${assignedStore.fullName} (${assignedStore.email})`
-                    : assignedStore.email}
+            <span className="truncate">{profile.email}</span>
+
+            {profile.role === "store" ? (
+              <>
+                {profile.store?.workPhone ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="h-3.5 w-3.5 shrink-0" />
+                    <span>{profile.store.workPhone}</span>
+                  </span>
+                ) : null}
+                {profile.store?.address ? (
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <MapPin className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{profile.store.address}</span>
+                  </span>
+                ) : null}
+                <span className="inline-flex items-center gap-1">
+                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  <span>Працівників: {storeEmployees.length}</span>
                 </span>
-              </span>
-            ) : null}
+              </>
+            ) : (
+              <>
+                {profile.employee?.phone ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="h-3.5 w-3.5 shrink-0" />
+                    <span>{profile.employee.phone}</span>
+                  </span>
+                ) : null}
+                {profile.assignedStore ? (
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <Store className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {profile.assignedStore.storeName}
+                    </span>
+                  </span>
+                ) : null}
+                <span className="inline-flex items-center gap-1">
+                  <Package className="h-3.5 w-3.5 shrink-0" />
+                  <span>Замовлень: {orders.length}</span>
+                </span>
+              </>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+        <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+          <UserDetailsDialog
+            profile={profile}
+            orders={orders}
+            storeEmployees={storeEmployees}
+          />
+
           <EditUserDialog
             profile={profile}
             isCurrentUser={isCurrentUser}

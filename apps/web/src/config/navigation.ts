@@ -118,6 +118,19 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: "store",
+    label: "Мій магазин",
+    roles: ["store"],
+    items: [
+      {
+        id: "store-sellers",
+        title: "Мої продавці",
+        href: "/store/sellers",
+        icon: Users,
+      },
+    ],
+  },
+  {
     id: "admin",
     label: "Адміністрування",
     roles: ["admin"],
@@ -188,6 +201,10 @@ export function getBreadcrumbs(
 
   if (pathname.startsWith("/admin/users")) {
     return [{ label: "Адміністрування" }, { label: "Користувачі" }];
+  }
+
+  if (pathname.startsWith("/store/sellers")) {
+    return [{ label: "Мій магазин" }, { label: "Мої продавці" }];
   }
 
   if (pathname === "/" && currentSection) {

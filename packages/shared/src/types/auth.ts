@@ -1,11 +1,15 @@
 /**
- * Ролі користувачів у системі SES-helper.
+ * Ролі користувачів і доменні типи профілів та замовлень у системі SES-helper.
  * ВАЖЛИВО: у Supabase ролі зберігаються в таблиці `public.profiles` та `app_metadata`,
  * ніколи не в `user_metadata` (який користувач може змінити самостійно).
  */
 export type UserRole = "admin" | "store" | "seller";
 
-export const USER_ROLES: readonly UserRole[] = ["admin", "store", "seller"] as const;
+export const USER_ROLES: readonly UserRole[] = [
+  "admin",
+  "store",
+  "seller",
+] as const;
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   admin: "Адміністратор",
@@ -14,13 +18,76 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export const USER_ROLE_DESCRIPTIONS: Record<UserRole, string> = {
-  admin: "Повний доступ до бази знань і керування користувачами",
-  store: "Доступ до матеріалів магазину та своїх продавців",
-  seller: "Доступ до матеріалів, дозволених адміністратором",
+  admin: "Профіль працівника з повними правами адміністрування бази знань і користувачів",
+  store: "Обліковий запис магазину з доступом до своїх продавців і замовлень",
+  seller: "Обліковий запис продавця, прив'язаний до магазину",
 };
 
 export function isUserRole(value: unknown): value is UserRole {
   return value === "admin" || value === "store" || value === "seller";
+}
+
+export interface StoreDetails {
+  storeName: string;
+  workPhone: string | null;
+  corporatePhone: string | null;
+  address: string | null;
+  openedAt: string | null;
+}
+
+export interface AssignedStoreSummary {
+  id: string;
+  storeName: string;
+  workPhone: string | null;
+  corporatePhone: string | null;
+  address: string | null;
+  openedAt: string | null;
+}
+
+export interface EmployeeDetails {
+  lastName: string;
+  firstName: string;
+  phone: string | null;
+  birthDate: string | null;
+  hiredAt: string | null;
+  storeId: string | null;
+  residentialAddress: string | null;
+}
+
+export type OrderStatus = "new" | "in_progress" | "completed" | "cancelled";
+
+export const ORDER_STATUSES: readonly OrderStatus[] = [
+  "new",
+  "in_progress",
+  "completed",
+  "cancelled",
+] as const;
+
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  new: "Нове",
+  in_progress: "У роботі",
+  completed: "Виконано",
+  cancelled: "Скасовано",
+};
+
+export function isOrderStatus(value: unknown): value is OrderStatus {
+  return (
+    value === "new" ||
+    value === "in_progress" ||
+    value === "completed" ||
+    value === "cancelled"
+  );
+}
+
+export interface OrderSummary {
+  id: string;
+  orderNumber: string;
+  title: string;
+  status: OrderStatus;
+  sellerId: string;
+  storeId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface UserProfile {
@@ -28,8 +95,32 @@ export interface UserProfile {
   email: string;
   fullName: string | null;
   role: UserRole;
-  storeId: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  store: StoreDetails | null;
+  employee: EmployeeDetails | null;
+  assignedStore?: AssignedStoreSummary | null;
+}
+
+export function formatEmployeeFullName(
+  lastName: string | null | undefined,
+  firstName: string | null | undefined
+): string {
+  return [lastName?.trim(), firstName?.trim()].filter(Boolean).join(" ");
+}
+
+/**
+ * Детерміновано форматує Postgres `date` (`YYYY-MM-DD`) або ISO-дату у `DD.MM.YYYY`
+ * без залежності від локалі/часового поясу браузера (безпечно для SSR-гідратації).
+ */
+export function formatDateUk(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) {
+    return value;
+  }
+  return `${match[3]}.${match[2]}.${match[1]}`;
 }

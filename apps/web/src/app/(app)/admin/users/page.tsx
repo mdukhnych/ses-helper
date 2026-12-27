@@ -1,13 +1,20 @@
 import * as React from "react";
 import type { Metadata } from "next";
+import type { OrderSummary, UserProfile } from "@ses-helper/shared";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { AdminUsersSkeleton } from "@/components/ui/page-loader";
-import { mapProfileRow, requireAdmin } from "@/lib/supabase/auth";
+import {
+  PROFILE_WITH_DETAILS_SELECT,
+  mapOrderRow,
+  mapProfileRow,
+  requireAdmin,
+  type ProfileWithDetailsRow,
+} from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
-import { CreateUserForm } from "./create-user-form";
-import { UserRow } from "./user-row";
+import { CreateUserForm, type StoreOption } from "./create-user-form";
+import { UsersList } from "./users-list";
 
 export const metadata: Metadata = {
   title: "Користувачі — SES-helper",
@@ -18,15 +25,46 @@ async function AdminUsersContent() {
   const adminConfigured = isSupabaseAdminConfigured();
 
   const supabase = await createClient();
-  const { data: rows } = await supabase
-    .from("profiles")
-    .select("*")
-    .order("created_at", { ascending: false });
+  const [{ data: profileRows }, { data: orderRows }] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select(PROFILE_WITH_DETAILS_SELECT)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("orders")
+      .select("*")
+      .order("created_at", { ascending: false }),
+  ]);
 
-  const profiles = (rows ?? []).map(mapProfileRow);
-  const stores = profiles
+  const profiles = ((profileRows ?? []) as unknown as ProfileWithDetailsRow[]).map(
+    mapProfileRow
+  );
+  const orders = (orderRows ?? []).map(mapOrderRow);
+
+  const stores: StoreOption[] = profiles
     .filter((item) => item.role === "store")
-    .map(({ id, fullName, email }) => ({ id, fullName, email }));
+    .map((item) => ({
+      id: item.id,
+      storeName: item.store?.storeName || item.fullName || item.email,
+      email: item.email,
+    }));
+
+  const ordersBySellerId: Record<string, OrderSummary[]> = {};
+  for (const order of orders) {
+    const list = ordersBySellerId[order.sellerId] ?? [];
+    list.push(order);
+    ordersBySellerId[order.sellerId] = list;
+  }
+
+  const employeesByStoreId: Record<string, UserProfile[]> = {};
+  for (const profile of profiles) {
+    const storeId = profile.employee?.storeId;
+    if (profile.role !== "store" && storeId) {
+      const list = employeesByStoreId[storeId] ?? [];
+      list.push(profile);
+      employeesByStoreId[storeId] = list;
+    }
+  }
 
   const counts = {
     total: profiles.length,
@@ -41,14 +79,14 @@ async function AdminUsersContent() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">Адміністрування</Badge>
           <Badge variant="outline">Всього: {counts.total}</Badge>
-          <Badge variant="outline">Адміни: {counts.admin}</Badge>
           <Badge variant="outline">Магазини: {counts.store}</Badge>
           <Badge variant="outline">Продавці: {counts.seller}</Badge>
+          <Badge variant="outline">Адміни: {counts.admin}</Badge>
         </div>
         <h1 className="text-2xl font-semibold tracking-tight">Користувачі</h1>
         <p className="text-sm text-muted-foreground">
-          Реєстрація нових облікових записів, призначення ролей і керування
-          доступом до інформаційної бази.
+          Реєстрація магазинів, продавців і адміністраторів, редагування
+          контактних даних, прив&apos;язка до магазинів і перегляд замовлень.
         </p>
       </section>
 
@@ -68,29 +106,14 @@ async function AdminUsersContent() {
 
       <CreateUserForm stores={stores} adminConfigured={adminConfigured} />
 
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">
-          Зареєстровані облікові записи ({profiles.length})
-        </h2>
-
-        {profiles.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Користувачів поки немає.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {profiles.map((profile) => (
-              <UserRow
-                key={profile.id}
-                profile={profile}
-                isCurrentUser={profile.id === currentAdmin.id}
-                stores={stores}
-                adminConfigured={adminConfigured}
-              />
-            ))}
-          </div>
-        )}
-      </section>
+      <UsersList
+        profiles={profiles}
+        currentAdminId={currentAdmin.id}
+        stores={stores}
+        ordersBySellerId={ordersBySellerId}
+        employeesByStoreId={employeesByStoreId}
+        adminConfigured={adminConfigured}
+      />
     </div>
   );
 }

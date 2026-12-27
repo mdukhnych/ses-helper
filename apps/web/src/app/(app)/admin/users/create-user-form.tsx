@@ -5,7 +5,6 @@ import { Eye, EyeOff, Loader2, RefreshCw, UserPlus } from "lucide-react";
 import {
   USER_ROLES,
   USER_ROLE_LABELS,
-  type UserProfile,
   type UserRole,
 } from "@ses-helper/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,6 +18,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { createUserAction, type AdminActionState } from "./actions";
 
 const INITIAL_STATE: AdminActionState = { status: "idle", message: null };
@@ -30,8 +30,14 @@ function generateRandomPassword(length = 12): string {
   return Array.from(bytes, (value) => chars[value % chars.length]).join("");
 }
 
+export interface StoreOption {
+  id: string;
+  storeName: string;
+  email: string;
+}
+
 interface CreateUserFormProps {
-  stores: Pick<UserProfile, "id" | "fullName" | "email">[];
+  stores: StoreOption[];
   adminConfigured: boolean;
 }
 
@@ -58,13 +64,15 @@ export function CreateUserForm({
     INITIAL_STATE
   );
 
+  const disabled = isPending || !adminConfigured;
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Реєстрація нового користувача</CardTitle>
         <CardDescription>
-          Нові облікові записи створюються одразу підтвердженими. Передайте
-          користувачу пошту та початковий пароль.
+          Оберіть роль — форма підлаштується під поля магазину або працівника
+          (продавця / адміністратора). Поля зі зірочкою обов&apos;язкові.
         </CardDescription>
       </CardHeader>
 
@@ -75,8 +83,26 @@ export function CreateUserForm({
           </Alert>
         ) : null}
 
-        <form key={formKey} action={formAction} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <form key={formKey} action={formAction} className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-2">
+              <Label htmlFor="create-role">Роль *</Label>
+              <select
+                id="create-role"
+                name="role"
+                value={role}
+                onChange={(event) => setRole(event.target.value as UserRole)}
+                disabled={disabled}
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {USER_ROLES.map((item) => (
+                  <option key={item} value={item}>
+                    {USER_ROLE_LABELS[item]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="space-y-2">
               <Label htmlFor="create-email">Електронна пошта *</Label>
               <Input
@@ -84,20 +110,8 @@ export function CreateUserForm({
                 name="email"
                 type="email"
                 placeholder="user@example.com"
-                disabled={isPending || !adminConfigured}
+                disabled={disabled}
                 required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="create-fullname">Ім&apos;я або назва магазину</Label>
-              <Input
-                id="create-fullname"
-                name="fullName"
-                type="text"
-                maxLength={120}
-                placeholder="Напр. Магазин №1 або Олександр"
-                disabled={isPending || !adminConfigured}
               />
             </div>
 
@@ -113,7 +127,7 @@ export function CreateUserForm({
                     placeholder="Мінімум 8 символів"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    disabled={isPending || !adminConfigured}
+                    disabled={disabled}
                     className="pr-9"
                     required
                   />
@@ -121,7 +135,9 @@ export function CreateUserForm({
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    aria-label={showPassword ? "Сховати пароль" : "Показати пароль"}
+                    aria-label={
+                      showPassword ? "Сховати пароль" : "Показати пароль"
+                    }
                   >
                     {showPassword ? (
                       <EyeOff className="h-4 w-4" />
@@ -136,7 +152,7 @@ export function CreateUserForm({
                   size="icon"
                   title="Згенерувати пароль"
                   aria-label="Згенерувати надійний пароль"
-                  disabled={isPending || !adminConfigured}
+                  disabled={disabled}
                   onClick={() => {
                     setPassword(generateRandomPassword());
                     setShowPassword(true);
@@ -146,48 +162,181 @@ export function CreateUserForm({
                 </Button>
               </div>
             </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="create-role">Роль *</Label>
-              <select
-                id="create-role"
-                name="role"
-                value={role}
-                onChange={(event) => setRole(event.target.value as UserRole)}
-                disabled={isPending || !adminConfigured}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {USER_ROLES.map((item) => (
-                  <option key={item} value={item}>
-                    {USER_ROLE_LABELS[item]}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
 
-          {role === "seller" ? (
-            <div className="space-y-2 sm:max-w-sm">
-              <Label htmlFor="create-store">Магазин (опціонально)</Label>
-              <select
-                id="create-store"
-                name="storeId"
-                defaultValue=""
-                disabled={isPending || !adminConfigured}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <option value="">Без прив&apos;язки до магазину</option>
-                {stores.map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.fullName ? `${store.fullName} (${store.email})` : store.email}
-                  </option>
-                ))}
-              </select>
+          <Separator />
+
+          {role === "store" ? (
+            <div className="space-y-4">
+              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                Дані магазину
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="create-store-name">Назва магазину *</Label>
+                  <Input
+                    id="create-store-name"
+                    name="storeName"
+                    type="text"
+                    maxLength={120}
+                    placeholder="Напр. Магазин Київ-Центр"
+                    disabled={disabled}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-opened-at">Дата відкриття</Label>
+                  <Input
+                    id="create-opened-at"
+                    name="openedAt"
+                    type="date"
+                    disabled={disabled}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-work-phone">Телефон робочий</Label>
+                  <Input
+                    id="create-work-phone"
+                    name="workPhone"
+                    type="tel"
+                    maxLength={40}
+                    placeholder="+380 (XX) XXX-XX-XX"
+                    disabled={disabled}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-corp-phone">
+                    Телефон корпоративний
+                  </Label>
+                  <Input
+                    id="create-corp-phone"
+                    name="corporatePhone"
+                    type="tel"
+                    maxLength={40}
+                    placeholder="+380 (XX) XXX-XX-XX"
+                    disabled={disabled}
+                  />
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="create-store-address">Адреса магазину</Label>
+                  <Input
+                    id="create-store-address"
+                    name="address"
+                    type="text"
+                    maxLength={250}
+                    placeholder="Місто, вулиця, номер будинку"
+                    disabled={disabled}
+                  />
+                </div>
+              </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                Дані працівника ({USER_ROLE_LABELS[role]})
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="create-last-name">Прізвище *</Label>
+                  <Input
+                    id="create-last-name"
+                    name="lastName"
+                    type="text"
+                    maxLength={80}
+                    placeholder="Напр. Коваленко"
+                    disabled={disabled}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-first-name">Ім&apos;я *</Label>
+                  <Input
+                    id="create-first-name"
+                    name="firstName"
+                    type="text"
+                    maxLength={80}
+                    placeholder="Напр. Олександр"
+                    disabled={disabled}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-phone">Телефон</Label>
+                  <Input
+                    id="create-phone"
+                    name="phone"
+                    type="tel"
+                    maxLength={40}
+                    placeholder="+380 (XX) XXX-XX-XX"
+                    disabled={disabled}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-store">Магазин (місце роботи)</Label>
+                  <select
+                    id="create-store"
+                    name="storeId"
+                    defaultValue=""
+                    disabled={disabled}
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="">Без прив&apos;язки до магазину</option>
+                    {stores.map((store) => (
+                      <option key={store.id} value={store.id}>
+                        {store.storeName} ({store.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-birth-date">Дата народження</Label>
+                  <Input
+                    id="create-birth-date"
+                    name="birthDate"
+                    type="date"
+                    disabled={disabled}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-hired-at">
+                    Дата прийняття на роботу
+                  </Label>
+                  <Input
+                    id="create-hired-at"
+                    name="hiredAt"
+                    type="date"
+                    disabled={disabled}
+                  />
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="create-residential-address">
+                    Адреса проживання
+                  </Label>
+                  <Input
+                    id="create-residential-address"
+                    name="residentialAddress"
+                    type="text"
+                    maxLength={250}
+                    placeholder="Місто, вулиця, будинок, квартира"
+                    disabled={disabled}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="flex justify-end">
-            <Button type="submit" disabled={isPending || !adminConfigured}>
+            <Button type="submit" disabled={disabled}>
               {isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -196,7 +345,11 @@ export function CreateUserForm({
               ) : (
                 <>
                   <UserPlus className="h-4 w-4" />
-                  <span>Створити користувача</span>
+                  <span>
+                    {role === "store"
+                      ? "Створити магазин"
+                      : "Створити користувача"}
+                  </span>
                 </>
               )}
             </Button>

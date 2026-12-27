@@ -16,6 +16,110 @@ export type Database = {
   };
   public: {
     Tables: {
+      employee_profiles: {
+        Row: {
+          birth_date: string | null;
+          created_at: string;
+          first_name: string;
+          hired_at: string | null;
+          last_name: string;
+          phone: string | null;
+          profile_id: string;
+          residential_address: string | null;
+          store_id: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          birth_date?: string | null;
+          created_at?: string;
+          first_name?: string;
+          hired_at?: string | null;
+          last_name?: string;
+          phone?: string | null;
+          profile_id: string;
+          residential_address?: string | null;
+          store_id?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          birth_date?: string | null;
+          created_at?: string;
+          first_name?: string;
+          hired_at?: string | null;
+          last_name?: string;
+          phone?: string | null;
+          profile_id?: string;
+          residential_address?: string | null;
+          store_id?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "employee_profiles_profile_id_fkey";
+            columns: ["profile_id"];
+            isOneToOne: true;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_profiles_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "store_profiles";
+            referencedColumns: ["profile_id"];
+          },
+        ];
+      };
+      orders: {
+        Row: {
+          created_at: string;
+          id: string;
+          order_number: string;
+          seller_id: string;
+          status: string;
+          store_id: string | null;
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          order_number: string;
+          seller_id: string;
+          status?: string;
+          store_id?: string | null;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          order_number?: string;
+          seller_id?: string;
+          status?: string;
+          store_id?: string | null;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "orders_seller_id_fkey";
+            columns: ["seller_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_profiles";
+            referencedColumns: ["profile_id"];
+          },
+          {
+            foreignKeyName: "orders_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "store_profiles";
+            referencedColumns: ["profile_id"];
+          },
+        ];
+      };
       profiles: {
         Row: {
           created_at: string;
@@ -24,7 +128,6 @@ export type Database = {
           id: string;
           is_active: boolean;
           role: string;
-          store_id: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -35,7 +138,6 @@ export type Database = {
           id: string;
           is_active?: boolean;
           role?: string;
-          store_id?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -45,14 +147,47 @@ export type Database = {
           id?: string;
           is_active?: boolean;
           role?: string;
-          store_id?: string | null;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      store_profiles: {
+        Row: {
+          address: string | null;
+          corporate_phone: string | null;
+          created_at: string;
+          opened_at: string | null;
+          profile_id: string;
+          store_name: string;
+          updated_at: string;
+          work_phone: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          address?: string | null;
+          corporate_phone?: string | null;
+          created_at?: string;
+          opened_at?: string | null;
+          profile_id: string;
+          store_name: string;
+          updated_at?: string;
+          work_phone?: string | null;
+        };
+        Update: {
+          address?: string | null;
+          corporate_phone?: string | null;
+          created_at?: string;
+          opened_at?: string | null;
+          profile_id?: string;
+          store_name?: string;
+          updated_at?: string;
+          work_phone?: string | null;
         };
         Relationships: [
           {
-            foreignKeyName: "profiles_store_id_fkey";
-            columns: ["store_id"];
-            isOneToOne: false;
+            foreignKeyName: "store_profiles_profile_id_fkey";
+            columns: ["profile_id"];
+            isOneToOne: true;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
@@ -154,4 +289,21 @@ export type TablesUpdate<
       }
       ? U
       : never
+    : never;
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
     : never;

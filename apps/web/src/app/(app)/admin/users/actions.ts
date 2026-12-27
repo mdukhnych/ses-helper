@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isUserRole } from "@ses-helper/shared";
+import { formatEmployeeFullName, isUserRole } from "@ses-helper/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
@@ -15,7 +15,11 @@ const MISSING_SECRET_MESSAGE =
   "Для цієї дії додайте SUPABASE_SECRET_KEY у apps/web/.env.local (Project Settings -> API Keys -> Secret keys) і перезапустіть dev-сервер.";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_FULL_NAME_LENGTH = 120;
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_NAME_LENGTH = 80;
+const MAX_STORE_NAME_LENGTH = 120;
+const MAX_PHONE_LENGTH = 40;
+const MAX_ADDRESS_LENGTH = 250;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -23,6 +27,53 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
+}
+
+function parseOptionalText(
+  raw: FormDataEntryValue | null,
+  maxLength: number,
+  label: string
+): { value: string | null; error?: string } {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) {
+    return { value: null };
+  }
+  if (trimmed.length > maxLength) {
+    return {
+      value: null,
+      error: `Поле «${label}» не може перевищувати ${maxLength} символів.`,
+    };
+  }
+  return { value: trimmed };
+}
+
+function parseOptionalDate(
+  raw: FormDataEntryValue | null,
+  label: string
+): { value: string | null; error?: string } {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) {
+    return { value: null };
+  }
+  if (!DATE_REGEX.test(trimmed)) {
+    return {
+      value: null,
+      error: `Поле «${label}» має містити коректну дату.`,
+    };
+  }
+  const [year, month, day] = trimmed.split("-").map(Number);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return {
+      value: null,
+      error: `Поле «${label}» має містити коректну календарну дату.`,
+    };
+  }
+  return { value: trimmed };
 }
 
 function mapAdminUserError(
@@ -66,21 +117,11 @@ export async function createUserAction(
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
-  const rawFullName = String(formData.get("fullName") ?? "").trim();
-  const fullName = rawFullName || null;
   const password = String(formData.get("password") ?? "");
   const rawRole = String(formData.get("role") ?? "seller");
-  const rawStoreId = String(formData.get("storeId") ?? "").trim() || null;
 
   if (!email || !EMAIL_REGEX.test(email)) {
     return { status: "error", message: "Вкажіть коректну електронну пошту." };
-  }
-
-  if (rawFullName.length > MAX_FULL_NAME_LENGTH) {
-    return {
-      status: "error",
-      message: `Ім'я або назва не може перевищувати ${MAX_FULL_NAME_LENGTH} символів.`,
-    };
   }
 
   if (password.length < 8) {
@@ -94,23 +135,187 @@ export async function createUserAction(
     return { status: "error", message: "Обрано некоректну роль користувача." };
   }
 
-  const storeId = rawRole === "seller" ? rawStoreId : null;
   const supabaseAdmin = createAdminClient();
 
-  if (storeId) {
-    const { data: storeProfile } = await supabaseAdmin
-      .from("profiles")
-      .select("id, role")
-      .eq("id", storeId)
-      .maybeSingle();
-
-    if (!storeProfile || storeProfile.role !== "store") {
+  if (rawRole === "store") {
+    const storeName = String(formData.get("storeName") ?? "").trim();
+    if (!storeName) {
+      return { status: "error", message: "Вкажіть назву магазину." };
+    }
+    if (storeName.length > MAX_STORE_NAME_LENGTH) {
       return {
         status: "error",
-        message: "Обраний магазин не знайдено або він не має ролі «Магазин».",
+        message: `Назва магазину не може перевищувати ${MAX_STORE_NAME_LENGTH} символів.`,
+      };
+    }
+
+    const workPhone = parseOptionalText(
+      formData.get("workPhone"),
+      MAX_PHONE_LENGTH,
+      "Телефон робочий"
+    );
+    if (workPhone.error) {
+      return { status: "error", message: workPhone.error };
+    }
+
+    const corporatePhone = parseOptionalText(
+      formData.get("corporatePhone"),
+      MAX_PHONE_LENGTH,
+      "Телефон корпоративний"
+    );
+    if (corporatePhone.error) {
+      return { status: "error", message: corporatePhone.error };
+    }
+
+    const address = parseOptionalText(
+      formData.get("address"),
+      MAX_ADDRESS_LENGTH,
+      "Адреса магазину"
+    );
+    if (address.error) {
+      return { status: "error", message: address.error };
+    }
+
+    const openedAt = parseOptionalDate(
+      formData.get("openedAt"),
+      "Дата відкриття"
+    );
+    if (openedAt.error) {
+      return { status: "error", message: openedAt.error };
+    }
+
+    const { data: created, error: createError } =
+      await supabaseAdmin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        app_metadata: { role: "store" },
+        user_metadata: { full_name: storeName, store_name: storeName },
+      });
+
+    if (createError || !created.user) {
+      return {
+        status: "error",
+        message: mapAdminUserError(
+          createError?.message ?? "unknown_error",
+          "create"
+        ),
+      };
+    }
+
+    const { error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .update({
+        full_name: storeName,
+        role: "store",
+        is_active: true,
+      })
+      .eq("id", created.user.id);
+
+    if (profileError) {
+      return {
+        status: "error",
+        message: `Акаунт створено, але не вдалося оновити профіль: ${profileError.message}`,
+      };
+    }
+
+    const { error: storeError } = await supabaseAdmin
+      .from("store_profiles")
+      .upsert(
+        {
+          profile_id: created.user.id,
+          store_name: storeName,
+          work_phone: workPhone.value,
+          corporate_phone: corporatePhone.value,
+          address: address.value,
+          opened_at: openedAt.value,
+        },
+        { onConflict: "profile_id" }
+      );
+
+    if (storeError) {
+      return {
+        status: "error",
+        message: `Акаунт створено, але не вдалося зберегти дані магазину: ${storeError.message}`,
+      };
+    }
+
+    revalidatePath("/admin/users");
+    return {
+      status: "success",
+      message: `Магазин «${storeName}» (${email}) успішно створено.`,
+    };
+  }
+
+  // Ролі seller та admin (профіль працівника)
+  const lastName = String(formData.get("lastName") ?? "").trim();
+  const firstName = String(formData.get("firstName") ?? "").trim();
+
+  if (!lastName || !firstName) {
+    return {
+      status: "error",
+      message: "Вкажіть прізвище та ім'я працівника.",
+    };
+  }
+  if (lastName.length > MAX_NAME_LENGTH || firstName.length > MAX_NAME_LENGTH) {
+    return {
+      status: "error",
+      message: `Прізвище та ім'я не можуть перевищувати ${MAX_NAME_LENGTH} символів.`,
+    };
+  }
+
+  const phone = parseOptionalText(
+    formData.get("phone"),
+    MAX_PHONE_LENGTH,
+    "Телефон"
+  );
+  if (phone.error) {
+    return { status: "error", message: phone.error };
+  }
+
+  const birthDate = parseOptionalDate(
+    formData.get("birthDate"),
+    "Дата народження"
+  );
+  if (birthDate.error) {
+    return { status: "error", message: birthDate.error };
+  }
+
+  const hiredAt = parseOptionalDate(
+    formData.get("hiredAt"),
+    "Дата прийняття на роботу"
+  );
+  if (hiredAt.error) {
+    return { status: "error", message: hiredAt.error };
+  }
+
+  const residentialAddress = parseOptionalText(
+    formData.get("residentialAddress"),
+    MAX_ADDRESS_LENGTH,
+    "Адреса проживання"
+  );
+  if (residentialAddress.error) {
+    return { status: "error", message: residentialAddress.error };
+  }
+
+  const storeId = String(formData.get("storeId") ?? "").trim() || null;
+
+  if (storeId) {
+    const { data: storeRow } = await supabaseAdmin
+      .from("store_profiles")
+      .select("profile_id")
+      .eq("profile_id", storeId)
+      .maybeSingle();
+
+    if (!storeRow) {
+      return {
+        status: "error",
+        message: "Обраний магазин не знайдено.",
       };
     }
   }
+
+  const displayName = formatEmployeeFullName(lastName, firstName);
 
   const { data: created, error: createError } =
     await supabaseAdmin.auth.admin.createUser({
@@ -118,7 +323,11 @@ export async function createUserAction(
       password,
       email_confirm: true,
       app_metadata: { role: rawRole },
-      user_metadata: fullName ? { full_name: fullName } : undefined,
+      user_metadata: {
+        full_name: displayName,
+        last_name: lastName,
+        first_name: firstName,
+      },
     });
 
   if (createError || !created.user) {
@@ -134,9 +343,8 @@ export async function createUserAction(
   const { error: profileError } = await supabaseAdmin
     .from("profiles")
     .update({
-      full_name: fullName,
+      full_name: displayName,
       role: rawRole,
-      store_id: storeId,
       is_active: true,
     })
     .eq("id", created.user.id);
@@ -148,10 +356,34 @@ export async function createUserAction(
     };
   }
 
+  const { error: employeeError } = await supabaseAdmin
+    .from("employee_profiles")
+    .upsert(
+      {
+        profile_id: created.user.id,
+        last_name: lastName,
+        first_name: firstName,
+        phone: phone.value,
+        birth_date: birthDate.value,
+        hired_at: hiredAt.value,
+        store_id: storeId,
+        residential_address: residentialAddress.value,
+      },
+      { onConflict: "profile_id" }
+    );
+
+  if (employeeError) {
+    return {
+      status: "error",
+      message: `Акаунт створено, але не вдалося зберегти дані працівника: ${employeeError.message}`,
+    };
+  }
+
   revalidatePath("/admin/users");
+  revalidatePath("/store/sellers");
   return {
     status: "success",
-    message: `Користувача ${email} успішно створено.`,
+    message: `Користувача ${displayName} (${email}) успішно створено.`,
   };
 }
 
@@ -169,10 +401,7 @@ export async function updateUserProfileAction(
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
-  const rawFullName = String(formData.get("fullName") ?? "").trim();
-  const fullName = rawFullName || null;
   const rawRole = String(formData.get("role") ?? "");
-  const rawStoreId = String(formData.get("storeId") ?? "").trim() || null;
 
   if (!userId || !isUserRole(rawRole)) {
     return { status: "error", message: "Некоректні параметри оновлення." };
@@ -180,13 +409,6 @@ export async function updateUserProfileAction(
 
   if (!email || !EMAIL_REGEX.test(email)) {
     return { status: "error", message: "Вкажіть коректну електронну пошту." };
-  }
-
-  if (rawFullName.length > MAX_FULL_NAME_LENGTH) {
-    return {
-      status: "error",
-      message: `Ім'я або назва не може перевищувати ${MAX_FULL_NAME_LENGTH} символів.`,
-    };
   }
 
   if (userId === currentAdmin.id && rawRole !== "admin") {
@@ -197,14 +419,12 @@ export async function updateUserProfileAction(
     };
   }
 
-  const storeId =
-    rawRole === "seller" && rawStoreId !== userId ? rawStoreId : null;
   const supabaseAdmin = createAdminClient();
 
   const { data: existingProfile, error: existingProfileError } =
     await supabaseAdmin
       .from("profiles")
-      .select("id, email, full_name, role, store_id")
+      .select("id, email, full_name, role")
       .eq("id", userId)
       .maybeSingle();
 
@@ -212,29 +432,196 @@ export async function updateUserProfileAction(
     return { status: "error", message: "Користувача не знайдено." };
   }
 
-  if (storeId) {
-    const { data: storeProfile } = await supabaseAdmin
-      .from("profiles")
-      .select("id, role")
-      .eq("id", storeId)
-      .maybeSingle();
+  const previousRole = isUserRole(existingProfile.role)
+    ? existingProfile.role
+    : "seller";
 
-    if (!storeProfile || storeProfile.role !== "store") {
+  // Валідація специфічних полів до будь-яких записів
+  let displayName: string;
+  let storePayload: {
+    store_name: string;
+    work_phone: string | null;
+    corporate_phone: string | null;
+    address: string | null;
+    opened_at: string | null;
+  } | null = null;
+  let employeePayload: {
+    last_name: string;
+    first_name: string;
+    phone: string | null;
+    birth_date: string | null;
+    hired_at: string | null;
+    store_id: string | null;
+    residential_address: string | null;
+  } | null = null;
+  let userMetadataPatch: Record<string, unknown> = {};
+
+  if (rawRole === "store") {
+    const storeName = String(formData.get("storeName") ?? "").trim();
+    if (!storeName) {
+      return { status: "error", message: "Вкажіть назву магазину." };
+    }
+    if (storeName.length > MAX_STORE_NAME_LENGTH) {
       return {
         status: "error",
-        message: "Обраний магазин не знайдено або він не має ролі «Магазин».",
+        message: `Назва магазину не може перевищувати ${MAX_STORE_NAME_LENGTH} символів.`,
       };
     }
+
+    const workPhone = parseOptionalText(
+      formData.get("workPhone"),
+      MAX_PHONE_LENGTH,
+      "Телефон робочий"
+    );
+    if (workPhone.error) {
+      return { status: "error", message: workPhone.error };
+    }
+
+    const corporatePhone = parseOptionalText(
+      formData.get("corporatePhone"),
+      MAX_PHONE_LENGTH,
+      "Телефон корпоративний"
+    );
+    if (corporatePhone.error) {
+      return { status: "error", message: corporatePhone.error };
+    }
+
+    const address = parseOptionalText(
+      formData.get("address"),
+      MAX_ADDRESS_LENGTH,
+      "Адреса магазину"
+    );
+    if (address.error) {
+      return { status: "error", message: address.error };
+    }
+
+    const openedAt = parseOptionalDate(
+      formData.get("openedAt"),
+      "Дата відкриття"
+    );
+    if (openedAt.error) {
+      return { status: "error", message: openedAt.error };
+    }
+
+    if (previousRole !== "store") {
+      const { count: ordersCount } = await supabaseAdmin
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("seller_id", userId);
+
+      if ((ordersCount ?? 0) > 0) {
+        return {
+          status: "error",
+          message:
+            "Неможливо змінити роль на «Магазин», оскільки за цим працівником закріплені замовлення.",
+        };
+      }
+    }
+
+    displayName = storeName;
+    storePayload = {
+      store_name: storeName,
+      work_phone: workPhone.value,
+      corporate_phone: corporatePhone.value,
+      address: address.value,
+      opened_at: openedAt.value,
+    };
+    userMetadataPatch = {
+      full_name: storeName,
+      store_name: storeName,
+      last_name: null,
+      first_name: null,
+    };
+  } else {
+    const lastName = String(formData.get("lastName") ?? "").trim();
+    const firstName = String(formData.get("firstName") ?? "").trim();
+    if (!lastName || !firstName) {
+      return {
+        status: "error",
+        message: "Вкажіть прізвище та ім'я працівника.",
+      };
+    }
+    if (
+      lastName.length > MAX_NAME_LENGTH ||
+      firstName.length > MAX_NAME_LENGTH
+    ) {
+      return {
+        status: "error",
+        message: `Прізвище та ім'я не можуть перевищувати ${MAX_NAME_LENGTH} символів.`,
+      };
+    }
+
+    const phone = parseOptionalText(
+      formData.get("phone"),
+      MAX_PHONE_LENGTH,
+      "Телефон"
+    );
+    if (phone.error) {
+      return { status: "error", message: phone.error };
+    }
+
+    const birthDate = parseOptionalDate(
+      formData.get("birthDate"),
+      "Дата народження"
+    );
+    if (birthDate.error) {
+      return { status: "error", message: birthDate.error };
+    }
+
+    const hiredAt = parseOptionalDate(
+      formData.get("hiredAt"),
+      "Дата прийняття на роботу"
+    );
+    if (hiredAt.error) {
+      return { status: "error", message: hiredAt.error };
+    }
+
+    const residentialAddress = parseOptionalText(
+      formData.get("residentialAddress"),
+      MAX_ADDRESS_LENGTH,
+      "Адреса проживання"
+    );
+    if (residentialAddress.error) {
+      return { status: "error", message: residentialAddress.error };
+    }
+
+    const rawStoreId = String(formData.get("storeId") ?? "").trim() || null;
+    const storeId = rawStoreId !== userId ? rawStoreId : null;
+
+    if (storeId) {
+      const { data: storeRow } = await supabaseAdmin
+        .from("store_profiles")
+        .select("profile_id")
+        .eq("profile_id", storeId)
+        .maybeSingle();
+
+      if (!storeRow) {
+        return {
+          status: "error",
+          message: "Обраний магазин не знайдено.",
+        };
+      }
+    }
+
+    displayName = formatEmployeeFullName(lastName, firstName);
+    employeePayload = {
+      last_name: lastName,
+      first_name: firstName,
+      phone: phone.value,
+      birth_date: birthDate.value,
+      hired_at: hiredAt.value,
+      store_id: storeId,
+      residential_address: residentialAddress.value,
+    };
+    userMetadataPatch = {
+      full_name: displayName,
+      last_name: lastName,
+      first_name: firstName,
+      store_name: null,
+    };
   }
 
   const emailChanged = email !== existingProfile.email.trim().toLowerCase();
-  const fullNameChanged = fullName !== existingProfile.full_name;
-  const roleChanged = rawRole !== existingProfile.role;
-  const storeChanged = storeId !== existingProfile.store_id;
-
-  if (!emailChanged && !fullNameChanged && !roleChanged && !storeChanged) {
-    return { status: "success", message: "Змін не виявлено." };
-  }
 
   if (emailChanged) {
     const { data: duplicateProfile } = await supabaseAdmin
@@ -252,92 +639,138 @@ export async function updateUserProfileAction(
     }
   }
 
-  const needsAuthUpdate = emailChanged || fullNameChanged || roleChanged;
-  let previousAuthEmail: string | undefined;
-  let previousAppMetadata: Record<string, unknown> = {};
-  let previousUserMetadata: Record<string, unknown> = {};
+  const { data: authUserData, error: getAuthUserError } =
+    await supabaseAdmin.auth.admin.getUserById(userId);
 
-  if (needsAuthUpdate) {
-    const { data: authUserData, error: getAuthUserError } =
-      await supabaseAdmin.auth.admin.getUserById(userId);
-
-    if (getAuthUserError || !authUserData.user) {
-      return {
-        status: "error",
-        message:
-          "Не вдалося отримати обліковий запис у системі автентифікації.",
-      };
-    }
-
-    previousAuthEmail = authUserData.user.email;
-    previousAppMetadata = isPlainRecord(authUserData.user.app_metadata)
-      ? authUserData.user.app_metadata
-      : {};
-    previousUserMetadata = isPlainRecord(authUserData.user.user_metadata)
-      ? authUserData.user.user_metadata
-      : {};
-
-    const authAttributes: {
-      email?: string;
-      email_confirm?: boolean;
-      app_metadata: Record<string, unknown>;
-      user_metadata: Record<string, unknown>;
-    } = {
-      app_metadata: {
-        ...previousAppMetadata,
-        role: rawRole,
-      },
-      user_metadata: {
-        ...previousUserMetadata,
-        full_name: fullName,
-      },
+  if (getAuthUserError || !authUserData.user) {
+    return {
+      status: "error",
+      message: "Не вдалося отримати обліковий запис у системі автентифікації.",
     };
-
-    if (emailChanged) {
-      authAttributes.email = email;
-      authAttributes.email_confirm = true;
-    }
-
-    const { error: authUpdateError } =
-      await supabaseAdmin.auth.admin.updateUserById(userId, authAttributes);
-
-    if (authUpdateError) {
-      return {
-        status: "error",
-        message: mapAdminUserError(authUpdateError.message, "update"),
-      };
-    }
   }
+
+  const previousAuthEmail = authUserData.user.email;
+  const previousAppMetadata = isPlainRecord(authUserData.user.app_metadata)
+    ? authUserData.user.app_metadata
+    : {};
+  const previousUserMetadata = isPlainRecord(authUserData.user.user_metadata)
+    ? authUserData.user.user_metadata
+    : {};
+
+  const authAttributes: {
+    email?: string;
+    email_confirm?: boolean;
+    app_metadata: Record<string, unknown>;
+    user_metadata: Record<string, unknown>;
+  } = {
+    app_metadata: {
+      ...previousAppMetadata,
+      role: rawRole,
+    },
+    user_metadata: {
+      ...previousUserMetadata,
+      ...userMetadataPatch,
+    },
+  };
+
+  if (emailChanged) {
+    authAttributes.email = email;
+    authAttributes.email_confirm = true;
+  }
+
+  const { error: authUpdateError } =
+    await supabaseAdmin.auth.admin.updateUserById(userId, authAttributes);
+
+  if (authUpdateError) {
+    return {
+      status: "error",
+      message: mapAdminUserError(authUpdateError.message, "update"),
+    };
+  }
+
+  const rollbackAuth = async () => {
+    await supabaseAdmin.auth.admin.updateUserById(userId, {
+      ...(emailChanged && previousAuthEmail
+        ? { email: previousAuthEmail, email_confirm: true }
+        : {}),
+      app_metadata: previousAppMetadata,
+      user_metadata: previousUserMetadata,
+    });
+  };
 
   const { error: profileError } = await supabaseAdmin
     .from("profiles")
     .update({
       email,
-      full_name: fullName,
+      full_name: displayName,
       role: rawRole,
-      store_id: storeId,
     })
     .eq("id", userId);
 
   if (profileError) {
-    if (needsAuthUpdate) {
-      await supabaseAdmin.auth.admin.updateUserById(userId, {
-        ...(emailChanged && previousAuthEmail
-          ? { email: previousAuthEmail, email_confirm: true }
-          : {}),
-        app_metadata: previousAppMetadata,
-        user_metadata: previousUserMetadata,
-      });
-    }
-
+    await rollbackAuth();
     return {
       status: "error",
       message: mapAdminUserError(profileError.message, "update"),
     };
   }
 
+  if (rawRole === "store" && storePayload) {
+    const { error: storeUpsertError } = await supabaseAdmin
+      .from("store_profiles")
+      .upsert(
+        {
+          profile_id: userId,
+          ...storePayload,
+        },
+        { onConflict: "profile_id" }
+      );
+
+    if (storeUpsertError) {
+      await rollbackAuth();
+      return {
+        status: "error",
+        message: `Не вдалося оновити дані магазину: ${storeUpsertError.message}`,
+      };
+    }
+
+    if (previousRole !== "store") {
+      await supabaseAdmin
+        .from("employee_profiles")
+        .delete()
+        .eq("profile_id", userId);
+    }
+  } else if (employeePayload) {
+    const { error: employeeUpsertError } = await supabaseAdmin
+      .from("employee_profiles")
+      .upsert(
+        {
+          profile_id: userId,
+          ...employeePayload,
+        },
+        { onConflict: "profile_id" }
+      );
+
+    if (employeeUpsertError) {
+      await rollbackAuth();
+      return {
+        status: "error",
+        message: `Не вдалося оновити дані працівника: ${employeeUpsertError.message}`,
+      };
+    }
+
+    if (previousRole === "store") {
+      await supabaseAdmin
+        .from("store_profiles")
+        .delete()
+        .eq("profile_id", userId);
+    }
+  }
+
   revalidatePath("/", "layout");
   revalidatePath("/admin/users");
+  revalidatePath("/store/sellers");
+  revalidatePath("/settings");
   return {
     status: "success",
     message: emailChanged
@@ -397,6 +830,7 @@ export async function toggleUserActiveAction(
   }
 
   revalidatePath("/admin/users");
+  revalidatePath("/store/sellers");
   return {
     status: "success",
     message: nextActive

@@ -21,14 +21,16 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { updateUserProfileAction, type AdminActionState } from "./actions";
+import type { StoreOption } from "./create-user-form";
 
 const INITIAL_STATE: AdminActionState = { status: "idle", message: null };
 
 interface EditUserDialogProps {
   profile: UserProfile;
   isCurrentUser: boolean;
-  stores: Pick<UserProfile, "id" | "fullName" | "email">[];
+  stores: StoreOption[];
   adminConfigured: boolean;
   onSuccess: (message: string) => void;
 }
@@ -36,7 +38,7 @@ interface EditUserDialogProps {
 interface EditUserFormProps {
   profile: UserProfile;
   isCurrentUser: boolean;
-  stores: Pick<UserProfile, "id" | "fullName" | "email">[];
+  stores: StoreOption[];
   adminConfigured: boolean;
   onPendingChange: (pending: boolean) => void;
   onCancel: () => void;
@@ -52,10 +54,38 @@ function EditUserForm({
   onCancel,
   onSuccess,
 }: EditUserFormProps) {
-  const [fullName, setFullName] = React.useState(profile.fullName ?? "");
-  const [email, setEmail] = React.useState(profile.email);
   const [role, setRole] = React.useState<UserRole>(profile.role);
-  const [storeId, setStoreId] = React.useState(profile.storeId ?? "");
+  const [email, setEmail] = React.useState(profile.email);
+
+  // Поля магазину
+  const [storeName, setStoreName] = React.useState(
+    profile.store?.storeName ?? profile.fullName ?? ""
+  );
+  const [workPhone, setWorkPhone] = React.useState(
+    profile.store?.workPhone ?? ""
+  );
+  const [corporatePhone, setCorporatePhone] = React.useState(
+    profile.store?.corporatePhone ?? ""
+  );
+  const [address, setAddress] = React.useState(profile.store?.address ?? "");
+  const [openedAt, setOpenedAt] = React.useState(profile.store?.openedAt ?? "");
+
+  // Поля працівника (продавець / адмін)
+  const [lastName, setLastName] = React.useState(
+    profile.employee?.lastName ?? ""
+  );
+  const [firstName, setFirstName] = React.useState(
+    profile.employee?.firstName ?? ""
+  );
+  const [phone, setPhone] = React.useState(profile.employee?.phone ?? "");
+  const [birthDate, setBirthDate] = React.useState(
+    profile.employee?.birthDate ?? ""
+  );
+  const [hiredAt, setHiredAt] = React.useState(profile.employee?.hiredAt ?? "");
+  const [storeId, setStoreId] = React.useState(profile.employee?.storeId ?? "");
+  const [residentialAddress, setResidentialAddress] = React.useState(
+    profile.employee?.residentialAddress ?? ""
+  );
 
   const [state, formAction, isPending] = React.useActionState(
     async (prevState: AdminActionState, formData: FormData) => {
@@ -73,22 +103,55 @@ function EditUserForm({
     INITIAL_STATE
   );
 
-  const normalizedFullName = fullName.trim() || null;
   const normalizedEmail = email.trim().toLowerCase();
   const initialEmail = profile.email.trim().toLowerCase();
-  const normalizedStoreId = role === "seller" ? storeId || null : null;
-
   const emailChanged = normalizedEmail !== initialEmail;
-  const hasChanges =
-    normalizedFullName !== (profile.fullName ?? null) ||
-    emailChanged ||
-    role !== profile.role ||
-    normalizedStoreId !== profile.storeId;
 
-  const fullNameInputId = `edit-fullname-${profile.id}`;
-  const emailInputId = `edit-email-${profile.id}`;
-  const roleSelectId = `edit-role-${profile.id}`;
-  const storeSelectId = `edit-store-${profile.id}`;
+  const hasChanges = React.useMemo(() => {
+    if (emailChanged || role !== profile.role) {
+      return true;
+    }
+    if (role === "store") {
+      return (
+        storeName.trim() !== (profile.store?.storeName ?? "") ||
+        (workPhone.trim() || null) !== (profile.store?.workPhone ?? null) ||
+        (corporatePhone.trim() || null) !==
+          (profile.store?.corporatePhone ?? null) ||
+        (address.trim() || null) !== (profile.store?.address ?? null) ||
+        (openedAt.trim() || null) !== (profile.store?.openedAt ?? null)
+      );
+    }
+    return (
+      lastName.trim() !== (profile.employee?.lastName ?? "") ||
+      firstName.trim() !== (profile.employee?.firstName ?? "") ||
+      (phone.trim() || null) !== (profile.employee?.phone ?? null) ||
+      (birthDate.trim() || null) !== (profile.employee?.birthDate ?? null) ||
+      (hiredAt.trim() || null) !== (profile.employee?.hiredAt ?? null) ||
+      (storeId || null) !== (profile.employee?.storeId ?? null) ||
+      (residentialAddress.trim() || null) !==
+        (profile.employee?.residentialAddress ?? null)
+    );
+  }, [
+    emailChanged,
+    role,
+    profile,
+    storeName,
+    workPhone,
+    corporatePhone,
+    address,
+    openedAt,
+    lastName,
+    firstName,
+    phone,
+    birthDate,
+    hiredAt,
+    storeId,
+    residentialAddress,
+  ]);
+
+  const disabled = isPending || !adminConfigured;
+  const roleSwitchingBetweenTypes =
+    (profile.role === "store") !== (role === "store");
 
   return (
     <form action={formAction} className="space-y-4">
@@ -100,100 +163,260 @@ function EditUserForm({
         </Alert>
       ) : null}
 
-      <div className="space-y-2">
-        <Label htmlFor={fullNameInputId}>Ім&apos;я або назва магазину</Label>
-        <Input
-          id={fullNameInputId}
-          name="fullName"
-          type="text"
-          maxLength={120}
-          placeholder="Напр. Магазин №1 або Олександр"
-          value={fullName}
-          onChange={(event) => setFullName(event.target.value)}
-          disabled={isPending || !adminConfigured}
-        />
-        <p className="text-xs text-muted-foreground">
-          Якщо залишити порожнім, у профілі відображатиметься електронна пошта.
-        </p>
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor={emailInputId}>Електронна пошта *</Label>
-        <Input
-          id={emailInputId}
-          name="email"
-          type="email"
-          placeholder="user@example.com"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          disabled={isPending || !adminConfigured}
-          required
-        />
-        {emailChanged ? (
-          <p className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            Нова пошта застосується одразу без підтвердження. Для наступного
-            входу користувачу потрібно буде вводити нову адресу.
-          </p>
-        ) : null}
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor={roleSelectId}>Роль *</Label>
-        {isCurrentUser ? (
-          <input type="hidden" name="role" value={role} />
-        ) : null}
-        <select
-          id={roleSelectId}
-          name={isCurrentUser ? undefined : "role"}
-          value={role}
-          onChange={(event) => {
-            const nextRole = event.target.value as UserRole;
-            setRole(nextRole);
-            if (nextRole !== "seller") {
-              setStoreId("");
-            }
-          }}
-          disabled={isPending || !adminConfigured || isCurrentUser}
-          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {USER_ROLES.map((item) => (
-            <option key={item} value={item}>
-              {USER_ROLE_LABELS[item]}
-            </option>
-          ))}
-        </select>
-        {isCurrentUser ? (
-          <p className="text-xs text-muted-foreground">
-            Власну роль адміністратора змінити неможливо.
-          </p>
-        ) : null}
-      </div>
-
-      {role === "seller" ? (
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor={storeSelectId}>Магазин (опціонально)</Label>
+          <Label htmlFor={`edit-role-${profile.id}`}>Роль *</Label>
+          {isCurrentUser ? (
+            <input type="hidden" name="role" value={role} />
+          ) : null}
           <select
-            id={storeSelectId}
-            name="storeId"
-            value={storeId}
-            onChange={(event) => setStoreId(event.target.value)}
-            disabled={isPending || !adminConfigured}
+            id={`edit-role-${profile.id}`}
+            name={isCurrentUser ? undefined : "role"}
+            value={role}
+            onChange={(event) => setRole(event.target.value as UserRole)}
+            disabled={disabled || isCurrentUser}
             className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <option value="">Без прив&apos;язки до магазину</option>
-            {stores
-              .filter((store) => store.id !== profile.id)
-              .map((store) => (
-                <option key={store.id} value={store.id}>
-                  {store.fullName
-                    ? `${store.fullName} (${store.email})`
-                    : store.email}
-                </option>
-              ))}
+            {USER_ROLES.map((item) => (
+              <option key={item} value={item}>
+                {USER_ROLE_LABELS[item]}
+              </option>
+            ))}
           </select>
+          {isCurrentUser ? (
+            <p className="text-xs text-muted-foreground">
+              Власну роль адміністратора змінити неможливо.
+            </p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor={`edit-email-${profile.id}`}>
+            Електронна пошта *
+          </Label>
+          <Input
+            id={`edit-email-${profile.id}`}
+            name="email"
+            type="email"
+            placeholder="user@example.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            disabled={disabled}
+            required
+          />
+        </div>
+      </div>
+
+      {emailChanged ? (
+        <p className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+          Нова пошта застосується одразу без підтвердження. Для наступного входу
+          користувачу потрібно буде вводити нову адресу.
+        </p>
+      ) : null}
+
+      {roleSwitchingBetweenTypes ? (
+        <p className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+          {role === "store"
+            ? "Зміна типу на «Магазин» замінить картку працівника на картку магазину (доступно, якщо за працівником немає замовлень)."
+            : "Зміна типу з «Магазин» на працівника відв'яже продавців, які були закріплені за цим магазином."}
+        </p>
+      ) : null}
+
+      <Separator />
+
+      {role === "store" ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor={`edit-store-name-${profile.id}`}>
+              Назва магазину *
+            </Label>
+            <Input
+              id={`edit-store-name-${profile.id}`}
+              name="storeName"
+              type="text"
+              maxLength={120}
+              value={storeName}
+              onChange={(event) => setStoreName(event.target.value)}
+              disabled={disabled}
+              required
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-opened-at-${profile.id}`}>
+              Дата відкриття
+            </Label>
+            <Input
+              id={`edit-opened-at-${profile.id}`}
+              name="openedAt"
+              type="date"
+              value={openedAt}
+              onChange={(event) => setOpenedAt(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-work-phone-${profile.id}`}>
+              Телефон робочий
+            </Label>
+            <Input
+              id={`edit-work-phone-${profile.id}`}
+              name="workPhone"
+              type="tel"
+              maxLength={40}
+              placeholder="+380 (XX) XXX-XX-XX"
+              value={workPhone}
+              onChange={(event) => setWorkPhone(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-corp-phone-${profile.id}`}>
+              Телефон корпоративний
+            </Label>
+            <Input
+              id={`edit-corp-phone-${profile.id}`}
+              name="corporatePhone"
+              type="tel"
+              maxLength={40}
+              placeholder="+380 (XX) XXX-XX-XX"
+              value={corporatePhone}
+              onChange={(event) => setCorporatePhone(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor={`edit-address-${profile.id}`}>
+              Адреса магазину
+            </Label>
+            <Input
+              id={`edit-address-${profile.id}`}
+              name="address"
+              type="text"
+              maxLength={250}
+              placeholder="Місто, вулиця, номер будинку"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
         </div>
       ) : (
-        <input type="hidden" name="storeId" value="" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor={`edit-last-name-${profile.id}`}>Прізвище *</Label>
+            <Input
+              id={`edit-last-name-${profile.id}`}
+              name="lastName"
+              type="text"
+              maxLength={80}
+              value={lastName}
+              onChange={(event) => setLastName(event.target.value)}
+              disabled={disabled}
+              required
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-first-name-${profile.id}`}>
+              Ім&apos;я *
+            </Label>
+            <Input
+              id={`edit-first-name-${profile.id}`}
+              name="firstName"
+              type="text"
+              maxLength={80}
+              value={firstName}
+              onChange={(event) => setFirstName(event.target.value)}
+              disabled={disabled}
+              required
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-phone-${profile.id}`}>Телефон</Label>
+            <Input
+              id={`edit-phone-${profile.id}`}
+              name="phone"
+              type="tel"
+              maxLength={40}
+              placeholder="+380 (XX) XXX-XX-XX"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-store-${profile.id}`}>
+              Магазин (місце роботи)
+            </Label>
+            <select
+              id={`edit-store-${profile.id}`}
+              name="storeId"
+              value={storeId}
+              onChange={(event) => setStoreId(event.target.value)}
+              disabled={disabled}
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="">Без прив&apos;язки до магазину</option>
+              {stores
+                .filter((store) => store.id !== profile.id)
+                .map((store) => (
+                  <option key={store.id} value={store.id}>
+                    {store.storeName} ({store.email})
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-birth-date-${profile.id}`}>
+              Дата народження
+            </Label>
+            <Input
+              id={`edit-birth-date-${profile.id}`}
+              name="birthDate"
+              type="date"
+              value={birthDate}
+              onChange={(event) => setBirthDate(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-hired-at-${profile.id}`}>
+              Дата прийняття на роботу
+            </Label>
+            <Input
+              id={`edit-hired-at-${profile.id}`}
+              name="hiredAt"
+              type="date"
+              value={hiredAt}
+              onChange={(event) => setHiredAt(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
+
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor={`edit-residential-address-${profile.id}`}>
+              Адреса проживання
+            </Label>
+            <Input
+              id={`edit-residential-address-${profile.id}`}
+              name="residentialAddress"
+              type="text"
+              maxLength={250}
+              placeholder="Місто, вулиця, будинок, квартира"
+              value={residentialAddress}
+              onChange={(event) => setResidentialAddress(event.target.value)}
+              disabled={disabled}
+            />
+          </div>
+        </div>
       )}
 
       <DialogFooter className="pt-2">
@@ -261,12 +484,12 @@ export function EditUserDialog({
         </Button>
       </DialogTrigger>
 
-      <DialogContent>
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Редагувати користувача</DialogTitle>
           <DialogDescription>
-            Змініть ім&apos;я, електронну пошту, роль або прив&apos;язку до
-            магазину.
+            Оновіть реквізити облікового запису, контактні дані, дати або
+            прив&apos;язку до магазину.
           </DialogDescription>
         </DialogHeader>
 
