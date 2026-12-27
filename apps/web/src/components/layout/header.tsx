@@ -16,6 +16,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { getBreadcrumbs } from "@/config/navigation";
+import { SearchCommand } from "./search-command";
 
 interface HeaderProps {
   user: UserProfile;
@@ -67,6 +68,7 @@ export function Header({ user }: HeaderProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        <SearchCommand role={user.role} />
         <Badge variant="outline">{USER_ROLE_LABELS[user.role]}</Badge>
       </div>
     </header>
