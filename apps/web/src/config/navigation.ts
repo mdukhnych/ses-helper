@@ -32,7 +32,7 @@ export interface NavItem {
 
 export interface NavGroup {
   id: string;
-  label: string;
+  label?: string;
   roles?: UserRole[];
   items: NavItem[];
 }
@@ -51,7 +51,6 @@ export interface BreadcrumbEntry {
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: "main",
-    label: "Навігація",
     items: [
       {
         id: "home",
@@ -195,17 +194,21 @@ export function getBreadcrumbs(
     for (const group of NAV_GROUPS) {
       for (const item of group.items) {
         if (item.section === currentSection) {
-          return [{ label: group.label, href: "/" }, { label: item.title }];
+          return group.label
+            ? [{ label: group.label, href: "/" }, { label: item.title }]
+            : [{ label: item.title }];
         }
         const matchedSub = item.items?.find(
           (sub) => sub.section === currentSection
         );
         if (matchedSub) {
-          return [
-            { label: group.label, href: "/" },
-            { label: item.title },
-            { label: matchedSub.title },
-          ];
+          return group.label
+            ? [
+                { label: group.label, href: "/" },
+                { label: item.title },
+                { label: matchedSub.title },
+              ]
+            : [{ label: item.title }, { label: matchedSub.title }];
         }
       }
     }
