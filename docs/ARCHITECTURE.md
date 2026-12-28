@@ -29,6 +29,7 @@
     - `/reset-password` — встановлення нового пароля після переходу за посиланням.
   - `src/app/auth/callback/route.ts` — обробник PKCE `code` / `token_hash` відновлення пароля; `src/app/auth/deactivated/route.ts` — очищення сесії деактивованого користувача.
   - `src/app/api/files/[id]/route.ts` — захищений same-origin ендпоінт потокової віддачі файлів (`StorageProvider.getSignedUrl` на сервері + підтримка `Range` і UTF-8 `Content-Disposition`, `X-Frame-Options: SAMEORIGIN`) для вбудованого переглядача `FileViewerDialog` (`src/components/files/file-viewer-dialog.tsx`, `pdfjs-dist` + `public/pdf.worker.min.mjs`).
+  - `src/app/api/search/route.ts` + `src/lib/search/global-search.ts` — захищений серверний ендпоінт глобального пошуку (`GET /api/search?q=...`) на базі реєстру провайдерів `SEARCH_PROVIDERS` (ЕКТА сервіс, Гарантійний захист SES, Excel-прайси по моделях, Налаштування смартфонів, Користувачі/Працівники) із дотриманням RLS, ролей, прихованих розділів меню та deep-link переходами (`?q=`, `?package=`, `?item=`).
   - `src/app/(app)/` — захищена зона основного додатку (робоча область `AppShell` на повну ширину):
     - `src/app/(app)/layout.tsx` викликає `requireActiveUser()` і зчитує cookie `sidebar_state` (обгорнуто в `<Suspense>` для сумісності з `cacheComponents: true`) та рендерить адаптивний `AppShell`.
     - Єдиний рольовий інтерфейс на базі `shadcn/ui` Sidebar (`variant="inset"` + `collapsible="icon"` — гібрид `sidebar-08` і `sidebar-07`):
@@ -41,7 +42,7 @@
       - для ролі `store` доступна секція **«Мій магазин»** (`/store/employees` — перегляд своїх працівників і їхніх замовлень);
       - для ролі `admin` доступна секція **«Адміністрування»** (`/admin/users`).
     - `/settings` — сторінка налаштувань для всіх ролей: розширений перегляд профілю (поля магазину або працівника), список власних замовлень для працівників, вибір теми (Світла / Темна / Системна), зміна пароля та вихід.
-    - На екранах `md+` контент відображається в закругленій панелі `SidebarInset` із хедером (`SidebarTrigger`, `Breadcrumb`, швидкий пошук `SearchCommand` за `Ctrl+K`, бейдж ролі), а сайдбар згортається в компактну колонку іконок (`Ctrl+B` / `Cmd+B` або `SidebarRail`); на мобільних — відкривається анімований `Sheet`, а пошук доступний у 1 тап через іконку лупи в хедері.
+    - На екранах `md+` контент відображається в закругленій панелі `SidebarInset` із хедером (`SidebarTrigger`, `Breadcrumb`, глобальний пошук `SearchCommand` за `Ctrl+K` із живими результатами `/api/search` та deep-link переходами, бейдж ролі), а сайдбар згортається в компактну колонку іконок (`Ctrl+B` / `Cmd+B` або `SidebarRail`); на мобільних — відкривається анімований `Sheet`, а пошук доступний у 1 тап через іконку лупи в хедері.
 
 ### Дизайн-система та анімації
 - Базується на `shadcn/ui` (стиль `new-york`, палітра `neutral`, `components.json` налаштовано під Tailwind v4) + `tw-animate-css`.

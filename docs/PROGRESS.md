@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-29
-> **Поточний етап:** `v0.6.4` — «Сервіси SES»: «Гарантійний захист SES» (+ Excel-прайси), «Налаштування смартфонів» (+ PDF), «ЕКТА сервіс» (`/services/ekta` — групи-акордеони, регламенти, PDF по групі/усіх сервісах) та налаштування меню «Бази знань»
+> **Поточний етап:** `v0.7.0` — «Сервіси SES» (Гарантії + Excel-прайси, Налаштування смартфонів + PDF, ЕКТА сервіс + регламенти/PDF), керування меню «Бази знань» та модульний глобальний пошук (`/api/search` + `Ctrl+K`)
 
 ---
 
@@ -11,14 +11,22 @@
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
 | `supabase/migrations/` | Готово (Users + Services + Setup + EKTA + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `ekta_service_groups`, `ekta_services`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
-| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `EktaService`, `EktaServiceGroup`, `EktaPdfOptions`, `NavigationCustomization`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUahGrn` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Warranty + Setup + EKTA + Nav Config) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, керування назвами й видимістю розділів «Бази знань» (`ManageNavigationDialog`), `/services/warranty` (калькулятор, Drag & Drop за ручку, пам'ятки, `pdfjs-dist` переглядач, PDF-буклет `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт Excel і пошук), `/services/setup` (матриця пакетів і робіт, покроковий опис дій, Drag & Drop, очистка, PDF `A4`/`A5` з інструкцією), `/services/ekta` (акордеони-групи, таблиці код/найменування/ціна, файли регламенту, Drag & Drop, PDF по групі й усіх сервісах), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
+| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `EktaService`, `EktaServiceGroup`, `EktaPdfOptions`, `NavigationCustomization`, `GlobalSearchResultItem`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUahGrn` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
+| `apps/web` | Готово (Auth + Users + Services + Global Search) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, керування назвами й видимістю розділів «Бази знань» (`ManageNavigationDialog`), модульний глобальний пошук `GET /api/search` + `Ctrl+K` із deep-link переходами, `/services/warranty` (+ `/[id]/price-list` з імпортом Excel), `/services/setup` (+ PDF), `/services/ekta` (+ регламенти й PDF), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-009, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-29 — Модульний глобальний пошук (`GET /api/search` + `Ctrl+K`, `v0.7.0`)
+- Додано спільні типи глобального пошуку (`GlobalSearchCategory`, `GlobalSearchResultItem`, `GlobalSearchResponse`) у `packages/shared/src/types/search.ts`.
+- Реалізовано розширюваний серверний пошуковий рушій (`apps/web/src/lib/search/global-search.ts`) і захищений ендпоінт `GET /api/search?q=...` (`apps/web/src/app/api/search/route.ts`):
+  - авторизація через `getCurrentUserProfile()` (`getClaims()`), автоматичне дотримання RLS Supabase та прихованих розділів меню (`getNavigationCustomization()`);
+  - паралельний мультислівний пошук із ранжуванням і сніпетами по провайдерах `SEARCH_PROVIDERS` (ЕКТА сервіс, Гарантійний захист SES, Excel-прайс-листи по моделях, Налаштування смартфонів — пакети/роботи/описи дій, Користувачі/Працівники за ролями), готовий до підключення майбутніх розділів бази знань.
+- Оновлено `SearchCommand` (`apps/web/src/components/layout/search-command.tsx`): миттєвий пошук по меню + живий серверний пошук (debounce 220 мс, `AbortController`), підсвітка збігів `<mark>`, групування за актуальними назвами розділів, ціна/відсоток/роль праворуч, індикатор завантаження та клавіатурна навігація.
+- Додано підхоплення deep-link параметрів (`?q=`, `?package=`, `?item=`) на сторінках `/services/ekta`, `/services/setup`, `/services/warranty/[id]/price-list`, `/services/warranty` (автоматичне розкриття й прокрутка до знайденої картки) та `/admin/users`.
 
 ### 2026-12-29 — Підпункт «ЕКТА сервіс» (`/services/ekta`) та уніфікація Drag & Drop (`v0.6.4`)
 - Застосовано та збережено міграцію `20261228000007_add_ekta_services.sql`: створено таблиці `public.ekta_service_groups` і `public.ekta_services` (`product_code`, `name`, `price numeric(12,2)`, необов'язковий `regulation_file_id` → `stored_files`, `ON DELETE CASCADE`), індекси, тригери `set_updated_at`, RLS-політики (`TO authenticated`, `anon` відкликано), оновлено `private.can_read_stored_file()` (захист файлів прихованих послуг/груп; Security Advisor: 0 попереджень) та перенесено стартові дані (4 групи, 24 позиції).

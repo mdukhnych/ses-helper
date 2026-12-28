@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   DndContext,
   PointerSensor,
@@ -239,6 +240,8 @@ interface WarrantyAccordionCardProps {
   item: WarrantyProtection;
   devicePrice: number | null;
   isAdmin: boolean;
+  defaultOpen?: boolean;
+  isHighlighted?: boolean;
   isDragging?: boolean;
   dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   onFeedback: (state: WarrantyActionState) => void;
@@ -248,6 +251,8 @@ function WarrantyAccordionCard({
   item,
   devicePrice,
   isAdmin,
+  defaultOpen = false,
+  isHighlighted = false,
   isDragging = false,
   dragHandleProps,
   onFeedback,
@@ -282,8 +287,11 @@ function WarrantyAccordionCard({
 
   return (
     <Collapsible
+      id={`warranty-card-${item.id}`}
+      defaultOpen={defaultOpen}
       className={cn(
         "overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-[border-color,box-shadow,opacity] duration-200 hover:border-foreground/25 hover:shadow-md data-[state=open]:border-foreground/20 data-[state=open]:shadow-md dark:shadow-black/35",
+        isHighlighted && "ring-2 ring-primary/50 border-primary/40",
         isDragging && "opacity-95 shadow-lg ring-2 ring-ring/50"
       )}
     >
@@ -482,12 +490,16 @@ function WarrantyAccordionCard({
 interface SortableWarrantyAccordionItemProps {
   item: WarrantyProtection;
   devicePrice: number | null;
+  defaultOpen?: boolean;
+  isHighlighted?: boolean;
   onFeedback: (state: WarrantyActionState) => void;
 }
 
 function SortableWarrantyAccordionItem({
   item,
   devicePrice,
+  defaultOpen = false,
+  isHighlighted = false,
   onFeedback,
 }: SortableWarrantyAccordionItemProps) {
   const {
@@ -514,6 +526,8 @@ function SortableWarrantyAccordionItem({
         item={item}
         devicePrice={devicePrice}
         isAdmin
+        defaultOpen={defaultOpen}
+        isHighlighted={isHighlighted}
         isDragging={isDragging}
         dragHandleProps={{
           ...attributes,
@@ -632,6 +646,17 @@ export function WarrantyView({
   defaultViewSettings,
   bookletSettings,
 }: WarrantyViewProps) {
+  const searchParams = useSearchParams();
+  const focusedItemId = searchParams.get("item");
+
+  React.useEffect(() => {
+    if (!focusedItemId) return;
+    const element = document.getElementById(`warranty-card-${focusedItemId}`);
+    if (element) {
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [focusedItemId]);
+
   const [orderedItems, setOptimisticOrder] = React.useOptimistic(
     items,
     (_currentItems: WarrantyProtection[], nextItems: WarrantyProtection[]) =>
@@ -1094,14 +1119,19 @@ export function WarrantyView({
                     : "space-y-2.5"
                 }
               >
-                {orderedItems.map((item) => (
-                  <SortableWarrantyAccordionItem
-                    key={item.id}
-                    item={item}
-                    devicePrice={devicePrice}
-                    onFeedback={setFeedback}
-                  />
-                ))}
+                {orderedItems.map((item) => {
+                  const isFocused = item.id === focusedItemId;
+                  return (
+                    <SortableWarrantyAccordionItem
+                      key={`${item.id}-${isFocused ? "focus" : "idle"}`}
+                      item={item}
+                      devicePrice={devicePrice}
+                      defaultOpen={isFocused}
+                      isHighlighted={isFocused}
+                      onFeedback={setFeedback}
+                    />
+                  );
+                })}
               </div>
             </SortableContext>
           </DndContext>
@@ -1113,15 +1143,20 @@ export function WarrantyView({
                 : "space-y-2.5"
             }
           >
-            {orderedItems.map((item) => (
-              <WarrantyAccordionCard
-                key={item.id}
-                item={item}
-                devicePrice={devicePrice}
-                isAdmin={false}
-                onFeedback={setFeedback}
-              />
-            ))}
+            {orderedItems.map((item) => {
+              const isFocused = item.id === focusedItemId;
+              return (
+                <WarrantyAccordionCard
+                  key={`${item.id}-${isFocused ? "focus" : "idle"}`}
+                  item={item}
+                  devicePrice={devicePrice}
+                  isAdmin={false}
+                  defaultOpen={isFocused}
+                  isHighlighted={isFocused}
+                  onFeedback={setFeedback}
+                />
+              );
+            })}
           </div>
         )}
       </section>

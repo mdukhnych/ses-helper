@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   EyeOff,
@@ -337,7 +338,19 @@ export function PriceListView({
   rows,
   isAdmin,
 }: PriceListViewProps) {
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const searchParams = useSearchParams();
+  const urlQuery = searchParams.get("q") ?? "";
+  const [queryOverride, setQueryOverride] = React.useState<{
+    baseUrlQuery: string;
+    value: string;
+  } | null>(null);
+  const searchQuery =
+    queryOverride && queryOverride.baseUrlQuery === urlQuery
+      ? queryOverride.value
+      : urlQuery;
+  const setSearchQuery = (nextValue: string) => {
+    setQueryOverride({ baseUrlQuery: urlQuery, value: nextValue });
+  };
   const [visibleCount, setVisibleCount] = React.useState(PAGE_STEP);
   const [deletingRowId, setDeletingRowId] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<PriceListActionState | null>(

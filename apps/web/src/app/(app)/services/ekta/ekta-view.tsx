@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import {
   DndContext,
   PointerSensor,
@@ -870,7 +871,19 @@ export function EktaView({
   pageTitle,
   isSectionHidden = false,
 }: EktaViewProps) {
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const searchParams = useSearchParams();
+  const urlQuery = searchParams.get("q") ?? "";
+  const [queryOverride, setQueryOverride] = React.useState<{
+    baseUrlQuery: string;
+    value: string;
+  } | null>(null);
+  const searchQuery =
+    queryOverride && queryOverride.baseUrlQuery === urlQuery
+      ? queryOverride.value
+      : urlQuery;
+  const setSearchQuery = (nextValue: string) => {
+    setQueryOverride({ baseUrlQuery: urlQuery, value: nextValue });
+  };
   const [openGroupIds, setOpenGroupIds] = React.useState<string[]>([]);
   const [feedback, setFeedback] = React.useState<EktaActionState | null>(null);
 

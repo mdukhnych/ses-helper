@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 import {
   extractPhoneDigits,
@@ -42,8 +43,20 @@ export function UsersList({
   employeesByStoreId,
   adminConfigured,
 }: UsersListProps) {
+  const searchParams = useSearchParams();
+  const urlQuery = searchParams.get("q") ?? "";
   const [roleFilter, setRoleFilter] = React.useState<RoleFilter>("all");
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const [queryOverride, setQueryOverride] = React.useState<{
+    baseUrlQuery: string;
+    value: string;
+  } | null>(null);
+  const searchQuery =
+    queryOverride && queryOverride.baseUrlQuery === urlQuery
+      ? queryOverride.value
+      : urlQuery;
+  const setSearchQuery = (nextValue: string) => {
+    setQueryOverride({ baseUrlQuery: urlQuery, value: nextValue });
+  };
 
   const counts = React.useMemo(
     () => ({

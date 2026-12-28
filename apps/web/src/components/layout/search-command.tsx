@@ -4,13 +4,22 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   CornerDownLeft,
+  Loader2,
   Search,
   Settings,
+  ShieldCheck,
+  Smartphone,
+  Table2,
+  Users,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
 import {
   DEFAULT_NAVIGATION_CUSTOMIZATION,
+  type GlobalSearchCategory,
+  type GlobalSearchResponse,
+  type GlobalSearchResultItem,
   type NavigationCustomization,
   type UserRole,
 } from "@ses-helper/shared";
@@ -27,10 +36,12 @@ import { cn } from "@/lib/utils";
 interface SearchEntry {
   id: string;
   title: string;
+  subtitle?: string;
+  meta?: string;
   group: string;
   href: string;
   icon: LucideIcon;
-  searchText: string;
+  searchText?: string;
   isHidden?: boolean;
 }
 
@@ -39,7 +50,54 @@ interface SearchCommandProps {
   navigationCustomization?: NavigationCustomization;
 }
 
-function buildSearchEntries(
+const CATEGORY_ICON: Record<GlobalSearchCategory, LucideIcon> = {
+  navigation: Search,
+  warranty: ShieldCheck,
+  warranty_price_list: Table2,
+  setup: Smartphone,
+  ekta: Wrench,
+  users: Users,
+};
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function HighlightedMatch({
+  text,
+  tokens,
+}: {
+  text: string;
+  tokens: string[];
+}) {
+  if (tokens.length === 0) {
+    return <>{text}</>;
+  }
+  const pattern = new RegExp(`(${tokens.map(escapeRegExp).join("|")})`, "gi");
+  const parts = text.split(pattern);
+
+  return (
+    <>
+      {parts.map((part, idx) => {
+        const isMatch = tokens.some(
+          (token) => part.toLowerCase() === token.toLowerCase()
+        );
+        return isMatch ? (
+          <mark
+            key={idx}
+            className="rounded-xs bg-amber-300/60 px-0.5 text-inherit dark:bg-amber-400/30"
+          >
+            {part}
+          </mark>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+function buildNavigationEntries(
   role: UserRole,
   navigationCustomization: NavigationCustomization
 ): SearchEntry[] {
@@ -52,7 +110,7 @@ function buildSearchEntries(
       if (item.items && item.items.length > 0) {
         for (const subItem of item.items) {
           entries.push({
-            id: `${item.id}-${subItem.id}`,
+            id: `nav-${item.id}-${subItem.id}`,
             title: subItem.title,
             group: item.title,
             href: subItem.href,
@@ -63,7 +121,7 @@ function buildSearchEntries(
         }
       } else {
         entries.push({
-          id: item.id,
+          id: `nav-${item.id}`,
           title: item.title,
           group: groupName,
           href: item.href ?? "/",
@@ -76,7 +134,7 @@ function buildSearchEntries(
   }
 
   entries.push({
-    id: "settings",
+    id: "nav-settings",
     title: "Налаштування",
     group: "Профіль",
     href: "/settings",
@@ -95,36 +153,131 @@ export function SearchCommand({
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const [remoteState, setRemoteState] = React.useState<{
+    query: string;
+    items: GlobalSearchResultItem[];
+    hasError: boolean;
+  }>({
+    query: "",
+    items: [],
+    hasError: false,
+  });
 
-  const allEntries = React.useMemo(
-    () => buildSearchEntries(role, navigationCustomization),
+  const navEntries = React.useMemo(
+    () => buildNavigationEntries(role, navigationCustomization),
     [role, navigationCustomization]
   );
 
-  const filteredEntries = React.useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) {
-      return allEntries;
+  const trimmedQuery = query.trim();
+  const tokens = React.useMemo(
+    () =>
+      trimmedQuery
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((token) => token.length > 0),
+    [trimmedQuery]
+  );
+
+  const shouldFetchRemote = open && trimmedQuery.length >= 2;
+  const isFetchingRemote =
+    shouldFetchRemote && remoteState.query !== trimmedQuery;
+
+  React.useEffect(() => {
+    if (!shouldFetchRemote) {
+      return;
     }
-    const tokens = normalized.split(/\s+/).filter(Boolean);
-    return allEntries.filter((entry) =>
-      tokens.every((token) => entry.searchText.includes(token))
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `/api/search?q=${encodeURIComponent(trimmedQuery)}`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            signal: controller.signal,
+          }
+        );
+
+        if (!response.ok) {
+          setRemoteState({
+            query: trimmedQuery,
+            items: [],
+            hasError: true,
+          });
+          return;
+        }
+
+        const data = (await response.json()) as GlobalSearchResponse;
+        setRemoteState({
+          query: trimmedQuery,
+          items: Array.isArray(data.items) ? data.items : [],
+          hasError: false,
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setRemoteState({
+          query: trimmedQuery,
+          items: [],
+          hasError: true,
+        });
+      }
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldFetchRemote, trimmedQuery]);
+
+  const filteredNavEntries = React.useMemo(() => {
+    if (tokens.length === 0) {
+      return navEntries;
+    }
+    return navEntries.filter((entry) =>
+      tokens.every((token) => (entry.searchText ?? "").includes(token))
     );
-  }, [allEntries, query]);
+  }, [navEntries, tokens]);
+
+  const remoteEntries = React.useMemo<SearchEntry[]>(() => {
+    if (!shouldFetchRemote || remoteState.query !== trimmedQuery) {
+      return [];
+    }
+    return remoteState.items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      subtitle: item.subtitle,
+      meta: item.meta,
+      group: item.groupLabel,
+      href: item.href,
+      icon: CATEGORY_ICON[item.category] ?? Search,
+      isHidden: item.isHidden,
+    }));
+  }, [shouldFetchRemote, remoteState, trimmedQuery]);
+
+  const combinedEntries = React.useMemo<SearchEntry[]>(() => {
+    if (trimmedQuery.length === 0) {
+      return filteredNavEntries;
+    }
+    // Коли користувач шукає конкретний контент — результати з БД показуємо першими, а збіги меню — поруч
+    return [...remoteEntries, ...filteredNavEntries];
+  }, [trimmedQuery.length, remoteEntries, filteredNavEntries]);
 
   const groupedEntries = React.useMemo(() => {
     const map = new Map<string, Array<SearchEntry & { flatIndex: number }>>();
-    filteredEntries.forEach((entry, flatIndex) => {
+    combinedEntries.forEach((entry, flatIndex) => {
       const list = map.get(entry.group) ?? [];
       list.push({ ...entry, flatIndex });
       map.set(entry.group, list);
     });
     return Array.from(map.entries());
-  }, [filteredEntries]);
+  }, [combinedEntries]);
 
   const safeActiveIndex =
-    filteredEntries.length > 0
-      ? Math.min(activeIndex, filteredEntries.length - 1)
+    combinedEntries.length > 0
+      ? Math.min(activeIndex, combinedEntries.length - 1)
       : 0;
 
   const handleOpenChange = React.useCallback((nextOpen: boolean) => {
@@ -137,10 +290,10 @@ export function SearchCommand({
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        (event.key?.toLowerCase() === "k" || event.code === "KeyK") &&
-        (event.metaKey || event.ctrlKey)
-      ) {
+      const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+      const isKShortcut =
+        event.code === "KeyK" || key === "k" || key === "л";
+      if (isKShortcut && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         setOpen((prev) => {
           const next = !prev;
@@ -160,72 +313,76 @@ export function SearchCommand({
   const handleSelect = React.useCallback(
     (entry: SearchEntry) => {
       setOpen(false);
+      setQuery("");
       router.push(entry.href);
     },
     [router]
   );
 
   const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (filteredEntries.length === 0) {
+    if (combinedEntries.length === 0) {
       return;
     }
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % filteredEntries.length);
+      setActiveIndex((prev) => (prev + 1) % combinedEntries.length);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       setActiveIndex(
-        (prev) => (prev - 1 + filteredEntries.length) % filteredEntries.length
+        (prev) => (prev - 1 + combinedEntries.length) % combinedEntries.length
       );
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const selected = filteredEntries[safeActiveIndex];
-      if (selected) {
-        handleSelect(selected);
+      const target = combinedEntries[safeActiveIndex];
+      if (target) {
+        handleSelect(target);
       }
     }
   };
 
   return (
     <>
-      <Button
+      {/* Десктопна кнопка-поле пошуку з підказкою хоткею */}
+      <button
         type="button"
-        variant="outline"
-        size="sm"
         onClick={() => handleOpenChange(true)}
-        className="hidden h-8 w-48 justify-between gap-2 px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground sm:inline-flex md:w-60"
-        aria-label="Пошук по базі"
+        className="hidden h-8 w-48 items-center gap-2 rounded-md border border-input bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex lg:w-64"
+        aria-label="Глобальний пошук (Ctrl+K)"
       >
-        <span className="inline-flex min-w-0 items-center gap-2">
-          <Search className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Пошук по базі...</span>
-        </span>
-        <kbd className="pointer-events-none inline-flex h-5 shrink-0 select-none items-center rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+        <Search className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">Пошук по базі...</span>
+        <kbd className="pointer-events-none ml-auto hidden h-5 select-none items-center gap-0.5 rounded border bg-background px-1.5 font-mono text-[10px] font-medium text-muted-foreground md:inline-flex">
           Ctrl K
         </kbd>
-      </Button>
+      </button>
 
+      {/* Компактна іконка лупи на мобільних екранах */}
       <Button
         type="button"
         variant="ghost"
         size="icon"
         onClick={() => handleOpenChange(true)}
         className="h-8 w-8 sm:hidden"
-        aria-label="Пошук по базі"
+        aria-label="Глобальний пошук"
       >
         <Search className="h-4 w-4" />
       </Button>
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
-          <DialogTitle className="sr-only">Пошук по базі знань</DialogTitle>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-xl">
+          <DialogTitle className="sr-only">Глобальний пошук</DialogTitle>
           <DialogDescription className="sr-only">
-            Швидкий перехід по розділах та сторінках SES-helper
+            Пошук по всіх розділах, сервісах, прайс-листах, інструкціях і
+            користувачах SES-helper
           </DialogDescription>
 
           <div className="flex items-center border-b px-3 pr-11">
-            <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
+            {isFetchingRemote ? (
+              <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+            ) : (
+              <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
+            )}
             <input
               type="text"
               value={query}
@@ -234,7 +391,7 @@ export function SearchCommand({
                 setActiveIndex(0);
               }}
               onKeyDown={handleInputKeyDown}
-              placeholder="Пошук розділів і сторінок..."
+              placeholder="Пошук по сервісах, кодах, прайсах, роботах..."
               autoFocus
               className="flex h-12 w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
             />
@@ -256,20 +413,34 @@ export function SearchCommand({
           <div
             role="listbox"
             aria-label="Результати пошуку"
-            className="max-h-80 overflow-y-auto p-2"
+            className="max-h-96 overflow-y-auto p-2"
           >
             {groupedEntries.length === 0 ? (
               <div className="space-y-1 px-4 py-8 text-center">
-                <p className="text-sm font-medium">
-                  За запитом «{query.trim()}» нічого не знайдено
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Повнотекстовий пошук по статтях і файлах з&apos;явиться після
-                  додавання бази знань.
-                </p>
+                {isFetchingRemote ? (
+                  <p className="text-sm text-muted-foreground">
+                    Пошук по базі знань...
+                  </p>
+                ) : remoteState.hasError &&
+                  remoteState.query === trimmedQuery ? (
+                  <p className="text-sm text-destructive">
+                    Не вдалося виконати пошук. Спробуйте ще раз.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium">
+                      За запитом «{trimmedQuery}» нічого не знайдено
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {trimmedQuery.length < 2
+                        ? "Введіть щонайменше 2 символи для пошуку по послугах, кодах і прайс-листах."
+                        : "Спробуйте інше слово, код товару або частину назви."}
+                    </p>
+                  </>
+                )}
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {groupedEntries.map(([groupName, items]) => (
                   <div key={groupName}>
                     <p className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
@@ -288,28 +459,50 @@ export function SearchCommand({
                             onMouseEnter={() => setActiveIndex(item.flatIndex)}
                             onClick={() => handleSelect(item)}
                             className={cn(
-                              "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors duration-100",
+                              "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors duration-100",
                               isSelected
-                                ? "bg-accent font-medium text-accent-foreground"
+                                ? "bg-accent text-accent-foreground"
                                 : "text-foreground/90 hover:bg-accent/60"
                             )}
                           >
-                            <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                            <span
-                              className={cn(
-                                "min-w-0 flex-1 truncate",
-                                item.isHidden && "text-muted-foreground"
-                              )}
-                            >
-                              {item.title}
-                            </span>
-                            {item.isHidden ? (
-                              <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                                Приховано
+                            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={cn(
+                                    "min-w-0 truncate font-medium",
+                                    item.isHidden && "text-muted-foreground"
+                                  )}
+                                >
+                                  <HighlightedMatch
+                                    text={item.title}
+                                    tokens={tokens}
+                                  />
+                                </span>
+                                {item.isHidden ? (
+                                  <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                                    Приховано
+                                  </span>
+                                ) : null}
+                              </div>
+                              {item.subtitle ? (
+                                <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                                  <HighlightedMatch
+                                    text={item.subtitle}
+                                    tokens={tokens}
+                                  />
+                                </p>
+                              ) : null}
+                            </div>
+
+                            {item.meta ? (
+                              <span className="mt-0.5 shrink-0 text-xs font-semibold tabular-nums text-foreground/85">
+                                {item.meta}
                               </span>
                             ) : null}
+
                             {isSelected ? (
-                              <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              <CornerDownLeft className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                             ) : null}
                           </button>
                         );
@@ -323,7 +516,11 @@ export function SearchCommand({
 
           <div className="hidden items-center justify-between border-t bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground sm:flex">
             <span>↑↓ навігація · Enter відкрити · Esc закрити</span>
-            <span>Розділи та сторінки</span>
+            <span>
+              {trimmedQuery.length >= 2
+                ? `Знайдено: ${combinedEntries.length}`
+                : "Пошук по всій базі знань"}
+            </span>
           </div>
         </DialogContent>
       </Dialog>

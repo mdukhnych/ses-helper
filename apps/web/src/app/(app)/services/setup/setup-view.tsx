@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import {
   DndContext,
   PointerSensor,
@@ -631,8 +632,33 @@ export function SetupView({
   pageTitle,
   isSectionHidden = false,
 }: SetupViewProps) {
-  const [searchQuery, setSearchQuery] = React.useState("");
-  const [packageFilter, setPackageFilter] = React.useState<string>("all");
+  const searchParams = useSearchParams();
+  const urlQuery = searchParams.get("q") ?? "";
+  const urlPackage = searchParams.get("package") ?? "all";
+  const [queryOverride, setQueryOverride] = React.useState<{
+    baseUrlQuery: string;
+    value: string;
+  } | null>(null);
+  const [packageOverride, setPackageOverride] = React.useState<{
+    baseUrlPackage: string;
+    value: string;
+  } | null>(null);
+
+  const searchQuery =
+    queryOverride && queryOverride.baseUrlQuery === urlQuery
+      ? queryOverride.value
+      : urlQuery;
+  const setSearchQuery = (nextValue: string) => {
+    setQueryOverride({ baseUrlQuery: urlQuery, value: nextValue });
+  };
+
+  const packageFilter =
+    packageOverride && packageOverride.baseUrlPackage === urlPackage
+      ? packageOverride.value
+      : urlPackage;
+  const setPackageFilter = (nextValue: string) => {
+    setPackageOverride({ baseUrlPackage: urlPackage, value: nextValue });
+  };
   const [editingTitle, setEditingTitle] = React.useState(false);
   const [titleDraft, setTitleDraft] = React.useState(settings.tableTitle);
   const [feedback, setFeedback] = React.useState<SetupActionState | null>(null);
