@@ -87,6 +87,8 @@ interface SetupViewProps {
   tasks: SetupTask[];
   settings: SmartphoneSetupSettings;
   isAdmin: boolean;
+  pageTitle: string;
+  isSectionHidden?: boolean;
 }
 
 function escapeRegExp(value: string): string {
@@ -626,6 +628,8 @@ export function SetupView({
   tasks,
   settings,
   isAdmin,
+  pageTitle,
+  isSectionHidden = false,
 }: SetupViewProps) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [packageFilter, setPackageFilter] = React.useState<string>("all");
@@ -930,7 +934,7 @@ export function SetupView({
       <section className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">
-            Налаштування смартфонів
+            {pageTitle}
           </h1>
           <Badge
             variant="secondary"
@@ -939,6 +943,16 @@ export function SetupView({
           >
             {optimisticTasks.length}
           </Badge>
+          {isAdmin && isSectionHidden ? (
+            <Badge
+              variant="outline"
+              className="shrink-0 gap-1 text-muted-foreground"
+              title="Цей розділ приховано від працівників і магазинів"
+            >
+              <EyeOff className="h-3 w-3" />
+              <span>Приховано</span>
+            </Badge>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">

@@ -4,13 +4,20 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import type { UserRole } from "@ses-helper/shared";
+import {
+  DEFAULT_NAVIGATION_CUSTOMIZATION,
+  type NavigationCustomization,
+  type UserRole,
+} from "@ses-helper/shared";
+
+export const KNOWLEDGE_BASE_GROUP_ID = "knowledge-base";
 
 export interface NavSubItem {
   id: string;
   title: string;
   href: string;
   section?: string;
+  isHidden?: boolean;
 }
 
 export interface NavItem {
@@ -24,6 +31,7 @@ export interface NavItem {
   items?: NavSubItem[];
   /** Обмеження видимості за ролями (якщо не задано — доступно всім) */
   roles?: UserRole[];
+  isHidden?: boolean;
 }
 
 export interface NavGroup {
@@ -36,6 +44,19 @@ export interface NavGroup {
 export interface BreadcrumbEntry {
   label: string;
   href?: string;
+}
+
+export interface EditableNavSubEntry {
+  id: string;
+  defaultTitle: string;
+  href: string;
+}
+
+export interface EditableNavEntry {
+  id: string;
+  defaultTitle: string;
+  href?: string;
+  subItems: EditableNavSubEntry[];
 }
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -51,7 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "knowledge-base",
+    id: KNOWLEDGE_BASE_GROUP_ID,
     label: "База знань",
     items: [
       {
@@ -101,16 +122,153 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-export function getVisibleNavGroups(role: UserRole): NavGroup[] {
+/**
+ * Повертає дерево розділів і підпунктів групи «База знань» зі стандартними назвами
+ * (використовується у діалозі налаштувань та для серверної валідації ID).
+ */
+export function getEditableKnowledgeBaseEntries(): EditableNavEntry[] {
+  const kbGroup = NAV_GROUPS.find(
+    (group) => group.id === KNOWLEDGE_BASE_GROUP_ID
+  );
+  if (!kbGroup) {
+    return [];
+  }
+
+  return kbGroup.items.map((item) => ({
+    id: item.id,
+    defaultTitle: item.title,
+    href: item.href,
+    subItems: (item.items ?? []).map((sub) => ({
+      id: sub.id,
+      defaultTitle: sub.title,
+      href: sub.href,
+    })),
+  }));
+}
+
+function findDefaultNavTitle(id: string): string | null {
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      if (item.id === id) {
+        return item.title;
+      }
+      const matchedSub = item.items?.find((sub) => sub.id === id);
+      if (matchedSub) {
+        return matchedSub.title;
+      }
+    }
+  }
+  return null;
+}
+
+export function getResolvedNavTitle(
+  id: string,
+  customization: NavigationCustomization = DEFAULT_NAVIGATION_CUSTOMIZATION,
+  fallback?: string
+): string {
+  const override = customization.items[id]?.title?.trim();
+  if (override) {
+    return override;
+  }
+  return findDefaultNavTitle(id) ?? fallback ?? "";
+}
+
+/**
+ * Перевіряє, чи приховано пункт або підпункт від звичайних користувачів
+ * (підпункт також вважається прихованим, якщо приховано його батьківський розділ).
+ */
+export function isNavEntryHidden(
+  id: string,
+  customization: NavigationCustomization = DEFAULT_NAVIGATION_CUSTOMIZATION
+): boolean {
+  if (customization.items[id]?.hidden === true) {
+    return true;
+  }
+
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      if (item.items?.some((sub) => sub.id === id)) {
+        return customization.items[item.id]?.hidden === true;
+      }
+    }
+  }
+
+  return false;
+}
+
+export function getVisibleNavGroups(
+  role: UserRole,
+  customization: NavigationCustomization = DEFAULT_NAVIGATION_CUSTOMIZATION
+): NavGroup[] {
+  const isAdmin = role === "admin";
+
   return NAV_GROUPS.filter(
     (group) => !group.roles || group.roles.includes(role)
   )
-    .map((group) => ({
-      ...group,
-      items: group.items.filter(
-        (item) => !item.roles || item.roles.includes(role)
-      ),
-    }))
+    .map((group) => {
+      const isKbGroup = group.id === KNOWLEDGE_BASE_GROUP_ID;
+
+      const resolvedItems: NavItem[] = [];
+      for (const item of group.items) {
+        if (item.roles && !item.roles.includes(role)) {
+          continue;
+        }
+
+        const itemHidden =
+          isKbGroup && customization.items[item.id]?.hidden === true;
+        if (!isAdmin && itemHidden) {
+          continue;
+        }
+
+        const itemTitle = isKbGroup
+          ? getResolvedNavTitle(item.id, customization, item.title)
+          : item.title;
+
+        if (item.items && item.items.length > 0) {
+          const resolvedSubItems: NavSubItem[] = [];
+          for (const sub of item.items) {
+            const subHidden =
+              isKbGroup &&
+              (itemHidden || customization.items[sub.id]?.hidden === true);
+            if (!isAdmin && subHidden) {
+              continue;
+            }
+            resolvedSubItems.push({
+              ...sub,
+              title: isKbGroup
+                ? getResolvedNavTitle(sub.id, customization, sub.title)
+                : sub.title,
+              isHidden: subHidden,
+            });
+          }
+
+          if (!isAdmin && resolvedSubItems.length === 0) {
+            continue;
+          }
+
+          resolvedItems.push({
+            ...item,
+            title: itemTitle,
+            items: resolvedSubItems,
+            isHidden:
+              itemHidden ||
+              (resolvedSubItems.length > 0 &&
+                resolvedSubItems.every((sub) => sub.isHidden)),
+          });
+        } else {
+          resolvedItems.push({
+            ...item,
+            title: itemTitle,
+            isHidden: itemHidden,
+          });
+        }
+      }
+
+      return {
+        ...group,
+        items: resolvedItems,
+      };
+    })
     .filter((group) => group.items.length > 0);
 }
 
@@ -149,7 +307,8 @@ export function isNavItemActive(
 
 export function getBreadcrumbs(
   pathname: string,
-  currentSection: string | null
+  currentSection: string | null,
+  customization: NavigationCustomization = DEFAULT_NAVIGATION_CUSTOMIZATION
 ): BreadcrumbEntry[] {
   if (pathname.startsWith("/settings")) {
     return [{ label: "Налаштування" }];
@@ -168,18 +327,33 @@ export function getBreadcrumbs(
     pathname.endsWith("/price-list")
   ) {
     return [
-      { label: "Сервіси SES" },
-      { label: "Гарантійний захист SES", href: "/services/warranty" },
+      {
+        label: getResolvedNavTitle("ses-services", customization, "Сервіси SES"),
+      },
+      {
+        label: getResolvedNavTitle(
+          "warranty-protection",
+          customization,
+          "Гарантійний захист SES"
+        ),
+        href: "/services/warranty",
+      },
       { label: "Прайс-лист" },
     ];
   }
 
   for (const group of NAV_GROUPS) {
+    const isKbGroup = group.id === KNOWLEDGE_BASE_GROUP_ID;
+
     for (const item of group.items) {
+      const itemTitle = isKbGroup
+        ? getResolvedNavTitle(item.id, customization, item.title)
+        : item.title;
+
       if (item.href && item.href !== "/" && pathname.startsWith(item.href)) {
         return group.label
-          ? [{ label: group.label }, { label: item.title }]
-          : [{ label: item.title }];
+          ? [{ label: group.label }, { label: itemTitle }]
+          : [{ label: itemTitle }];
       }
       const matchedSub = item.items?.find(
         (sub) =>
@@ -187,7 +361,10 @@ export function getBreadcrumbs(
           (pathname === sub.href || pathname.startsWith(`${sub.href}/`))
       );
       if (matchedSub) {
-        return [{ label: item.title }, { label: matchedSub.title }];
+        const subTitle = isKbGroup
+          ? getResolvedNavTitle(matchedSub.id, customization, matchedSub.title)
+          : matchedSub.title;
+        return [{ label: itemTitle }, { label: subTitle }];
       }
     }
   }

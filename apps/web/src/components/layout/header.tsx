@@ -3,7 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { USER_ROLE_LABELS, type UserProfile } from "@ses-helper/shared";
+import {
+  DEFAULT_NAVIGATION_CUSTOMIZATION,
+  USER_ROLE_LABELS,
+  type NavigationCustomization,
+  type UserProfile,
+} from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
 import {
   Breadcrumb,
@@ -20,15 +25,19 @@ import { SearchCommand } from "./search-command";
 
 interface HeaderProps {
   user: UserProfile;
+  navigationCustomization?: NavigationCustomization;
 }
 
-export function Header({ user }: HeaderProps) {
+export function Header({
+  user,
+  navigationCustomization = DEFAULT_NAVIGATION_CUSTOMIZATION,
+}: HeaderProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const currentSection = searchParams.get("section");
   const breadcrumbs = React.useMemo(
-    () => getBreadcrumbs(pathname, currentSection),
-    [pathname, currentSection]
+    () => getBreadcrumbs(pathname, currentSection, navigationCustomization),
+    [pathname, currentSection, navigationCustomization]
   );
 
   return (
@@ -68,7 +77,10 @@ export function Header({ user }: HeaderProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        <SearchCommand role={user.role} />
+        <SearchCommand
+          role={user.role}
+          navigationCustomization={navigationCustomization}
+        />
         <Badge variant="outline">{USER_ROLE_LABELS[user.role]}</Badge>
       </div>
     </header>

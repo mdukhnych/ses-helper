@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-28
-> **Поточний етап:** `v0.6.2` — Розділ «Сервіси SES»: «Гарантійний захист SES» (`/services/warranty` + прайс-листи Excel) та «Налаштування смартфонів» (`/services/setup` — матриця пакетів, покрокові інструкції, очистка та PDF `A4`/`A5`)
+> **Поточний етап:** `v0.6.3` — «Сервіси SES» («Гарантійний захист SES» + Excel-прайси, «Налаштування смартфонів» + PDF) та керування назвами й видимістю розділів «Бази знань» із сайдбару
 
 ---
 
@@ -11,14 +11,20 @@
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
 | `supabase/migrations/` | Готово (Users + Services + Setup + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
-| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Warranty + Setup) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, вбудований `pdfjs-dist` переглядач, PDF-буклет `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт `.xlsx`/`.xls`/`.csv` і пошук по моделях), `/services/setup` (матриця пакетів і робіт, акордеонний опис дій, 1-клік галочки, Drag & Drop, очистка, PDF `A4`/`A5` з орієнтацією та інструкцією), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
+| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `NavigationCustomization`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
+| `apps/web` | Готово (Auth + Users + Warranty + Setup + Nav Config) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, керування назвами й видимістю розділів «Бази знань» у сайдбарі (`ManageNavigationDialog` + `requireKnowledgeItemAccess`), `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, `pdfjs-dist` переглядач, PDF-буклет `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт Excel і пошук), `/services/setup` (матриця пакетів і робіт, покроковий опис дій, Drag & Drop, очистка, PDF `A4`/`A5` з орієнтацією та інструкцією), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-009, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-28 — Перейменування та приховування розділів «Бази знань» (`v0.6.3`)
+- Додано типи `NavigationCustomization` / `NavigationItemOverride` і парсер `parseNavigationCustomization()` у `packages/shared/src/types/navigation.ts`; налаштування зберігаються в існуючій таблиці `app_page_settings` (`page_key = 'navigation_customization'`).
+- Оновлено `apps/web/src/config/navigation.ts` (`getVisibleNavGroups`, `getBreadcrumbs`, `getResolvedNavTitle`, `isNavEntryHidden`), додано кешований серверний хелпер `getNavigationCustomization()` та серверний гард `requireKnowledgeItemAccess()` (`src/lib/navigation/server.ts`, перенаправляє не-адмінів на `/` при прямому переході за URL на приховану сторінку), а також Server Action `saveNavigationCustomizationAction` (`src/app/(app)/navigation-actions.ts`).
+- Додано діалог `ManageNavigationDialog` (іконка олівця біля заголовка «База знань» у сайдбарі для адміна) із редагуванням назв, перемикачами «Видимий / Приховано» та скиданням на стандартні значення.
+- Синхронізовано оновлені назви й видимість по всьому інтерфейсу: `AppSidebar` (розгорнутий та згорнутий режими, іконка `EyeOff` для адміна), `Header` (`Breadcrumb`), `SearchCommand` (`Ctrl+K`), а також заголовки `<h1>` (і бейдж «Приховано» для адміна) на `/services/warranty` (+ захист `/services/warranty/[id]/price-list`) та `/services/setup`.
 
 ### 2026-12-28 — Підпункт «Налаштування смартфонів» (`/services/setup`, `v0.6.2`)
 - Застосовано та збережено міграцію `20261228000006_add_smartphone_setup.sql`: створено таблиці `public.setup_packages` (пакети/колонки матриці), `public.setup_tasks` (пункти робіт і покроковий опис дій) та `public.setup_package_tasks` (зв'язки `ON DELETE CASCADE`), додано індекси, тригери `set_updated_at`, RLS-політики (`TO authenticated`, `anon` відкликано; Security Advisor: 0 попереджень), запис `smartphone_setup` (`SMART SERVICE ANDROID`) у `app_page_settings` та початкові тестові дані (3 пакети `Free` / `Mix` / `Mix +`, 21 пункт робіт, 45 позначок `✓`).

@@ -6,6 +6,7 @@ import type {
   WarrantyPriceListRow,
 } from "@ses-helper/shared";
 import { PageSkeleton } from "@/components/ui/page-loader";
+import { requireKnowledgeItemAccess } from "@/lib/navigation/server";
 import { requireActiveUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PriceListView } from "./price-list-view";
@@ -36,6 +37,7 @@ async function WarrantyPriceListContent({
   }
 
   const user = await requireActiveUser();
+  await requireKnowledgeItemAccess(user, "warranty-protection");
   const supabase = await createClient();
 
   const [{ data: warranty }, { data: metaRow }] = await Promise.all([

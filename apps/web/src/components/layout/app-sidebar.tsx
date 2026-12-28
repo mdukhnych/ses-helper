@@ -3,8 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { BookOpen, ChevronRight, Settings } from "lucide-react";
-import { USER_ROLE_LABELS, type UserProfile } from "@ses-helper/shared";
+import { BookOpen, ChevronRight, EyeOff, Settings } from "lucide-react";
+import {
+  DEFAULT_NAVIGATION_CUSTOMIZATION,
+  USER_ROLE_LABELS,
+  type NavigationCustomization,
+  type UserProfile,
+} from "@ses-helper/shared";
 import {
   Collapsible,
   CollapsibleContent,
@@ -41,6 +46,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  KNOWLEDGE_BASE_GROUP_ID,
   getUserInitials,
   getVisibleNavGroups,
   isNavItemActive,
@@ -48,9 +54,11 @@ import {
   type NavItem,
 } from "@/config/navigation";
 import { cn } from "@/lib/utils";
+import { ManageNavigationDialog } from "./manage-navigation-dialog";
 
 interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   user: UserProfile;
+  navigationCustomization?: NavigationCustomization;
 }
 
 interface NavTreeItemProps {
@@ -76,12 +84,25 @@ function NavTreeItem({
   if (!hasChildren || !subItems) {
     return (
       <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={isActive} tooltip={item.title}>
+        <SidebarMenuButton
+          asChild
+          isActive={isActive}
+          tooltip={
+            item.isHidden ? `${item.title} (приховано)` : item.title
+          }
+          className={cn(item.isHidden && "opacity-65")}
+        >
           <Link href={item.href ?? "/"} onClick={onMobileNavigate}>
             <Icon />
             <span className="min-w-0 flex-1 break-words group-data-[collapsible=icon]:hidden">
               {item.title}
             </span>
+            {item.isHidden ? (
+              <EyeOff
+                className="ml-auto size-3.5 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden"
+                aria-label="Приховано від користувачів"
+              />
+            ) : null}
           </Link>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -96,14 +117,17 @@ function NavTreeItem({
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <SidebarMenuButton isActive={isActive}>
+                <SidebarMenuButton
+                  isActive={isActive}
+                  className={cn(item.isHidden && "opacity-65")}
+                >
                   <Icon />
                   <span className="sr-only">{item.title}</span>
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
             </TooltipTrigger>
             <TooltipContent side="right" align="center">
-              {item.title}
+              {item.isHidden ? `${item.title} (приховано)` : item.title}
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent
@@ -112,8 +136,14 @@ function NavTreeItem({
             sideOffset={8}
             className="min-w-48"
           >
-            <DropdownMenuLabel className="text-xs text-muted-foreground">
-              {item.title}
+            <DropdownMenuLabel className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{item.title}</span>
+              {item.isHidden ? (
+                <EyeOff
+                  className="size-3 shrink-0"
+                  aria-label="Приховано від користувачів"
+                />
+              ) : null}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             {subItems.map((subItem) => {
@@ -127,11 +157,23 @@ function NavTreeItem({
                   key={subItem.id}
                   asChild
                   className={cn(
-                    subActive && "bg-accent font-medium text-accent-foreground"
+                    subActive &&
+                      "bg-accent font-medium text-accent-foreground",
+                    subItem.isHidden && "opacity-65"
                   )}
                 >
-                  <Link href={subItem.href} onClick={onMobileNavigate}>
-                    {subItem.title}
+                  <Link
+                    href={subItem.href}
+                    onClick={onMobileNavigate}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span>{subItem.title}</span>
+                    {subItem.isHidden ? (
+                      <EyeOff
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        aria-label="Приховано від користувачів"
+                      />
+                    ) : null}
                   </Link>
                 </DropdownMenuItem>
               );
@@ -151,11 +193,20 @@ function NavTreeItem({
     >
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton tooltip={item.title}>
+          <SidebarMenuButton
+            tooltip={item.isHidden ? `${item.title} (приховано)` : item.title}
+            className={cn(item.isHidden && "opacity-65")}
+          >
             <Icon />
             <span className="min-w-0 flex-1 break-words group-data-[collapsible=icon]:hidden">
               {item.title}
             </span>
+            {item.isHidden ? (
+              <EyeOff
+                className="size-3.5 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden"
+                aria-label="Приховано від користувачів"
+              />
+            ) : null}
             <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
           </SidebarMenuButton>
         </CollapsibleTrigger>
@@ -169,11 +220,29 @@ function NavTreeItem({
               );
               return (
                 <SidebarMenuSubItem key={subItem.id}>
-                  <SidebarMenuSubButton asChild isActive={subActive}>
-                    <Link href={subItem.href} onClick={onMobileNavigate}>
+                  <SidebarMenuSubButton
+                    asChild
+                    isActive={subActive}
+                    className={cn(subItem.isHidden && "opacity-65")}
+                  >
+                    <Link
+                      href={subItem.href}
+                      onClick={onMobileNavigate}
+                      title={
+                        subItem.isHidden
+                          ? `${subItem.title} — приховано від користувачів`
+                          : undefined
+                      }
+                    >
                       <span className="min-w-0 flex-1 break-words">
                         {subItem.title}
                       </span>
+                      {subItem.isHidden ? (
+                        <EyeOff
+                          className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+                          aria-label="Приховано від користувачів"
+                        />
+                      ) : null}
                     </Link>
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
@@ -186,15 +255,19 @@ function NavTreeItem({
   );
 }
 
-export function AppSidebar({ user, ...props }: AppSidebarProps) {
+export function AppSidebar({
+  user,
+  navigationCustomization = DEFAULT_NAVIGATION_CUSTOMIZATION,
+  ...props
+}: AppSidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isMobile, setOpenMobile } = useSidebar();
 
   const currentSection = searchParams.get("section");
   const navGroups = React.useMemo(
-    () => getVisibleNavGroups(user.role),
-    [user.role]
+    () => getVisibleNavGroups(user.role, navigationCustomization),
+    [user.role, navigationCustomization]
   );
 
   const isSettingsActive = pathname.startsWith("/settings");
@@ -238,7 +311,17 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
         {navGroups.map((group) => (
           <SidebarGroup key={group.id}>
             {group.label ? (
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+              <div className="flex items-center justify-between pr-1">
+                <SidebarGroupLabel className="min-w-0 flex-1">
+                  {group.label}
+                </SidebarGroupLabel>
+                {group.id === KNOWLEDGE_BASE_GROUP_ID &&
+                user.role === "admin" ? (
+                  <ManageNavigationDialog
+                    customization={navigationCustomization}
+                  />
+                ) : null}
+              </div>
             ) : null}
             <SidebarGroupContent>
               <SidebarMenu>

@@ -9,7 +9,11 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import type { UserRole } from "@ses-helper/shared";
+import {
+  DEFAULT_NAVIGATION_CUSTOMIZATION,
+  type NavigationCustomization,
+  type UserRole,
+} from "@ses-helper/shared";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,14 +31,19 @@ interface SearchEntry {
   href: string;
   icon: LucideIcon;
   searchText: string;
+  isHidden?: boolean;
 }
 
 interface SearchCommandProps {
   role: UserRole;
+  navigationCustomization?: NavigationCustomization;
 }
 
-function buildSearchEntries(role: UserRole): SearchEntry[] {
-  const groups = getVisibleNavGroups(role);
+function buildSearchEntries(
+  role: UserRole,
+  navigationCustomization: NavigationCustomization
+): SearchEntry[] {
+  const groups = getVisibleNavGroups(role, navigationCustomization);
   const entries: SearchEntry[] = [];
 
   for (const group of groups) {
@@ -49,6 +58,7 @@ function buildSearchEntries(role: UserRole): SearchEntry[] {
             href: subItem.href,
             icon: item.icon,
             searchText: `${groupName} ${item.title} ${subItem.title}`.toLowerCase(),
+            isHidden: subItem.isHidden,
           });
         }
       } else {
@@ -59,6 +69,7 @@ function buildSearchEntries(role: UserRole): SearchEntry[] {
           href: item.href ?? "/",
           icon: item.icon,
           searchText: `${groupName} ${item.title}`.toLowerCase(),
+          isHidden: item.isHidden,
         });
       }
     }
@@ -76,13 +87,19 @@ function buildSearchEntries(role: UserRole): SearchEntry[] {
   return entries;
 }
 
-export function SearchCommand({ role }: SearchCommandProps) {
+export function SearchCommand({
+  role,
+  navigationCustomization = DEFAULT_NAVIGATION_CUSTOMIZATION,
+}: SearchCommandProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
 
-  const allEntries = React.useMemo(() => buildSearchEntries(role), [role]);
+  const allEntries = React.useMemo(
+    () => buildSearchEntries(role, navigationCustomization),
+    [role, navigationCustomization]
+  );
 
   const filteredEntries = React.useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -278,9 +295,19 @@ export function SearchCommand({ role }: SearchCommandProps) {
                             )}
                           >
                             <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                            <span className="min-w-0 flex-1 truncate">
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate",
+                                item.isHidden && "text-muted-foreground"
+                              )}
+                            >
                               {item.title}
                             </span>
+                            {item.isHidden ? (
+                              <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                                Приховано
+                              </span>
+                            ) : null}
                             {isSelected ? (
                               <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                             ) : null}

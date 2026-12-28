@@ -6,6 +6,8 @@ import {
   type SetupTask,
 } from "@ses-helper/shared";
 import { PageSkeleton } from "@/components/ui/page-loader";
+import { getResolvedNavTitle, isNavEntryHidden } from "@/config/navigation";
+import { requireKnowledgeItemAccess } from "@/lib/navigation/server";
 import { requireActiveUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { SetupView } from "./setup-view";
@@ -16,6 +18,20 @@ export const metadata: Metadata = {
 
 async function SmartphoneSetupContent() {
   const user = await requireActiveUser();
+  const navigationCustomization = await requireKnowledgeItemAccess(
+    user,
+    "smartphone-setup"
+  );
+  const pageTitle = getResolvedNavTitle(
+    "smartphone-setup",
+    navigationCustomization,
+    "Налаштування смартфонів"
+  );
+  const isSectionHidden = isNavEntryHidden(
+    "smartphone-setup",
+    navigationCustomization
+  );
+
   const supabase = await createClient();
 
   const [
@@ -78,6 +94,8 @@ async function SmartphoneSetupContent() {
       tasks={tasks}
       settings={settings}
       isAdmin={user.role === "admin"}
+      pageTitle={pageTitle}
+      isSectionHidden={isSectionHidden}
     />
   );
 }

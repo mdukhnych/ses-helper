@@ -132,6 +132,8 @@ function writeLocalViewPreference(settings: WarrantyViewSettings | null) {
 interface WarrantyViewProps {
   items: WarrantyProtection[];
   isAdmin: boolean;
+  pageTitle: string;
+  isSectionHidden?: boolean;
   defaultViewSettings: WarrantyViewSettings;
   bookletSettings: WarrantyBookletSettings;
 }
@@ -629,6 +631,8 @@ const GRID_COLUMNS_CLASS: Record<WarrantyGridColumns, string> = {
 export function WarrantyView({
   items,
   isAdmin,
+  pageTitle,
+  isSectionHidden = false,
   defaultViewSettings,
   bookletSettings,
 }: WarrantyViewProps) {
@@ -842,7 +846,7 @@ export function WarrantyView({
       <section className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">
-            Гарантійний захист SES
+            {pageTitle}
           </h1>
           <Badge
             variant="secondary"
@@ -851,6 +855,16 @@ export function WarrantyView({
           >
             {items.length}
           </Badge>
+          {isAdmin && isSectionHidden ? (
+            <Badge
+              variant="outline"
+              className="shrink-0 gap-1 text-muted-foreground"
+              title="Цей розділ приховано від працівників і магазинів"
+            >
+              <EyeOff className="h-3 w-3" />
+              <span>Приховано</span>
+            </Badge>
+          ) : null}
         </div>
 
         {isAdmin ? (
@@ -1139,7 +1153,7 @@ export function WarrantyView({
         open={bookletOpen}
         onOpenChange={handleBookletOpenChange}
         source={bookletSource}
-        heading={`Буклет: Гарантійний захист SES (${bookletFormat.toUpperCase()})`}
+        heading={`Буклет: ${pageTitle} (${bookletFormat.toUpperCase()})`}
         headerActions={
           <div
             role="group"

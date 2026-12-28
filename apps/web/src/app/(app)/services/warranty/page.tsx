@@ -10,6 +10,8 @@ import {
   type WarrantyProtection,
 } from "@ses-helper/shared";
 import { PageSkeleton } from "@/components/ui/page-loader";
+import { getResolvedNavTitle, isNavEntryHidden } from "@/config/navigation";
+import { requireKnowledgeItemAccess } from "@/lib/navigation/server";
 import { requireActiveUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { WarrantyView } from "./warranty-view";
@@ -75,6 +77,20 @@ function mapWarrantyRow(row: WarrantyRowWithMemo): WarrantyProtection {
 
 async function WarrantyProtectionContent() {
   const user = await requireActiveUser();
+  const navigationCustomization = await requireKnowledgeItemAccess(
+    user,
+    "warranty-protection"
+  );
+  const pageTitle = getResolvedNavTitle(
+    "warranty-protection",
+    navigationCustomization,
+    "Гарантійний захист SES"
+  );
+  const isSectionHidden = isNavEntryHidden(
+    "warranty-protection",
+    navigationCustomization
+  );
+
   const supabase = await createClient();
 
   const [{ data: rows }, { data: settingsRows }] = await Promise.all([
@@ -110,6 +126,8 @@ async function WarrantyProtectionContent() {
     <WarrantyView
       items={items}
       isAdmin={user.role === "admin"}
+      pageTitle={pageTitle}
+      isSectionHidden={isSectionHidden}
       defaultViewSettings={defaultViewSettings}
       bookletSettings={bookletSettings}
     />
