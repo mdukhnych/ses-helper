@@ -6,6 +6,7 @@ import type {
 import {
   DEFAULT_WARRANTY_BOOKLET_SETTINGS,
   formatPercent,
+  type WarrantyBookletFormat,
   type WarrantyBookletSettings,
   type WarrantyProtection,
 } from "@ses-helper/shared";
@@ -21,9 +22,12 @@ const TEXT_DARK = "#111827";
 const TEXT_BODY = "#475569";
 const TEXT_MUTED = "#6b7280";
 
-/** A4 Альбомна: 841.89 × 595.28 pt. */
+/** A4 Альбомна: 841.89 × 595.28 pt. A4 Вертикальна (для 2×A5): 595.28 × 841.89 pt. */
 const PAGE_WIDTH = 841.89;
 const PAGE_HEIGHT = 595.28;
+const A4_PORTRAIT_WIDTH = 595.28;
+const A4_PORTRAIT_HEIGHT = 841.89;
+const A4_PORTRAIT_HALF_HEIGHT = A4_PORTRAIT_HEIGHT / 2;
 const PAGE_MARGIN_X = 22;
 const PAGE_MARGIN_TOP = 18;
 const PAGE_MARGIN_BOTTOM = 22;
@@ -823,14 +827,81 @@ function buildPageBackground(
   return elements.length > 0 ? elements : "";
 }
 
+/**
+ * Векторна розкладка 2-up A5 на вертикальному аркуші A4 під двосторонній друк:
+ * кожна логічна сторінка буклета P_k масштабується пропорційно (×0.707)
+ * і розміщується у верхній та нижній половинах аркуша A4 із пунктирною лінією різу посередині.
+ * При двосторонньому друці (переворот по довгому краю) P2 лягає точно на зворот обох копій P1.
+ */
+async function imposeA5DuplexOnA4Portrait(
+  sourceA4Bytes: Uint8Array,
+  title: string
+): Promise<Blob> {
+  const { PDFDocument, rgb } = await import("pdf-lib");
+
+  const srcDoc = await PDFDocument.load(sourceA4Bytes);
+  const outDoc = await PDFDocument.create();
+  outDoc.setTitle(`${title} (A5)`);
+  outDoc.setAuthor("SES-helper");
+  outDoc.setSubject("Інформаційний буклет A5 (2 шт. на A4, двосторонній друк)");
+
+  const embeddedPages = await outDoc.embedPages(srcDoc.getPages());
+
+  for (const embedded of embeddedPages) {
+    const outPage = outDoc.addPage([A4_PORTRAIT_WIDTH, A4_PORTRAIT_HEIGHT]);
+
+    const scale = Math.min(
+      A4_PORTRAIT_WIDTH / embedded.width,
+      A4_PORTRAIT_HALF_HEIGHT / embedded.height
+    );
+    const drawWidth = embedded.width * scale;
+    const drawHeight = embedded.height * scale;
+    const offsetX = (A4_PORTRAIT_WIDTH - drawWidth) / 2;
+    const offsetY = (A4_PORTRAIT_HALF_HEIGHT - drawHeight) / 2;
+
+    // Верхня половина A5
+    outPage.drawPage(embedded, {
+      x: offsetX,
+      y: A4_PORTRAIT_HALF_HEIGHT + offsetY,
+      width: drawWidth,
+      height: drawHeight,
+    });
+
+    // Нижня половина A5 (така сама сторінка для 2-up і ідеального двостороннього друку)
+    outPage.drawPage(embedded, {
+      x: offsetX,
+      y: offsetY,
+      width: drawWidth,
+      height: drawHeight,
+    });
+
+    // Тонка пунктирна лінія різу рівно посередині аркуша A4
+    outPage.drawLine({
+      start: { x: 0, y: A4_PORTRAIT_HALF_HEIGHT },
+      end: { x: A4_PORTRAIT_WIDTH, y: A4_PORTRAIT_HALF_HEIGHT },
+      thickness: 0.6,
+      color: rgb(0.75, 0.78, 0.82),
+      dashArray: [5, 4],
+    });
+  }
+
+  const imposedBytes = await outDoc.save();
+  return new Blob([new Uint8Array(imposedBytes)], {
+    type: "application/pdf",
+  });
+}
+
 export async function generateWarrantyBookletPdf(
   items: WarrantyProtection[],
-  settings: WarrantyBookletSettings = DEFAULT_WARRANTY_BOOKLET_SETTINGS
+  settings: WarrantyBookletSettings = DEFAULT_WARRANTY_BOOKLET_SETTINGS,
+  format?: WarrantyBookletFormat
 ): Promise<GeneratedPdfBooklet> {
   const activeItems = items.filter((item) => item.isActive);
   if (activeItems.length === 0) {
     throw new Error("Немає активних послуг для формування буклета.");
   }
+
+  const targetFormat: WarrantyBookletFormat = format ?? settings.defaultFormat;
 
   const [pdfMakeModule, pdfFontsModule] = await Promise.all([
     import("pdfmake/build/pdfmake"),
@@ -942,10 +1013,22 @@ export async function generateWarrantyBookletPdf(
       }),
   };
 
+  if (targetFormat === "a5") {
+    const a4Bytes = await pdfMake.createPdf(finalDoc).getBuffer();
+    const docTitle =
+      settings.title.replace(/\s+/g, " ").trim() || "Гарантійний захист SES";
+    const blob = await imposeA5DuplexOnA4Portrait(a4Bytes, docTitle);
+    return {
+      blob,
+      fileName: "garantiynyi-zahyst-ses-a5.pdf",
+      sizeBytes: blob.size,
+    };
+  }
+
   const blob = await pdfMake.createPdf(finalDoc).getBlob();
   return {
     blob,
-    fileName: "garantiynyi-zahyst-ses.pdf",
+    fileName: "garantiynyi-zahyst-ses-a4.pdf",
     sizeBytes: blob.size,
   };
 }

@@ -47,6 +47,7 @@ interface FilePreviewModalProps {
   onOpenChange: (open: boolean) => void;
   source: PreviewFileSource | null;
   heading: string;
+  headerActions?: React.ReactNode;
 }
 
 interface FileViewerDialogProps {
@@ -432,10 +433,12 @@ function FilePreviewModalBody({
   open,
   source,
   heading,
+  headerActions,
 }: {
   open: boolean;
   source: PreviewFileSource;
   heading: string;
+  headerActions?: React.ReactNode;
 }) {
   const [zoom, setZoom] = React.useState(DEFAULT_ZOOM);
   const [pageCount, setPageCount] = React.useState<number | null>(null);
@@ -631,6 +634,10 @@ function FilePreviewModalBody({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {headerActions ? (
+            <div className="flex items-center gap-1.5">{headerActions}</div>
+          ) : null}
+
           {isPreviewable ? (
             <div
               role="group"
@@ -777,6 +784,7 @@ export function FilePreviewModal({
   onOpenChange,
   source,
   heading,
+  headerActions,
 }: FilePreviewModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -786,10 +794,10 @@ export function FilePreviewModal({
       >
         {open && source ? (
           <FilePreviewModalBody
-            key={source.id}
             open={open}
             source={source}
             heading={heading}
+            headerActions={headerActions}
           />
         ) : null}
       </DialogContent>

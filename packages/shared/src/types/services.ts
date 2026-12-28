@@ -57,6 +57,8 @@ export function parseWarrantyViewSettings(
   return { layout, columns };
 }
 
+export type WarrantyBookletFormat = "a4" | "a5";
+
 export interface WarrantyBookletHighlight {
   title: string;
   subtitle: string;
@@ -68,6 +70,7 @@ export interface WarrantyBookletSettings {
   qrLabel: string;
   qrUrl: string;
   qrCaption: string;
+  defaultFormat: WarrantyBookletFormat;
   autoPack: boolean;
   highlights: [
     WarrantyBookletHighlight,
@@ -82,6 +85,7 @@ export const DEFAULT_WARRANTY_BOOKLET_SETTINGS: WarrantyBookletSettings = {
   qrLabel: "Детальна\nінформація:",
   qrUrl: "https://samsungshop.com.ua",
   qrCaption: "samsungshop.com.ua",
+  defaultFormat: "a4",
   autoPack: false,
   highlights: [
     {
@@ -159,6 +163,10 @@ export function parseWarrantyBookletSettings(
       "qrCaption",
       DEFAULT_WARRANTY_BOOKLET_SETTINGS.qrCaption
     ),
+    defaultFormat:
+      record.defaultFormat === "a5" || record.defaultFormat === "a4"
+        ? record.defaultFormat
+        : DEFAULT_WARRANTY_BOOKLET_SETTINGS.defaultFormat,
     autoPack:
       typeof record.autoPack === "boolean"
         ? record.autoPack

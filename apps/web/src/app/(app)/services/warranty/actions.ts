@@ -684,6 +684,8 @@ export async function saveWarrantyBookletSettingsAction(
   const hotline = String(formData.get("hotline") ?? "").trim();
   const qrLabel = String(formData.get("qrLabel") ?? "").trim();
   const qrCaption = String(formData.get("qrCaption") ?? "").trim();
+  const rawFormat = String(formData.get("defaultFormat") ?? "a4");
+  const defaultFormat = rawFormat === "a5" ? "a5" : "a4";
   const autoPack = String(formData.get("autoPack") ?? "false") === "true";
   const qrUrlResult = normalizeOptionalQrUrl(
     String(formData.get("qrUrl") ?? "")
@@ -729,6 +731,7 @@ export async function saveWarrantyBookletSettingsAction(
         qrLabel,
         qrCaption,
         qrUrl: qrUrlResult.value,
+        defaultFormat,
         autoPack,
         highlights,
       },

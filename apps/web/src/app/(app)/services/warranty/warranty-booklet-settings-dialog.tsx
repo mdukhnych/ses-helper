@@ -4,6 +4,7 @@ import * as React from "react";
 import { Loader2, QrCode, RotateCcw, Save, Settings2 } from "lucide-react";
 import {
   DEFAULT_WARRANTY_BOOKLET_SETTINGS,
+  type WarrantyBookletFormat,
   type WarrantyBookletSettings,
 } from "@ses-helper/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -20,6 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 import {
   saveWarrantyBookletSettingsAction,
   type WarrantyActionState,
@@ -48,6 +50,8 @@ function BookletSettingsFormBody({
   const [qrLabel, setQrLabel] = React.useState(settings.qrLabel);
   const [qrUrl, setQrUrl] = React.useState(settings.qrUrl);
   const [qrCaption, setQrCaption] = React.useState(settings.qrCaption);
+  const [defaultFormat, setDefaultFormat] =
+    React.useState<WarrantyBookletFormat>(settings.defaultFormat);
   const [autoPack, setAutoPack] = React.useState(settings.autoPack);
   const [highlights, setHighlights] = React.useState(settings.highlights);
 
@@ -88,12 +92,14 @@ function BookletSettingsFormBody({
     setQrLabel(DEFAULT_WARRANTY_BOOKLET_SETTINGS.qrLabel);
     setQrUrl(DEFAULT_WARRANTY_BOOKLET_SETTINGS.qrUrl);
     setQrCaption(DEFAULT_WARRANTY_BOOKLET_SETTINGS.qrCaption);
+    setDefaultFormat(DEFAULT_WARRANTY_BOOKLET_SETTINGS.defaultFormat);
     setAutoPack(DEFAULT_WARRANTY_BOOKLET_SETTINGS.autoPack);
     setHighlights(DEFAULT_WARRANTY_BOOKLET_SETTINGS.highlights);
   };
 
   return (
     <form action={formAction} className="space-y-4">
+      <input type="hidden" name="defaultFormat" value={defaultFormat} />
       <input
         type="hidden"
         name="autoPack"
@@ -274,23 +280,70 @@ function BookletSettingsFormBody({
 
       <Separator />
 
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm transition-colors hover:bg-accent/40">
-        <input
-          type="checkbox"
-          checked={autoPack}
-          onChange={(event) => setAutoPack(event.target.checked)}
-          disabled={isPending}
-          className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
-        />
-        <span className="flex flex-col gap-0.5">
-          <span className="font-medium leading-tight">Автозаповнення</span>
-          <span className="text-xs text-muted-foreground">
-            Автоматично групує та розміщує картки на аркуші для максимально
-            ефективного використання порожнього простору. Якщо вимкнено — картки
-            розміщуються в тому ж порядку, як і на екрані.
+      <div className="space-y-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Формат і розміщення
+        </p>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setDefaultFormat("a4")}
+            className={cn(
+              "flex flex-col items-start gap-0.5 rounded-md border px-3 py-2.5 text-left transition-colors",
+              defaultFormat === "a4"
+                ? "border-foreground bg-secondary/70 text-foreground"
+                : "border-border bg-background text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+            )}
+          >
+            <span className="text-sm font-medium text-foreground">
+              A4 (альбомний)
+            </span>
+            <span className="text-xs text-muted-foreground">
+              1 великий буклет на весь горизонтальний аркуш A4.
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setDefaultFormat("a5")}
+            className={cn(
+              "flex flex-col items-start gap-0.5 rounded-md border px-3 py-2.5 text-left transition-colors",
+              defaultFormat === "a5"
+                ? "border-foreground bg-secondary/70 text-foreground"
+                : "border-border bg-background text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+            )}
+          >
+            <span className="text-sm font-medium text-foreground">
+              A5 (2 шт. на вертикальному A4)
+            </span>
+            <span className="text-xs text-muted-foreground">
+              2 буклети A5 (верх + низ) із лінією різу, готово до двостороннього
+              друку.
+            </span>
+          </button>
+        </div>
+
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm transition-colors hover:bg-accent/40">
+          <input
+            type="checkbox"
+            checked={autoPack}
+            onChange={(event) => setAutoPack(event.target.checked)}
+            disabled={isPending}
+            className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+          />
+          <span className="flex flex-col gap-0.5">
+            <span className="font-medium leading-tight">Автозаповнення</span>
+            <span className="text-xs text-muted-foreground">
+              Автоматично групує та розміщує картки на аркуші для максимально
+              ефективного використання порожнього простору. Якщо вимкнено —
+              картки розміщуються в тому ж порядку, як і на екрані.
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+      </div>
 
       <DialogFooter className="flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
         <Button

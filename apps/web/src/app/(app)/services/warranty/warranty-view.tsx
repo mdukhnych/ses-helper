@@ -37,6 +37,7 @@ import {
   formatUahDecimal,
   parseDevicePriceInput,
   parseWarrantyViewSettings,
+  type WarrantyBookletFormat,
   type WarrantyBookletSettings,
   type WarrantyGridColumns,
   type WarrantyProtection,
@@ -608,6 +609,8 @@ export function WarrantyView({
   );
   const [isGeneratingPdf, setIsGeneratingPdf] = React.useState(false);
   const [bookletOpen, setBookletOpen] = React.useState(false);
+  const [bookletFormat, setBookletFormat] =
+    React.useState<WarrantyBookletFormat>(bookletSettings.defaultFormat);
   const [bookletSource, setBookletSource] =
     React.useState<PreviewFileSource | null>(null);
   const bookletBlobUrlRef = React.useRef<string | null>(null);
@@ -639,7 +642,9 @@ export function WarrantyView({
     }
   };
 
-  const handleGeneratePdf = async () => {
+  const generateBookletForFormat = async (
+    targetFormat: WarrantyBookletFormat
+  ) => {
     if (isGeneratingPdf || activeItems.length === 0) {
       return;
     }
@@ -648,14 +653,16 @@ export function WarrantyView({
     try {
       const generated = await generateWarrantyBookletPdf(
         activeItems,
-        bookletSettings
+        bookletSettings,
+        targetFormat
       );
       revokeBookletUrl();
       const blobUrl = URL.createObjectURL(generated.blob);
       bookletBlobUrlRef.current = blobUrl;
 
+      setBookletFormat(targetFormat);
       setBookletSource({
-        id: `warranty-booklet-${Date.now()}`,
+        id: `warranty-booklet-${targetFormat}-${Date.now()}`,
         inlineUrl: blobUrl,
         downloadUrl: blobUrl,
         originalName: generated.fileName,
@@ -676,6 +683,17 @@ export function WarrantyView({
     } finally {
       setIsGeneratingPdf(false);
     }
+  };
+
+  const handleGeneratePdf = () => {
+    void generateBookletForFormat(bookletSettings.defaultFormat);
+  };
+
+  const handleSwitchBookletFormat = (nextFormat: WarrantyBookletFormat) => {
+    if (nextFormat === bookletFormat || isGeneratingPdf) {
+      return;
+    }
+    void generateBookletForFormat(nextFormat);
   };
 
   const sensors = useSensors(
@@ -1087,7 +1105,51 @@ export function WarrantyView({
         open={bookletOpen}
         onOpenChange={handleBookletOpenChange}
         source={bookletSource}
-        heading="Буклет: Гарантійний захист SES"
+        heading={`Буклет: Гарантійний захист SES (${bookletFormat.toUpperCase()})`}
+        headerActions={
+          <div
+            role="group"
+            aria-label="Формат PDF-буклета"
+            className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5"
+          >
+            <button
+              type="button"
+              disabled={isGeneratingPdf}
+              onClick={() => handleSwitchBookletFormat("a4")}
+              aria-pressed={bookletFormat === "a4"}
+              title="A4 альбомний (1 буклет на лист)"
+              className={cn(
+                "inline-flex h-6 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                bookletFormat === "a4"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {isGeneratingPdf && bookletFormat !== "a4" ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : null}
+              <span>A4</span>
+            </button>
+            <button
+              type="button"
+              disabled={isGeneratingPdf}
+              onClick={() => handleSwitchBookletFormat("a5")}
+              aria-pressed={bookletFormat === "a5"}
+              title="A5 (2 буклети на вертикальному A4, під двосторонній друк)"
+              className={cn(
+                "inline-flex h-6 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                bookletFormat === "a5"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {isGeneratingPdf && bookletFormat !== "a5" ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : null}
+              <span>A5</span>
+            </button>
+          </div>
+        }
       />
     </div>
   );
