@@ -115,6 +115,12 @@ export function buildWarrantyMemoStorageKey(fileName: string, uniqueId: string):
   return `warranty-memos/${safeId}.${ext}`;
 }
 
+export function buildEktaRegulationStorageKey(fileName: string, uniqueId: string): string {
+  const ext = extractSafeFileExtension(fileName) ?? 'bin';
+  const safeId = uniqueId.replace(/[^a-zA-Z0-9_-]/g, '');
+  return `ekta-regulations/${safeId}.${ext}`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0 Б';

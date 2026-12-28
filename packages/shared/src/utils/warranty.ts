@@ -82,6 +82,17 @@ export function formatUahWithKopiykas(amount: number): string {
 }
 
 /**
+ * Детерміновано форматує суму в гривнях (`2 299,00 грн`, `0,00 грн`), SSR-safe.
+ */
+export function formatUahGrn(amount: number): string {
+  const safe = Number.isFinite(amount) && amount >= 0 ? amount : 0;
+  const fixed = safe.toFixed(2);
+  const [integerPart, fractionalPart] = fixed.split(".");
+  const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return `${grouped},${fractionalPart} грн`;
+}
+
+/**
  * Форматує відсоток для інтерфейсу (`12%`, `12,5%`).
  */
 export function formatPercent(percent: number): string {

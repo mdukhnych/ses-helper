@@ -49,6 +49,130 @@ export type Database = {
           },
         ];
       };
+      ekta_service_groups: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          is_active: boolean;
+          name: string;
+          sort_order: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          sort_order?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          sort_order?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ekta_service_groups_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ekta_service_groups_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      ekta_services: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          group_id: string;
+          id: string;
+          is_active: boolean;
+          name: string;
+          price: number;
+          product_code: string;
+          regulation_file_id: string | null;
+          sort_order: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          group_id: string;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          price: number;
+          product_code: string;
+          regulation_file_id?: string | null;
+          sort_order?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          group_id?: string;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          price?: number;
+          product_code?: string;
+          regulation_file_id?: string | null;
+          sort_order?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ekta_services_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ekta_services_group_id_fkey";
+            columns: ["group_id"];
+            isOneToOne: false;
+            referencedRelation: "ekta_service_groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ekta_services_regulation_file_id_fkey";
+            columns: ["regulation_file_id"];
+            isOneToOne: false;
+            referencedRelation: "stored_files";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ekta_services_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       employee_profiles: {
         Row: {
           birth_date: string | null;

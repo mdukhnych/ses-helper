@@ -24,6 +24,7 @@ import {
   Eye,
   EyeOff,
   FileDown,
+  GripVertical,
   LayoutGrid,
   List,
   Loader2,
@@ -239,8 +240,7 @@ interface WarrantyAccordionCardProps {
   devicePrice: number | null;
   isAdmin: boolean;
   isDragging?: boolean;
-  dragTriggerProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
-  justDraggedRef?: React.RefObject<boolean>;
+  dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   onFeedback: (state: WarrantyActionState) => void;
 }
 
@@ -249,8 +249,7 @@ function WarrantyAccordionCard({
   devicePrice,
   isAdmin,
   isDragging = false,
-  dragTriggerProps,
-  justDraggedRef,
+  dragHandleProps,
   onFeedback,
 }: WarrantyAccordionCardProps) {
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -289,53 +288,59 @@ function WarrantyAccordionCard({
       )}
     >
       <div className={cn(!item.isActive && "opacity-70")}>
-        <CollapsibleTrigger asChild>
-          <button
-            type="button"
-            {...dragTriggerProps}
-            onClick={(event) => {
-              if (justDraggedRef?.current) {
-                event.preventDefault();
-                event.stopPropagation();
-                return;
-              }
-              dragTriggerProps?.onClick?.(event);
-            }}
-            title={
-              isAdmin
-                ? "Натисніть, щоб розкрити, або перетягніть шапку для зміни порядку"
-                : undefined
-            }
-            className={cn(
-              "flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              isAdmin && "select-none cursor-grab active:cursor-grabbing",
-              isDragging && "cursor-grabbing bg-accent/50"
-            )}
-          >
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold leading-snug text-foreground sm:text-base">
-                {item.name}
-              </span>
-              {isAdmin && !item.isActive ? (
-                <Badge variant="outline" className="text-muted-foreground">
-                  Приховано
-                </Badge>
-              ) : null}
+        <div
+          className={cn(
+            "flex w-full items-center transition-colors hover:bg-accent/60",
+            isDragging && "bg-accent/50"
+          )}
+        >
+          {isAdmin ? (
+            <div className="flex shrink-0 items-center pl-2">
+              <button
+                type="button"
+                aria-label="Перетягнути послугу для зміни порядку"
+                title="Перетягнути для зміни порядку"
+                className="cursor-grab rounded p-1.5 text-muted-foreground/75 transition-colors hover:bg-accent hover:text-foreground active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                {...dragHandleProps}
+              >
+                <GripVertical className="h-4 w-4" />
+              </button>
             </div>
+          ) : null}
 
-            <div className="shrink-0">
-              {isPriceList ? (
-                <span className="text-sm font-semibold text-foreground sm:text-base">
-                  За прайсом
-                </span>
-              ) : (
-                <span className="text-base font-semibold tabular-nums text-foreground sm:text-lg">
-                  {formatUahDecimal(calculatedPrice ?? 0)}
-                </span>
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              className={cn(
+                "flex min-w-0 flex-1 items-center justify-between gap-3 py-3.5 pr-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                isAdmin ? "pl-1.5" : "pl-4"
               )}
-            </div>
-          </button>
-        </CollapsibleTrigger>
+            >
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold leading-snug text-foreground sm:text-base">
+                  {item.name}
+                </span>
+                {isAdmin && !item.isActive ? (
+                  <Badge variant="outline" className="text-muted-foreground">
+                    Приховано
+                  </Badge>
+                ) : null}
+              </div>
+
+              <div className="shrink-0">
+                {isPriceList ? (
+                  <span className="text-sm font-semibold text-foreground sm:text-base">
+                    За прайсом
+                  </span>
+                ) : (
+                  <span className="text-base font-semibold tabular-nums text-foreground sm:text-lg">
+                    {formatUahDecimal(calculatedPrice ?? 0)}
+                  </span>
+                )}
+              </div>
+            </button>
+          </CollapsibleTrigger>
+        </div>
 
         <CollapsibleContent>
           <div className="flow-root border-t border-border p-5">
@@ -477,14 +482,12 @@ function WarrantyAccordionCard({
 interface SortableWarrantyAccordionItemProps {
   item: WarrantyProtection;
   devicePrice: number | null;
-  justDraggedRef: React.RefObject<boolean>;
   onFeedback: (state: WarrantyActionState) => void;
 }
 
 function SortableWarrantyAccordionItem({
   item,
   devicePrice,
-  justDraggedRef,
   onFeedback,
 }: SortableWarrantyAccordionItemProps) {
   const {
@@ -501,11 +504,6 @@ function SortableWarrantyAccordionItem({
     transition,
   };
 
-  const {
-    "aria-describedby": ariaDescribedBy,
-    "aria-roledescription": ariaRoleDescription,
-  } = attributes;
-
   return (
     <div
       ref={setNodeRef}
@@ -517,12 +515,10 @@ function SortableWarrantyAccordionItem({
         devicePrice={devicePrice}
         isAdmin
         isDragging={isDragging}
-        dragTriggerProps={{
-          "aria-describedby": ariaDescribedBy,
-          "aria-roledescription": ariaRoleDescription,
+        dragHandleProps={{
+          ...attributes,
           ...listeners,
         }}
-        justDraggedRef={justDraggedRef}
         onFeedback={onFeedback}
       />
     </div>
@@ -652,7 +648,6 @@ export function WarrantyView({
   const [bookletSource, setBookletSource] =
     React.useState<PreviewFileSource | null>(null);
   const bookletBlobUrlRef = React.useRef<string | null>(null);
-  const justDraggedRef = React.useRef(false);
 
   const activeItems = React.useMemo(
     () => orderedItems.filter((entry) => entry.isActive),
@@ -736,29 +731,14 @@ export function WarrantyView({
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
+      activationConstraint: { distance: 5 },
     }),
     useSensor(TouchSensor, {
-      activationConstraint: { delay: 220, tolerance: 5 },
+      activationConstraint: { delay: 180, tolerance: 5 },
     })
   );
 
-  const handleDragStart = () => {
-    justDraggedRef.current = true;
-  };
-
-  const resetJustDragged = () => {
-    window.setTimeout(() => {
-      justDraggedRef.current = false;
-    }, 0);
-  };
-
-  const handleDragCancel = () => {
-    resetJustDragged();
-  };
-
   const handleDragEnd = (event: DragEndEvent) => {
-    resetJustDragged();
     const { active, over } = event;
     if (!over || active.id === over.id) {
       return;
@@ -1097,9 +1077,7 @@ export function WarrantyView({
             id="warranty-dnd-context"
             sensors={sensors}
             collisionDetection={closestCenter}
-            onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
-            onDragCancel={handleDragCancel}
           >
             <SortableContext
               items={orderedItems.map((entry) => entry.id)}
@@ -1121,7 +1099,6 @@ export function WarrantyView({
                     key={item.id}
                     item={item}
                     devicePrice={devicePrice}
-                    justDraggedRef={justDraggedRef}
                     onFeedback={setFeedback}
                   />
                 ))}

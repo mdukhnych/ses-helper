@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
-> **Останнє оновлення:** 2026-12-28
-> **Поточний етап:** `v0.6.3` — «Сервіси SES» («Гарантійний захист SES» + Excel-прайси, «Налаштування смартфонів» + PDF) та керування назвами й видимістю розділів «Бази знань» із сайдбару
+> **Останнє оновлення:** 2026-12-29
+> **Поточний етап:** `v0.6.4` — «Сервіси SES»: «Гарантійний захист SES» (+ Excel-прайси), «Налаштування смартфонів» (+ PDF), «ЕКТА сервіс» (`/services/ekta` — групи-акордеони, регламенти, PDF по групі/усіх сервісах) та налаштування меню «Бази знань»
 
 ---
 
@@ -10,15 +10,25 @@
 | Модуль | Статус | Короткий опис |
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
-| `supabase/migrations/` | Готово (Users + Services + Setup + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
-| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `NavigationCustomization`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Warranty + Setup + Nav Config) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, керування назвами й видимістю розділів «Бази знань» у сайдбарі (`ManageNavigationDialog` + `requireKnowledgeItemAccess`), `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, `pdfjs-dist` переглядач, PDF-буклет `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт Excel і пошук), `/services/setup` (матриця пакетів і робіт, покроковий опис дій, Drag & Drop, очистка, PDF `A4`/`A5` з орієнтацією та інструкцією), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
+| `supabase/migrations/` | Готово (Users + Services + Setup + EKTA + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `ekta_service_groups`, `ekta_services`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
+| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `EktaService`, `EktaServiceGroup`, `EktaPdfOptions`, `NavigationCustomization`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUahGrn` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
+| `apps/web` | Готово (Auth + Users + Warranty + Setup + EKTA + Nav Config) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, керування назвами й видимістю розділів «Бази знань» (`ManageNavigationDialog`), `/services/warranty` (калькулятор, Drag & Drop за ручку, пам'ятки, `pdfjs-dist` переглядач, PDF-буклет `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт Excel і пошук), `/services/setup` (матриця пакетів і робіт, покроковий опис дій, Drag & Drop, очистка, PDF `A4`/`A5` з інструкцією), `/services/ekta` (акордеони-групи, таблиці код/найменування/ціна, файли регламенту, Drag & Drop, PDF по групі й усіх сервісах), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-009, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-29 — Підпункт «ЕКТА сервіс» (`/services/ekta`) та уніфікація Drag & Drop (`v0.6.4`)
+- Застосовано та збережено міграцію `20261228000007_add_ekta_services.sql`: створено таблиці `public.ekta_service_groups` і `public.ekta_services` (`product_code`, `name`, `price numeric(12,2)`, необов'язковий `regulation_file_id` → `stored_files`, `ON DELETE CASCADE`), індекси, тригери `set_updated_at`, RLS-політики (`TO authenticated`, `anon` відкликано), оновлено `private.can_read_stored_file()` (захист файлів прихованих послуг/груп; Security Advisor: 0 попереджень) та перенесено стартові дані (4 групи, 24 позиції).
+- Оновлено `@ses-helper/shared`: перегенеровано `database.ts`, додано `EktaService`, `EktaServiceGroup`, `EktaPdfOptions` (`services.ts`), `buildEktaRegulationStorageKey()` (`storage.ts`) та `formatUahGrn()` (`utils/warranty.ts`).
+- Додано підпункт **«ЕКТА сервіс»** (`/services/ekta`) у розділі **«Сервіси SES»** (`navigation.ts`) та реалізовано сторінку (`page.tsx`, `actions.ts`, `ekta-group-dialog.tsx`, `ekta-service-dialog.tsx`, `ekta-view.tsx`):
+  - акордеони-групи на всю ширину екрана (згорнуті за замовчуванням, автоматично розкриваються під час пошуку по коду товару / найменуванню / групі з підсвіткою збігів);
+  - таблиці з колонками **«Код товару» | «Найменування» | «Ціна»** та необов'язковим файлом **«РЕГЛАМЕНТ ВИКОНАННЯ ПІДРЯДНИКОМ РОБІТ»**, що відкривається у вбудованому `FilePreviewModal` по кліку на бейдж «Регламент»;
+  - адмін-керування: CRUD груп і послуг, завантаження/заміна/видалення файлу регламенту через `StorageProvider` (із прибиранням старих файлів), Drag & Drop сортування груп і рядків, масова очистка з підтвердженням;
+  - генератор PDF-прайс-листа (`apps/web/src/lib/pdf/ekta-pricelist-pdf.ts`, `pdfmake` + `pdf-lib`) по одній групі або всіх активних сервісах із живими перемикачами обсягу, формату (`A4`/`A5` 2-up) та орієнтації (`Книжкова`/`Альбомна`).
+- На сторінці `/services/warranty` перенесено Drag & Drop зі всієї шапки акордеона на окрему кнопку-ручку `⋮⋮` (`GripVertical`) у єдиному стилі з `/services/setup` та `/services/ekta`.
 
 ### 2026-12-28 — Перейменування та приховування розділів «Бази знань» (`v0.6.3`)
 - Додано типи `NavigationCustomization` / `NavigationItemOverride` і парсер `parseNavigationCustomization()` у `packages/shared/src/types/navigation.ts`; налаштування зберігаються в існуючій таблиці `app_page_settings` (`page_key = 'navigation_customization'`).

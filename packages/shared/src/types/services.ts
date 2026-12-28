@@ -260,3 +260,45 @@ export const DEFAULT_SETUP_PDF_OPTIONS: SetupPdfOptions = {
   includeInstructions: false,
   includeEmptyInstructions: true,
 };
+
+/**
+ * Типи розділу «Сервіси SES» → «ЕКТА сервіс» (`/services/ekta`).
+ */
+export interface EktaService {
+  id: string;
+  groupId: string;
+  productCode: string;
+  name: string;
+  price: number;
+  regulationFile: StoredFileMeta | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EktaServiceGroup {
+  id: string;
+  name: string;
+  sortOrder: number;
+  isActive: boolean;
+  services: EktaService[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EktaPdfFormat = "a4" | "a5";
+export type EktaPdfOrientation = "landscape" | "portrait";
+
+export interface EktaPdfOptions {
+  format: EktaPdfFormat;
+  orientation: EktaPdfOrientation;
+  /** `"all"` — усі активні групи, або `id` конкретної активної групи. */
+  groupId: string;
+}
+
+export const DEFAULT_EKTA_PDF_OPTIONS: EktaPdfOptions = {
+  format: "a4",
+  orientation: "portrait",
+  groupId: "all",
+};

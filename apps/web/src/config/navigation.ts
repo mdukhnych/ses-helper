@@ -90,6 +90,11 @@ export const NAV_GROUPS: NavGroup[] = [
             title: "Налаштування смартфонів",
             href: "/services/setup",
           },
+          {
+            id: "ekta-service",
+            title: "ЕКТА сервіс",
+            href: "/services/ekta",
+          },
         ],
       },
     ],
