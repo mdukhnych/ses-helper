@@ -1,8 +1,6 @@
 import {
-  Cpu,
-  FileText,
-  HelpCircle,
   Home,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -12,7 +10,6 @@ export interface NavSubItem {
   id: string;
   title: string;
   href: string;
-  /** Значення query-параметра `?section=...` для тимчасових демо-пунктів */
   section?: string;
 }
 
@@ -22,7 +19,6 @@ export interface NavItem {
   icon: LucideIcon;
   /** Пряме посилання для пунктів без підпунктів */
   href?: string;
-  /** Значення query-параметра `?section=...` для тимчасових демо-пунктів */
   section?: string;
   /** Якщо задано непорожній масив — відображається як випадаючий список */
   items?: NavSubItem[];
@@ -42,12 +38,6 @@ export interface BreadcrumbEntry {
   href?: string;
 }
 
-/**
- * Централізована конфігурація навігації сайдбару.
- * Розділ «База знань» містить тимчасову демонстраційну структуру для перевірки
- * випадаючих підпунктів і прямих переходів; на наступному етапі його буде
- * замінено динамічним деревом категорій із Supabase.
- */
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: "main",
@@ -65,55 +55,16 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "База знань",
     items: [
       {
-        id: "equipment",
-        title: "Обладнання",
-        icon: Cpu,
+        id: "ses-services",
+        title: "Сервіси SES",
+        icon: ShieldCheck,
         items: [
           {
-            id: "panels",
-            title: "Сонячні панелі",
-            href: "/?section=panels",
-            section: "panels",
-          },
-          {
-            id: "inverters",
-            title: "Інвертори",
-            href: "/?section=inverters",
-            section: "inverters",
-          },
-          {
-            id: "batteries",
-            title: "Акумулятори",
-            href: "/?section=batteries",
-            section: "batteries",
+            id: "warranty-protection",
+            title: "Гарантійний захист SES",
+            href: "/services/warranty",
           },
         ],
-      },
-      {
-        id: "guides",
-        title: "Інструкції та регламенти",
-        icon: FileText,
-        items: [
-          {
-            id: "installation",
-            title: "Монтаж і підключення",
-            href: "/?section=installation",
-            section: "installation",
-          },
-          {
-            id: "warranty",
-            title: "Гарантійний сервіс",
-            href: "/?section=warranty",
-            section: "warranty",
-          },
-        ],
-      },
-      {
-        id: "faq",
-        title: "Часті питання",
-        href: "/?section=faq",
-        section: "faq",
-        icon: HelpCircle,
       },
     ],
   },
@@ -207,28 +158,26 @@ export function getBreadcrumbs(
     return [{ label: "Мій магазин" }, { label: "Мої працівники" }];
   }
 
-  if (pathname === "/" && currentSection) {
-    for (const group of NAV_GROUPS) {
-      for (const item of group.items) {
-        if (item.section === currentSection) {
-          return group.label
-            ? [{ label: group.label, href: "/" }, { label: item.title }]
-            : [{ label: item.title }];
-        }
-        const matchedSub = item.items?.find(
-          (sub) => sub.section === currentSection
-        );
-        if (matchedSub) {
-          return group.label
-            ? [
-                { label: group.label, href: "/" },
-                { label: item.title },
-                { label: matchedSub.title },
-              ]
-            : [{ label: item.title }, { label: matchedSub.title }];
-        }
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      if (item.href && item.href !== "/" && pathname.startsWith(item.href)) {
+        return group.label
+          ? [{ label: group.label }, { label: item.title }]
+          : [{ label: item.title }];
+      }
+      const matchedSub = item.items?.find(
+        (sub) =>
+          !sub.section &&
+          (pathname === sub.href || pathname.startsWith(`${sub.href}/`))
+      );
+      if (matchedSub) {
+        return [{ label: item.title }, { label: matchedSub.title }];
       }
     }
+  }
+
+  if (pathname === "/" && currentSection) {
+    return [{ label: "Головна", href: "/" }];
   }
 
   return [{ label: "Головна" }];

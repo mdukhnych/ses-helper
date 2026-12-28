@@ -16,6 +16,39 @@ export type Database = {
   };
   public: {
     Tables: {
+      app_page_settings: {
+        Row: {
+          created_at: string;
+          page_key: string;
+          settings: Json;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          page_key: string;
+          settings?: Json;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          page_key?: string;
+          settings?: Json;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "app_page_settings_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       employee_profiles: {
         Row: {
           birth_date: string | null;
@@ -220,6 +253,122 @@ export type Database = {
             foreignKeyName: "store_profiles_profile_id_fkey";
             columns: ["profile_id"];
             isOneToOne: true;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stored_files: {
+        Row: {
+          created_at: string;
+          id: string;
+          mime_type: string;
+          original_name: string;
+          size_bytes: number;
+          storage_bucket: string;
+          storage_key: string;
+          storage_provider: string;
+          uploaded_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          mime_type: string;
+          original_name: string;
+          size_bytes: number;
+          storage_bucket: string;
+          storage_key: string;
+          storage_provider?: string;
+          uploaded_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          mime_type?: string;
+          original_name?: string;
+          size_bytes?: number;
+          storage_bucket?: string;
+          storage_key?: string;
+          storage_provider?: string;
+          uploaded_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stored_files_uploaded_by_fkey";
+            columns: ["uploaded_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      warranty_protections: {
+        Row: {
+          claims_limit: string | null;
+          created_at: string;
+          created_by: string | null;
+          description: string;
+          id: string;
+          is_active: boolean;
+          memo_file_id: string | null;
+          name: string;
+          percent: number;
+          sort_order: number;
+          term: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          claims_limit?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          id?: string;
+          is_active?: boolean;
+          memo_file_id?: string | null;
+          name: string;
+          percent: number;
+          sort_order?: number;
+          term?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          claims_limit?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          id?: string;
+          is_active?: boolean;
+          memo_file_id?: string | null;
+          name?: string;
+          percent?: number;
+          sort_order?: number;
+          term?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "warranty_protections_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "warranty_protections_memo_file_id_fkey";
+            columns: ["memo_file_id"];
+            isOneToOne: false;
+            referencedRelation: "stored_files";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "warranty_protections_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
           },

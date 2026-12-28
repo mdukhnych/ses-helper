@@ -1,0 +1,168 @@
+import type { StoredFileMeta } from "./storage";
+
+/**
+ * Типи розділу «Сервіси SES» (зокрема «Гарантійний захист SES»).
+ */
+export interface WarrantyProtection {
+  id: string;
+  name: string;
+  /** Відсоток від вартості пристрою (напр. 12 або 12.5) */
+  percent: number;
+  description: string;
+  term: string | null;
+  claimsLimit: string | null;
+  memoFile: StoredFileMeta | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type WarrantyViewLayout = "list" | "grid";
+export type WarrantyGridColumns = 2 | 3 | 4;
+
+export const WARRANTY_GRID_COLUMNS: readonly WarrantyGridColumns[] = [
+  2, 3, 4,
+] as const;
+
+export interface WarrantyViewSettings {
+  layout: WarrantyViewLayout;
+  columns: WarrantyGridColumns;
+}
+
+export const DEFAULT_WARRANTY_VIEW_SETTINGS: WarrantyViewSettings = {
+  layout: "list",
+  columns: 3,
+};
+
+export function parseWarrantyViewSettings(
+  raw: unknown
+): WarrantyViewSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return DEFAULT_WARRANTY_VIEW_SETTINGS;
+  }
+
+  const record = raw as Record<string, unknown>;
+  const layout: WarrantyViewLayout =
+    record.layout === "grid" || record.layout === "list"
+      ? record.layout
+      : DEFAULT_WARRANTY_VIEW_SETTINGS.layout;
+
+  const rawColumns = Number(record.columns);
+  const columns: WarrantyGridColumns =
+    rawColumns === 2 || rawColumns === 3 || rawColumns === 4
+      ? rawColumns
+      : DEFAULT_WARRANTY_VIEW_SETTINGS.columns;
+
+  return { layout, columns };
+}
+
+export interface WarrantyBookletHighlight {
+  title: string;
+  subtitle: string;
+}
+
+export interface WarrantyBookletSettings {
+  title: string;
+  hotline: string;
+  qrLabel: string;
+  qrUrl: string;
+  qrCaption: string;
+  autoPack: boolean;
+  highlights: [
+    WarrantyBookletHighlight,
+    WarrantyBookletHighlight,
+    WarrantyBookletHighlight,
+  ];
+}
+
+export const DEFAULT_WARRANTY_BOOKLET_SETTINGS: WarrantyBookletSettings = {
+  title: "Гарантійний захист у\nSamsung Experience Store",
+  hotline: "Гаряча лінія: 0 800 303 707, 044 495 37 07",
+  qrLabel: "Детальна\nінформація:",
+  qrUrl: "https://samsungshop.com.ua",
+  qrCaption: "samsungshop.com.ua",
+  autoPack: false,
+  highlights: [
+    {
+      title: "+1 рік гарантії\nбезкоштовно",
+      subtitle: "Ексклюзивно в Samsung Experience Store",
+    },
+    {
+      title: "Безкоштовна\nдоставка",
+      subtitle: "Швидко та зручно",
+    },
+    {
+      title: "Унікальні\nсервіси SES",
+      subtitle: "Сервіси для власників Samsung",
+    },
+  ],
+};
+
+function readStringField(
+  record: Record<string, unknown>,
+  key: string,
+  fallback: string
+): string {
+  const value = record[key];
+  return typeof value === "string" ? value : fallback;
+}
+
+export function parseWarrantyBookletSettings(
+  raw: unknown
+): WarrantyBookletSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return DEFAULT_WARRANTY_BOOKLET_SETTINGS;
+  }
+
+  const record = raw as Record<string, unknown>;
+  const rawHighlights = Array.isArray(record.highlights)
+    ? record.highlights
+    : null;
+
+  const highlights = [0, 1, 2].map((index) => {
+    const fallback = DEFAULT_WARRANTY_BOOKLET_SETTINGS.highlights[index];
+    const entry = rawHighlights?.[index];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return fallback;
+    }
+    const item = entry as Record<string, unknown>;
+    return {
+      title: readStringField(item, "title", fallback.title),
+      subtitle: readStringField(item, "subtitle", fallback.subtitle),
+    };
+  }) as WarrantyBookletSettings["highlights"];
+
+  return {
+    title: readStringField(
+      record,
+      "title",
+      DEFAULT_WARRANTY_BOOKLET_SETTINGS.title
+    ),
+    hotline: readStringField(
+      record,
+      "hotline",
+      DEFAULT_WARRANTY_BOOKLET_SETTINGS.hotline
+    ),
+    qrLabel: readStringField(
+      record,
+      "qrLabel",
+      DEFAULT_WARRANTY_BOOKLET_SETTINGS.qrLabel
+    ),
+    qrUrl: readStringField(
+      record,
+      "qrUrl",
+      DEFAULT_WARRANTY_BOOKLET_SETTINGS.qrUrl
+    ),
+    qrCaption: readStringField(
+      record,
+      "qrCaption",
+      DEFAULT_WARRANTY_BOOKLET_SETTINGS.qrCaption
+    ),
+    autoPack:
+      typeof record.autoPack === "boolean"
+        ? record.autoPack
+        : DEFAULT_WARRANTY_BOOKLET_SETTINGS.autoPack,
+    highlights,
+  };
+}

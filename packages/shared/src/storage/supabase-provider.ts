@@ -70,11 +70,13 @@ export class SupabaseStorageProvider implements StorageProvider {
     options?: SignedUrlOptions
   ): Promise<string> {
     const expiresIn = options?.expiresInSeconds ?? 3600;
+    const signedUrlOptions =
+      options?.downloadFileName !== undefined
+        ? { download: options.downloadFileName }
+        : undefined;
     const { data, error } = await this.client.storage
       .from(bucket)
-      .createSignedUrl(key, expiresIn, {
-        download: options?.downloadFileName,
-      });
+      .createSignedUrl(key, expiresIn, signedUrlOptions);
 
     if (error || !data?.signedUrl) {
       throw new Error(

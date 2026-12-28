@@ -4,23 +4,23 @@
 
 @layer base {
   :root {
-    --background: 255 255 255;
+    --background: 245 246 248;
     --foreground: 10 10 10;
     --card: 255 255 255;
     --card-foreground: 10 10 10;
     --primary: 23 23 23;
     --primary-foreground: 250 250 250;
-    --secondary: 245 245 245;
+    --secondary: 236 238 242;
     --secondary-foreground: 23 23 23;
-    --muted: 245 245 245;
-    --muted-foreground: 115 115 115;
-    --accent: 245 245 245;
+    --muted: 238 240 244;
+    --muted-foreground: 102 107 117;
+    --accent: 236 238 242;
     --accent-foreground: 23 23 23;
     --destructive: 220 38 38;
     --destructive-foreground: 250 250 250;
-    --border: 229 229 229;
-    --input: 229 229 229;
-    --ring: 163 163 163;
+    --border: 220 221 226;
+    --input: 212 214 220;
+    --ring: 143 150 163;
   }
 
   .dark:root {

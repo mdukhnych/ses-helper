@@ -27,7 +27,7 @@ export interface ThemePalette {
 
 export const NEUTRAL_THEME_HEX: Record<'light' | 'dark', ThemePalette> = {
   light: {
-    background: '#ffffff',
+    background: '#f5f6f8',
     foreground: '#0a0a0a',
     card: '#ffffff',
     cardForeground: '#0a0a0a',
@@ -35,17 +35,17 @@ export const NEUTRAL_THEME_HEX: Record<'light' | 'dark', ThemePalette> = {
     popoverForeground: '#0a0a0a',
     primary: '#171717',
     primaryForeground: '#fafafa',
-    secondary: '#f5f5f5',
+    secondary: '#eceef2',
     secondaryForeground: '#171717',
-    muted: '#f5f5f5',
-    mutedForeground: '#737373',
-    accent: '#f5f5f5',
+    muted: '#eef0f4',
+    mutedForeground: '#666b75',
+    accent: '#eceef2',
     accentForeground: '#171717',
     destructive: '#dc2626',
     destructiveForeground: '#fafafa',
-    border: '#e5e5e5',
-    input: '#e5e5e5',
-    ring: '#a3a3a3',
+    border: '#dcdde2',
+    input: '#d4d6dc',
+    ring: '#8f96a3',
   },
   dark: {
     background: '#0a0a0a',

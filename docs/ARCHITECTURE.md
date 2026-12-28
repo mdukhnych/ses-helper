@@ -28,11 +28,13 @@
     - `/forgot-password` — запит відновлення пароля на пошту;
     - `/reset-password` — встановлення нового пароля після переходу за посиланням.
   - `src/app/auth/callback/route.ts` — обробник PKCE `code` / `token_hash` відновлення пароля; `src/app/auth/deactivated/route.ts` — очищення сесії деактивованого користувача.
-  - `src/app/(app)/` — захищена зона основного додатку:
+  - `src/app/api/files/[id]/route.ts` — захищений same-origin ендпоінт потокової віддачі файлів (`StorageProvider.getSignedUrl` на сервері + підтримка `Range` і UTF-8 `Content-Disposition`, `X-Frame-Options: SAMEORIGIN`) для вбудованого переглядача `FileViewerDialog` (`src/components/files/file-viewer-dialog.tsx`, `pdfjs-dist` + `public/pdf.worker.min.mjs`).
+  - `src/app/(app)/` — захищена зона основного додатку (робоча область `AppShell` на повну ширину):
     - `src/app/(app)/layout.tsx` викликає `requireActiveUser()` і зчитує cookie `sidebar_state` (обгорнуто в `<Suspense>` для сумісності з `cacheComponents: true`) та рендерить адаптивний `AppShell`.
     - Єдиний рольовий інтерфейс на базі `shadcn/ui` Sidebar (`variant="inset"` + `collapsible="icon"` — гібрид `sidebar-08` і `sidebar-07`):
       - `src/config/navigation.ts` описує групи та дерево пунктів (`NavGroup` / `NavItem` / `NavSubItem`); пункти з підпунктами рендеряться як випадаючий список (`Collapsible` у розгорнутому стані / `DropdownMenu` у згорнутому режимі іконок), а пункти без підпунктів — як прямі переходи;
       - у `SidebarFooter` блок профілю (аватар з ініціалами, ім'я, пошта, іконка налаштувань) веде напряму в `/settings`;
+      - у секції **«База знань»** реалізуються типізовані сторінки-каркаси (перший розділ — **«Сервіси SES» → «Гарантійний захист SES»**, `/services/warranty`: калькулятор вартості пристрою, перемикач «Список / Плитки 2|3|4», Drag & Drop сортування для адміна на `@dnd-kit`, файли-пам'ятки з переглядачем `FileViewerDialog` та генератор альбомного A4 PDF-буклета з QR-кодом і автозаповненням у `src/lib/pdf/warranty-booklet.ts` на базі `pdfmake`);
       - для ролі `store` доступна секція **«Мій магазин»** (`/store/employees` — перегляд своїх працівників і їхніх замовлень);
       - для ролі `admin` доступна секція **«Адміністрування»** (`/admin/users`).
     - `/settings` — сторінка налаштувань для всіх ролей: розширений перегляд профілю (поля магазину або працівника), список власних замовлень для працівників, вибір теми (Світла / Темна / Системна), зміна пароля та вихід.
@@ -87,8 +89,11 @@
   - `public.positions` — довідник посад працівників (`id`, унікальна `name`), яким керує `admin` на `/admin/users`.
   - `public.employee_profiles` — дані працівників (`employee` та `admin`: `profile_id`, `last_name`, `first_name`, `phone`, `birth_date`, `hired_at`, `store_id` → `store_profiles`, `position_id` → `positions`, `residential_address`).
   - `public.orders` — базова таблиця замовлень працівників (`id`, `order_number`, `title`, `status`, `employee_id` → `employee_profiles`, `store_id` → `store_profiles`).
+  - `public.warranty_protections` — послуги розділу «Гарантійний захист SES» (`id`, `name`, `percent numeric(5,2)`, `description`, `term`, `claims_limit`, `memo_file_id` → `stored_files`, `sort_order`, `is_active`).
+  - `public.stored_files` — універсальна таблиця метаданих збережених файлів (`storage_provider`, `storage_bucket`, `storage_key`, `original_name`, `mime_type`, `size_bytes`, `uploaded_by`) із приватним бакетом Supabase Storage `knowledge-files` (до 20 МБ; PDF, PNG, JPG, WebP, DOC, DOCX).
+  - `public.app_page_settings` — універсальна таблиця налаштувань сторінок (`page_key`, `settings jsonb`: `warranty_protections` для вигляду за замовчуванням та `warranty_booklet` для шапки, QR-посилання, переваг і автозаповнення PDF-буклета).
 - **Деактивація користувачів:** поле `is_active` у `public.profiles` + бан у Supabase Auth (`ban_duration: '876000h'`) + серверна перевірка в `requireActiveUser()`.
-- **RLS і приватні функції:** усі таблиці `public` захищені RLS (`TO authenticated`, доступ для `anon` відкликано). Тригер `private.handle_new_user()` (бере роль лише з `raw_app_meta_data`) та helper-функції `private.is_active_user()`, `private.is_active_admin()`, `private.is_active_store()`, `private.is_employee_of_current_store()`, `private.current_user_store_id()` винесено в неекспоновану схему `private`.
+- **RLS і приватні функції:** усі таблиці `public` та бакет `knowledge-files` захищені RLS (`TO authenticated`, доступ для `anon` відкликано). Тригер `private.handle_new_user()` (бере роль лише з `raw_app_meta_data`) та helper-функції `private.is_active_user()`, `private.is_active_admin()`, `private.is_active_store()`, `private.is_employee_of_current_store()`, `private.current_user_store_id()`, `private.can_read_stored_file()` винесено в неекспоновану схему `private`.
 - **Повнотекстовий пошук (наступний етап):** вбудований PostgreSQL Full-Text Search (`tsvector` + GIN-індекс + `pg_trgm`).
 - **Типізація БД:** автогенерований файл `packages/shared/src/types/database.ts`.
 

@@ -20,9 +20,7 @@ export function AppShell({
       <AppSidebar user={user} />
       <SidebarInset>
         <Header user={user} />
-        <main className="mx-auto w-full max-w-5xl flex-1 p-4 sm:p-6 lg:p-8">
-          {children}
-        </main>
+        <main className="w-full flex-1 p-4 sm:p-6">{children}</main>
       </SidebarInset>
     </SidebarProvider>
   );

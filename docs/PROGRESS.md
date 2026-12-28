@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
-> **Останнє оновлення:** 2026-12-27
-> **Поточний етап:** `v0.5.1` — Розширена модель профілів (`admin` / `store` / `employee`), довідник посад, базова таблиця `orders` і кабінет «Мої працівники» (`/store/employees`)
+> **Останнє оновлення:** 2026-12-28
+> **Поточний етап:** `v0.6.0` — Перший розділ бази знань: «Сервіси SES» → «Гарантійний захист SES» (`/services/warranty`), файли-пам'ятки, вбудований переглядач і генерація PDF-буклета
 
 ---
 
@@ -10,15 +10,27 @@
 | Модуль | Статус | Короткий опис |
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
-| `supabase/migrations/` | Готово (Users + Positions + Orders) | Проєкт `ses-helper` (`eu-central-1`), таблиці `public.profiles`, `public.store_profiles`, `public.employee_profiles`, `public.positions`, `public.orders`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS |
-| `packages/shared` | Готово | Доменні типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, хелпери форматування, автогенеровані типи `Database`, `StorageProvider` (`SupabaseStorageProvider` + заготовка `R2StorageProvider`), токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Store) | Next.js 16 App Router, `(auth)` і `(app)`, `/login`, `/forgot-password`, `/reset-password`, `/settings` (повний профіль + замовлення), `/admin/users` (повний CRUD магазинів/працівників і посад, фільтри, деталі), `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
-| `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4, підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
-| Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-007, конвенції безпеки та чекліст коміту |
+| `supabase/migrations/` | Готово (Users + Services + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
+| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
+| `apps/web` | Готово (Auth + Users + Warranty) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, вбудований `pdfjs-dist` переглядач, генератор PDF-буклета `pdfmake` з QR), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
+| `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
+| Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-009, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-28 — Перший розділ бази знань: «Сервіси SES» → «Гарантійний захист SES» (`v0.6.0`)
+- Застосовано та збережено міграції `20261228000001_add_warranty_protections.sql`, `20261228000002_add_app_page_settings.sql`, `20261228000003_add_warranty_term_and_claims.sql` і `20261228000004_add_stored_files_and_warranty_memo.sql`:
+  - створено `public.warranty_protections` (`name`, `percent numeric(5,2)`, `description`, `term`, `claims_limit`, `memo_file_id`, `sort_order`, `is_active`, `created_by`/`updated_by`), універсальну `public.app_page_settings` та універсальну таблицю метаданих файлів `public.stored_files` (`storage_provider`, `storage_bucket`, `storage_key`);
+  - створено приватний бакет Supabase Storage `knowledge-files` (до 20 МБ: PDF, PNG, JPG, WebP, DOC, DOCX), функцію `private.can_read_stored_file()` та RLS-політики на `stored_files` і `storage.objects` (Security Advisor: 0 попереджень).
+- Додано `WarrantyProtection`, `WarrantyViewSettings`, `WarrantyBookletSettings` (із дефолтами), цілочисельний калькулятор `calculateWarrantyPriceUah()` (округлення вгору до цілої гривні), `formatUahDecimal()` (`0,00 ₴`) і хелпери валідації/ключів файлів у `@ses-helper/shared`; оновлено контраст світлої теми в `theme-tokens.ts`, `apps/web/src/app/globals.css` і `apps/mobile/src/global.css`.
+- Прибрано демо-пункти сайдбару в `navigation.ts`, розтягнуто робочу область `AppShell` на всю ширину та додано розділ **«Сервіси SES» → «Гарантійний захист SES»** (`/services/warranty`):
+  - компактна 2-рядкова верхня панель (заголовок із лічильником, адмін-кнопки «Очистити» з підтвердженням і «+ Додати захист»; панель калькулятора з полем вартості пристрою, кнопкою «Згенерувати PDF» + налаштуваннями буклета для адміна, перемикачем «Список / Плитки 2|3|4» у `localStorage` та кнопкою «За замовчуванням» у `app_page_settings`);
+  - об'ємні акордеони з тінями, вартістю `0,00 ₴` у шапці, кутовим бейджем `%` у правому верхньому куті опису, білим висококонтрастним текстом опису, Drag & Drop сортуванням за всю шапку (лише для адміна на базі `@dnd-kit/core` + `@dnd-kit/sortable` з `React.useOptimistic`), контекстним CRUD і завантаженням/заміною/видаленням файлу-пам'ятки через `StorageProvider`.
+- Реалізовано захищений same-origin маршрут `GET /api/files/[id]` (потокова віддача через `createServerStorageProvider`, `Range`, `Content-Disposition` UTF-8) та універсальний вбудований переглядач `FileViewerDialog` / `FilePreviewModal` (`pdfjs-dist` із воркером у `public/pdf.worker.min.mjs`, майже повноекранне вікно, тонка шапка, 100% масштаб для PDF, адаптивна стартова ширина для зображень, зум `25%–250%` + `Ctrl + колесо`, миттєвий друк без завантаження).
+- Реалізовано генератор інформаційного PDF-буклета `apps/web/src/lib/pdf/warranty-booklet.ts` (`pdfmake` v0.3 + кириличний Roboto): альбомний A4, двопрохідний векторний рендер, безшовна чорна шапка з автоматичним QR-кодом із посилання в налаштуваннях, 3 заокруглені блоки переваг (`#e6e8ec`), сітка активних послуг по 3 заокруглені картки в ряд (`#eef6f8`, `#1e3a8a` кутова плашка `%`, рівна висота в рядку) та опція **«Автозаповнення»** в налаштуваннях буклета (`app_page_settings` → `warranty_booklet`).
+- Додано спільний компонент `PasswordInput` (іконка ока для перегляду пароля) та підключено його на `/login` і `/reset-password`.
 
 ### 2026-12-27 — Розширені профілі користувачів, замовлення та кабінет магазину (`v0.5.0`)
 - Застосовано та збережено міграцію `supabase/migrations/20261227000001_extend_user_profiles_and_orders.sql`:
