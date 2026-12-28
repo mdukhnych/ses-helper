@@ -4,6 +4,11 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@ses-helper/shared"],
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "10mb",
+    },
+  },
   turbopack: {
     rules: {
       "*.css": {

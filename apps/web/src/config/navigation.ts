@@ -158,6 +158,17 @@ export function getBreadcrumbs(
     return [{ label: "Мій магазин" }, { label: "Мої працівники" }];
   }
 
+  if (
+    pathname.startsWith("/services/warranty/") &&
+    pathname.endsWith("/price-list")
+  ) {
+    return [
+      { label: "Сервіси SES" },
+      { label: "Гарантійний захист SES", href: "/services/warranty" },
+      { label: "Прайс-лист" },
+    ];
+  }
+
   for (const group of NAV_GROUPS) {
     for (const item of group.items) {
       if (item.href && item.href !== "/" && pathname.startsWith(item.href)) {

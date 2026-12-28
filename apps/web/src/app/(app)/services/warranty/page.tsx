@@ -6,6 +6,7 @@ import {
   type StorageProviderType,
   type StoredFileMeta,
   type Tables,
+  type WarrantyPricingType,
   type WarrantyProtection,
 } from "@ses-helper/shared";
 import { PageSkeleton } from "@/components/ui/page-loader";
@@ -19,6 +20,10 @@ export const metadata: Metadata = {
 
 type WarrantyRowWithMemo = Tables<"warranty_protections"> & {
   memo_file: Tables<"stored_files"> | Tables<"stored_files">[] | null;
+  price_list:
+    | { row_count: number }
+    | { row_count: number }[]
+    | null;
 };
 
 function mapStoredFileRow(
@@ -45,14 +50,22 @@ function mapStoredFileRow(
 }
 
 function mapWarrantyRow(row: WarrantyRowWithMemo): WarrantyProtection {
+  const pricingType: WarrantyPricingType =
+    row.pricing_type === "price_list" ? "price_list" : "percent";
+  const priceListEntry = Array.isArray(row.price_list)
+    ? row.price_list[0]
+    : row.price_list;
+
   return {
     id: row.id,
     name: row.name,
-    percent: Number(row.percent),
+    pricingType,
+    percent: row.percent === null ? null : Number(row.percent),
     description: row.description,
     term: row.term,
     claimsLimit: row.claims_limit,
     memoFile: mapStoredFileRow(row.memo_file),
+    priceListRowCount: priceListEntry?.row_count ?? 0,
     sortOrder: row.sort_order,
     isActive: row.is_active,
     createdAt: row.created_at,
@@ -67,7 +80,7 @@ async function WarrantyProtectionContent() {
   const [{ data: rows }, { data: settingsRows }] = await Promise.all([
     supabase
       .from("warranty_protections")
-      .select("*, memo_file:stored_files(*)")
+      .select("*, memo_file:stored_files(*), price_list:warranty_price_lists(row_count)")
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true }),
     supabase

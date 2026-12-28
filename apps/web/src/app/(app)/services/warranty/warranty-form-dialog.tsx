@@ -6,8 +6,10 @@ import {
   FileText,
   Loader2,
   Pencil,
+  Percent,
   Plus,
   Save,
+  Table2,
   Trash2,
   Upload,
   X,
@@ -21,6 +23,7 @@ import {
   formatFileSize,
   formatUah,
   resolveMemoMimeType,
+  type WarrantyPricingType,
   type WarrantyProtection,
 } from "@ses-helper/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -37,6 +40,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createWebStorageProvider } from "@/lib/supabase/storage";
+import { cn } from "@/lib/utils";
 import {
   createWarrantyAction,
   updateWarrantyAction,
@@ -69,8 +73,11 @@ function WarrantyFormBody({
   onSuccess,
 }: WarrantyFormBodyProps) {
   const [name, setName] = React.useState(item?.name ?? "");
+  const [pricingType, setPricingType] = React.useState<WarrantyPricingType>(
+    item?.pricingType ?? "percent"
+  );
   const [percentInput, setPercentInput] = React.useState(
-    item ? String(item.percent).replace(".", ",") : ""
+    item && item.percent !== null ? String(item.percent).replace(".", ",") : ""
   );
   const [description, setDescription] = React.useState(item?.description ?? "");
   const [term, setTerm] = React.useState(item?.term ?? "");
@@ -92,7 +99,7 @@ function WarrantyFormBody({
       const storage = createWebStorageProvider();
 
       try {
-        if (selectedFile) {
+        if (pricingType === "percent" && selectedFile) {
           const mimeType = resolveMemoMimeType(
             selectedFile.name,
             selectedFile.type
@@ -222,6 +229,7 @@ function WarrantyFormBody({
       {mode === "edit" && item ? (
         <input type="hidden" name="id" value={item.id} />
       ) : null}
+      <input type="hidden" name="pricingType" value={pricingType} />
       <input
         type="hidden"
         name="isActive"
@@ -255,38 +263,98 @@ function WarrantyFormBody({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor={`warranty-percent-${idPrefix}`}>
-          Відсоток від вартості пристрою (%) *
-        </Label>
-        <Input
-          id={`warranty-percent-${idPrefix}`}
-          name="percent"
-          type="text"
-          inputMode="decimal"
-          placeholder="Напр. 12 або 12,5"
-          value={percentInput}
-          onChange={(event) => setPercentInput(event.target.value)}
-          disabled={isPending}
-          required
-        />
-        {samplePrice !== null ? (
-          <p className="text-xs text-muted-foreground">
-            Приклад розрахунку: для пристрою за{" "}
-            <span className="font-medium text-foreground">
-              {formatUah(SAMPLE_DEVICE_PRICE)}
-            </span>{" "}
-            вартість послуги складе{" "}
-            <span className="font-medium text-foreground">
-              {formatUah(samplePrice)}
-            </span>{" "}
-            (округлення вгору).
-          </p>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            Вкажіть число від 0,01 до 100 (до 2 знаків після коми).
-          </p>
-        )}
+        <Label>Тип ціноутворення *</Label>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setPricingType("percent")}
+            className={cn(
+              "flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors",
+              pricingType === "percent"
+                ? "border-foreground bg-secondary/70 text-foreground"
+                : "border-border bg-background text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+            )}
+          >
+            <Percent className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-medium leading-tight text-foreground">
+                Відсоток від вартості
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Розрахунок за % від ціни пристрою + файл-пам&apos;ятка.
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setPricingType("price_list")}
+            className={cn(
+              "flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors",
+              pricingType === "price_list"
+                ? "border-foreground bg-secondary/70 text-foreground"
+                : "border-border bg-background text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+            )}
+          >
+            <Table2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-medium leading-tight text-foreground">
+                Прайс-лист по моделях
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Фіксовані ціни по моделях із завантаженої Excel-таблиці.
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
+
+      {pricingType === "percent" ? (
+        <div className="space-y-2">
+          <Label htmlFor={`warranty-percent-${idPrefix}`}>
+            Відсоток від вартості пристрою (%) *
+          </Label>
+          <Input
+            id={`warranty-percent-${idPrefix}`}
+            name="percent"
+            type="text"
+            inputMode="decimal"
+            placeholder="Напр. 12 або 12,5"
+            value={percentInput}
+            onChange={(event) => setPercentInput(event.target.value)}
+            disabled={isPending}
+            required
+          />
+          {samplePrice !== null ? (
+            <p className="text-xs text-muted-foreground">
+              Приклад розрахунку: для пристрою за{" "}
+              <span className="font-medium text-foreground">
+                {formatUah(SAMPLE_DEVICE_PRICE)}
+              </span>{" "}
+              вартість послуги складе{" "}
+              <span className="font-medium text-foreground">
+                {formatUah(samplePrice)}
+              </span>{" "}
+              (округлення вгору).
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Вкажіть число від 0,01 до 100 (до 2 знаків після коми).
+            </p>
+          )}
+        </div>
+      ) : (
+        <Alert variant="muted">
+          <AlertDescription className="text-xs">
+            Для послуг із фіксованим прайсом таблиця цін по моделях
+            завантажується з Excel-файлу після збереження через кнопку{" "}
+            <span className="font-medium text-foreground">«Прайс-лист»</span> в
+            акордеоні.
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
@@ -343,10 +411,11 @@ function WarrantyFormBody({
         </p>
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor={`warranty-memo-${idPrefix}`}>
-          Документ-пам&apos;ятка
-        </Label>
+      {pricingType === "percent" ? (
+        <div className="space-y-2">
+          <Label htmlFor={`warranty-memo-${idPrefix}`}>
+            Документ-пам&apos;ятка
+          </Label>
 
         {existingMemo && !removeExistingMemo && !selectedFile ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
@@ -443,6 +512,7 @@ function WarrantyFormBody({
           )}
         </div>
       </div>
+      ) : null}
 
       <label className="flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2.5 text-sm transition-colors hover:bg-accent/40">
         <input

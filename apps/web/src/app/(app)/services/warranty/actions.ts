@@ -6,6 +6,7 @@ import {
   MAX_KNOWLEDGE_FILE_SIZE_BYTES,
   isAllowedMemoMimeType,
   type StorageProviderType,
+  type WarrantyPricingType,
 } from "@ses-helper/shared";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -161,6 +162,9 @@ export async function createWarrantyAction(
   const admin = await requireAdmin();
 
   const name = String(formData.get("name") ?? "").trim();
+  const rawPricingType = String(formData.get("pricingType") ?? "percent");
+  const pricingType: WarrantyPricingType =
+    rawPricingType === "price_list" ? "price_list" : "percent";
   const description = String(formData.get("description") ?? "").trim();
   const term = String(formData.get("term") ?? "").trim() || null;
   const claimsLimit = String(formData.get("claimsLimit") ?? "").trim() || null;
@@ -194,15 +198,22 @@ export async function createWarrantyAction(
     };
   }
 
-  const percent = parsePercentInput(formData.get("percent"));
-  if (percent.error || percent.value === null) {
-    return {
-      status: "error",
-      message: percent.error ?? "Некоректний відсоток.",
-    };
+  let percentValue: number | null = null;
+  if (pricingType === "percent") {
+    const percent = parsePercentInput(formData.get("percent"));
+    if (percent.error || percent.value === null) {
+      return {
+        status: "error",
+        message: percent.error ?? "Некоректний відсоток.",
+      };
+    }
+    percentValue = percent.value;
   }
 
-  const parsedMemo = parseUploadedMemoPayload(formData);
+  const parsedMemo =
+    pricingType === "percent"
+      ? parseUploadedMemoPayload(formData)
+      : { memo: null };
   if (parsedMemo.error) {
     return { status: "error", message: parsedMemo.error };
   }
@@ -245,7 +256,8 @@ export async function createWarrantyAction(
 
   const { error } = await supabase.from("warranty_protections").insert({
     name,
-    percent: percent.value,
+    pricing_type: pricingType,
+    percent: percentValue,
     description,
     term,
     claims_limit: claimsLimit,
@@ -278,6 +290,9 @@ export async function updateWarrantyAction(
 
   const id = String(formData.get("id") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
+  const rawPricingType = String(formData.get("pricingType") ?? "percent");
+  const pricingType: WarrantyPricingType =
+    rawPricingType === "price_list" ? "price_list" : "percent";
   const description = String(formData.get("description") ?? "").trim();
   const term = String(formData.get("term") ?? "").trim() || null;
   const claimsLimit = String(formData.get("claimsLimit") ?? "").trim() || null;
@@ -315,15 +330,22 @@ export async function updateWarrantyAction(
     };
   }
 
-  const percent = parsePercentInput(formData.get("percent"));
-  if (percent.error || percent.value === null) {
-    return {
-      status: "error",
-      message: percent.error ?? "Некоректний відсоток.",
-    };
+  let percentValue: number | null = null;
+  if (pricingType === "percent") {
+    const percent = parsePercentInput(formData.get("percent"));
+    if (percent.error || percent.value === null) {
+      return {
+        status: "error",
+        message: percent.error ?? "Некоректний відсоток.",
+      };
+    }
+    percentValue = percent.value;
   }
 
-  const parsedMemo = parseUploadedMemoPayload(formData);
+  const parsedMemo =
+    pricingType === "percent"
+      ? parseUploadedMemoPayload(formData)
+      : { memo: null };
   if (parsedMemo.error) {
     return { status: "error", message: parsedMemo.error };
   }
@@ -341,10 +363,11 @@ export async function updateWarrantyAction(
   }
 
   const previousMemoFileId = existingRow.memo_file_id;
-  let nextMemoFileId: string | null = previousMemoFileId;
+  let nextMemoFileId: string | null =
+    pricingType === "price_list" ? null : previousMemoFileId;
   let newlyCreatedFileId: string | null = null;
 
-  if (parsedMemo.memo) {
+  if (pricingType === "percent" && parsedMemo.memo) {
     const { data: createdFile, error: fileError } = await supabase
       .from("stored_files")
       .insert({
@@ -367,7 +390,7 @@ export async function updateWarrantyAction(
     }
     newlyCreatedFileId = createdFile.id;
     nextMemoFileId = createdFile.id;
-  } else if (removeMemo) {
+  } else if (pricingType === "percent" && removeMemo) {
     nextMemoFileId = null;
   }
 
@@ -375,7 +398,8 @@ export async function updateWarrantyAction(
     .from("warranty_protections")
     .update({
       name,
-      percent: percent.value,
+      pricing_type: pricingType,
+      percent: percentValue,
       description,
       term,
       claims_limit: claimsLimit,

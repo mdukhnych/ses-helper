@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-28
-> **Поточний етап:** `v0.6.0` — Перший розділ бази знань: «Сервіси SES» → «Гарантійний захист SES» (`/services/warranty`), файли-пам'ятки, вбудований переглядач і генерація PDF-буклета
+> **Поточний етап:** `v0.6.1` — Перший розділ бази знань: «Сервіси SES» → «Гарантійний захист SES» (`/services/warranty`), пам'ятки, вбудований переглядач, PDF-буклет (`A4`/`A5`) та динамічні прайс-листи з Excel
 
 ---
 
@@ -10,15 +10,21 @@
 | Модуль | Статус | Короткий опис |
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
-| `supabase/migrations/` | Готово (Users + Services + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
-| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Warranty) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, вбудований `pdfjs-dist` переглядач, генератор PDF-буклета `pdfmake` з QR), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
+| `supabase/migrations/` | Готово (Users + Services + Files + Price Lists) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
+| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
+| `apps/web` | Готово (Auth + Users + Warranty + Price Lists) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, вбудований `pdfjs-dist` переглядач, генератор PDF-буклета `pdfmake`+`pdf-lib` `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт `.xlsx`/`.xls`/`.csv` і пошук по моделях), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-009, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-28 — Послуги «Прайс-лист по моделях» з імпортом Excel (`/services/warranty/[id]/price-list`, `v0.6.1`)
+- Застосовано та збережено міграцію `20261228000005_add_warranty_price_lists.sql`: у `public.warranty_protections` додано `pricing_type ('percent' | 'price_list')` і `CHECK`-узгодженість `percent`; створено таблиці `public.warranty_price_lists` і `public.warranty_price_list_rows` (`ON DELETE CASCADE`) із приватною RLS-функцією `private.can_read_warranty()` (приховані послуги та їхні прайс-листи недоступні звичайним користувачам; Security Advisor: 0 попереджень).
+- Встановлено SheetJS `xlsx@0.20.3` (офіційний патчений реліз, 0 вразливостей) для підтримки `.xlsx`, старих `.xls`, `.xlsb`, `.ods` і `.csv`; збільшено `experimental.serverActions.bodySizeLimit` до `10mb` у `apps/web/next.config.ts`.
+- Оновлено форму послуги (`WarrantyFormDialog`), акордеони (`WarrantyView`: «За прайсом», кутовий бейдж «Прайс», кнопка «Прайс-лист» у футері замість «Пам'ятки»), навігаційні хлібні крихти та PDF-буклет (`warranty-booklet.ts`: плашка «Прайс» для активних послуг цього типу без таблиці).
+- Створено сторінку `/services/warranty/[id]/price-list`: динамічна побудова колонок і рядків із завантаженого Excel (із попередженням про 1-й рядок заголовків, вибором аркуша й прев'ю), мультислівний пошук по всіх колонках із підсвіткою збігів, пагінація по 200 рядків і контекстний CRUD/очищення для адміністратора.
 
 ### 2026-12-28 — Перший розділ бази знань: «Сервіси SES» → «Гарантійний захист SES» (`v0.6.0`)
 - Застосовано та збережено міграції `20261228000001_add_warranty_protections.sql`, `20261228000002_add_app_page_settings.sql`, `20261228000003_add_warranty_term_and_claims.sql` і `20261228000004_add_stored_files_and_warranty_memo.sql`:

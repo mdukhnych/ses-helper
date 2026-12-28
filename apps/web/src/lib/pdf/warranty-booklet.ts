@@ -416,6 +416,9 @@ function buildHighlightsSection(
 
 function buildServiceCardForegroundCell(item: WarrantyProtection): TableCell {
   const descriptionBlocks = buildDescriptionContent(item.description);
+  const isPriceList =
+    item.pricingType === "price_list" || item.percent === null;
+  const badgeText = isPriceList ? "Прайс" : formatPercent(item.percent!);
 
   const cardStack: Content[] = [
     {
@@ -425,12 +428,12 @@ function buildServiceCardForegroundCell(item: WarrantyProtection): TableCell {
           [
             { text: "" },
             {
-              text: formatPercent(item.percent),
+              text: badgeText,
               bold: true,
-              fontSize: 9.8,
+              fontSize: isPriceList ? 8.8 : 9.8,
               color: "#ffffff",
               alignment: "center",
-              margin: [2, 6.5, 0, 5.5],
+              margin: [2, isPriceList ? 7 : 6.5, 0, 5.5],
             },
           ],
         ],

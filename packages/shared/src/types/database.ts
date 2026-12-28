@@ -303,6 +303,94 @@ export type Database = {
           },
         ];
       };
+      warranty_price_list_rows: {
+        Row: {
+          cells: Json;
+          created_at: string;
+          id: string;
+          row_index: number;
+          search_text: string;
+          updated_at: string;
+          warranty_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cells?: Json;
+          created_at?: string;
+          id?: string;
+          row_index: number;
+          search_text?: string;
+          updated_at?: string;
+          warranty_id: string;
+        };
+        Update: {
+          cells?: Json;
+          created_at?: string;
+          id?: string;
+          row_index?: number;
+          search_text?: string;
+          updated_at?: string;
+          warranty_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "warranty_price_list_rows_warranty_id_fkey";
+            columns: ["warranty_id"];
+            isOneToOne: false;
+            referencedRelation: "warranty_protections";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      warranty_price_lists: {
+        Row: {
+          columns: Json;
+          created_at: string;
+          row_count: number;
+          sheet_name: string;
+          source_file_name: string;
+          updated_at: string;
+          updated_by: string | null;
+          warranty_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          columns?: Json;
+          created_at?: string;
+          row_count?: number;
+          sheet_name?: string;
+          source_file_name?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          warranty_id: string;
+        };
+        Update: {
+          columns?: Json;
+          created_at?: string;
+          row_count?: number;
+          sheet_name?: string;
+          source_file_name?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          warranty_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "warranty_price_lists_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "warranty_price_lists_warranty_id_fkey";
+            columns: ["warranty_id"];
+            isOneToOne: true;
+            referencedRelation: "warranty_protections";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       warranty_protections: {
         Row: {
           claims_limit: string | null;
@@ -313,7 +401,8 @@ export type Database = {
           is_active: boolean;
           memo_file_id: string | null;
           name: string;
-          percent: number;
+          percent: number | null;
+          pricing_type: string;
           sort_order: number;
           term: string | null;
           updated_at: string;
@@ -329,7 +418,8 @@ export type Database = {
           is_active?: boolean;
           memo_file_id?: string | null;
           name: string;
-          percent: number;
+          percent?: number | null;
+          pricing_type?: string;
           sort_order?: number;
           term?: string | null;
           updated_at?: string;
@@ -344,7 +434,8 @@ export type Database = {
           is_active?: boolean;
           memo_file_id?: string | null;
           name?: string;
-          percent?: number;
+          percent?: number | null;
+          pricing_type?: string;
           sort_order?: number;
           term?: string | null;
           updated_at?: string;

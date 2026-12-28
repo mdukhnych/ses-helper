@@ -1,21 +1,42 @@
 import type { StoredFileMeta } from "./storage";
 
+export type WarrantyPricingType = "percent" | "price_list";
+
 /**
  * Типи розділу «Сервіси SES» (зокрема «Гарантійний захист SES»).
  */
 export interface WarrantyProtection {
   id: string;
   name: string;
-  /** Відсоток від вартості пристрою (напр. 12 або 12.5) */
-  percent: number;
+  pricingType: WarrantyPricingType;
+  /** Відсоток від вартості пристрою (напр. 12 або 12.5); `null` для типу `price_list`. */
+  percent: number | null;
   description: string;
   term: string | null;
   claimsLimit: string | null;
   memoFile: StoredFileMeta | null;
+  priceListRowCount: number;
   sortOrder: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface WarrantyPriceListMeta {
+  warrantyId: string;
+  sourceFileName: string;
+  sheetName: string;
+  columns: string[];
+  rowCount: number;
+  updatedAt: string;
+}
+
+export interface WarrantyPriceListRow {
+  id: string;
+  warrantyId: string;
+  rowIndex: number;
+  cells: string[];
+  searchText: string;
 }
 
 export type WarrantyViewLayout = "list" | "grid";

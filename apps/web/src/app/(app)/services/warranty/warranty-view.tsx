@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   DndContext,
   PointerSensor,
@@ -27,6 +28,7 @@ import {
   List,
   Loader2,
   Pin,
+  Table2,
   Trash2,
   X,
 } from "lucide-react";
@@ -269,12 +271,13 @@ function WarrantyAccordionCard({
     INITIAL_STATE
   );
 
+  const isPriceList = item.pricingType === "price_list";
   const calculatedPrice =
-    devicePrice !== null
+    !isPriceList && devicePrice !== null && item.percent !== null
       ? calculateWarrantyPriceUah(devicePrice, item.percent)
       : null;
 
-  const showFooter = isAdmin || item.memoFile !== null;
+  const showFooter = isAdmin || isPriceList || item.memoFile !== null;
 
   return (
     <Collapsible
@@ -319,9 +322,15 @@ function WarrantyAccordionCard({
             </div>
 
             <div className="shrink-0">
-              <span className="text-base font-semibold tabular-nums text-foreground sm:text-lg">
-                {formatUahDecimal(calculatedPrice ?? 0)}
-              </span>
+              {isPriceList ? (
+                <span className="text-sm font-semibold text-foreground sm:text-base">
+                  За прайсом
+                </span>
+              ) : (
+                <span className="text-base font-semibold tabular-nums text-foreground sm:text-lg">
+                  {formatUahDecimal(calculatedPrice ?? 0)}
+                </span>
+              )}
             </div>
           </button>
         </CollapsibleTrigger>
@@ -329,10 +338,18 @@ function WarrantyAccordionCard({
         <CollapsibleContent>
           <div className="flow-root border-t border-border p-5">
             <span
-              title="Відсоток від вартості пристрою"
+              title={
+                isPriceList
+                  ? "Фіксовані ціни по моделях у прайс-листі"
+                  : "Відсоток від вартості пристрою"
+              }
               className="float-right -mr-5 -mt-5 mb-2 ml-3 select-none rounded-bl-lg border-b border-l border-border bg-secondary px-3.5 py-1.5 text-xs font-semibold tabular-nums text-secondary-foreground"
             >
-              {formatPercent(item.percent)}
+              {isPriceList
+                ? "Прайс"
+                : item.percent !== null
+                  ? formatPercent(item.percent)
+                  : "—"}
             </span>
             <FormattedDescription text={item.description} />
           </div>
@@ -340,7 +357,24 @@ function WarrantyAccordionCard({
           {showFooter ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/70 px-4 py-2.5 dark:bg-muted/35">
               <div className="flex flex-wrap items-center gap-1.5">
-                {item.memoFile ? (
+                {isPriceList ? (
+                  <Button
+                    asChild
+                    size="sm"
+                    variant="outline"
+                    className="bg-card shadow-2xs"
+                  >
+                    <Link href={`/services/warranty/${item.id}/price-list`}>
+                      <Table2 className="h-3.5 w-3.5" />
+                      <span>Прайс-лист</span>
+                      {item.priceListRowCount > 0 ? (
+                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-secondary-foreground">
+                          {item.priceListRowCount}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </Button>
+                ) : item.memoFile ? (
                   <FileViewerDialog
                     file={item.memoFile}
                     title={item.name}
