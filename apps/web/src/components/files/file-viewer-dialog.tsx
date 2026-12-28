@@ -633,9 +633,11 @@ function FilePreviewModalBody({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {headerActions ? (
-            <div className="flex items-center gap-1.5">{headerActions}</div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {headerActions}
+            </div>
           ) : null}
 
           {isPreviewable ? (

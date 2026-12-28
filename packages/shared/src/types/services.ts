@@ -195,3 +195,68 @@ export function parseWarrantyBookletSettings(
     highlights,
   };
 }
+
+/**
+ * Типи розділу «Сервіси SES» → «Налаштування смартфонів» (`/services/setup`).
+ */
+export interface SetupPackage {
+  id: string;
+  name: string;
+  priceLabel: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SetupTask {
+  id: string;
+  title: string;
+  instructions: string;
+  packageIds: string[];
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SmartphoneSetupSettings {
+  tableTitle: string;
+}
+
+export const DEFAULT_SMARTPHONE_SETUP_SETTINGS: SmartphoneSetupSettings = {
+  tableTitle: "SMART SERVICE ANDROID",
+};
+
+export function parseSmartphoneSetupSettings(
+  raw: unknown
+): SmartphoneSetupSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return DEFAULT_SMARTPHONE_SETUP_SETTINGS;
+  }
+
+  const record = raw as Record<string, unknown>;
+  const tableTitle =
+    typeof record.tableTitle === "string" && record.tableTitle.trim().length > 0
+      ? record.tableTitle.trim()
+      : DEFAULT_SMARTPHONE_SETUP_SETTINGS.tableTitle;
+
+  return { tableTitle };
+}
+
+export type SetupPdfFormat = "a4" | "a5";
+export type SetupPdfOrientation = "landscape" | "portrait";
+
+export interface SetupPdfOptions {
+  format: SetupPdfFormat;
+  orientation: SetupPdfOrientation;
+  includeInstructions: boolean;
+  includeEmptyInstructions: boolean;
+}
+
+export const DEFAULT_SETUP_PDF_OPTIONS: SetupPdfOptions = {
+  format: "a4",
+  orientation: "landscape",
+  includeInstructions: false,
+  includeEmptyInstructions: true,
+};

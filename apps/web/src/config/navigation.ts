@@ -64,6 +64,11 @@ export const NAV_GROUPS: NavGroup[] = [
             title: "Гарантійний захист SES",
             href: "/services/warranty",
           },
+          {
+            id: "smartphone-setup",
+            title: "Налаштування смартфонів",
+            href: "/services/setup",
+          },
         ],
       },
     ],

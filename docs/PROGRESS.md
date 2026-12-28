@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-28
-> **Поточний етап:** `v0.6.1` — Перший розділ бази знань: «Сервіси SES» → «Гарантійний захист SES» (`/services/warranty`), пам'ятки, вбудований переглядач, PDF-буклет (`A4`/`A5`) та динамічні прайс-листи з Excel
+> **Поточний етап:** `v0.6.2` — Розділ «Сервіси SES»: «Гарантійний захист SES» (`/services/warranty` + прайс-листи Excel) та «Налаштування смартфонів» (`/services/setup` — матриця пакетів, покрокові інструкції, очистка та PDF `A4`/`A5`)
 
 ---
 
@@ -10,15 +10,26 @@
 | Модуль | Статус | Короткий опис |
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
-| `supabase/migrations/` | Готово (Users + Services + Files + Price Lists) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
-| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Warranty + Price Lists) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, вбудований `pdfjs-dist` переглядач, генератор PDF-буклета `pdfmake`+`pdf-lib` `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт `.xlsx`/`.xls`/`.csv` і пошук по моделях), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
+| `supabase/migrations/` | Готово (Users + Services + Setup + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
+| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
+| `apps/web` | Готово (Auth + Users + Warranty + Setup) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, `/services/warranty` (калькулятор, Drag & Drop, пам'ятки, вбудований `pdfjs-dist` переглядач, PDF-буклет `A4`/`A5` з QR), `/services/warranty/[id]/price-list` (імпорт `.xlsx`/`.xls`/`.csv` і пошук по моделях), `/services/setup` (матриця пакетів і робіт, акордеонний опис дій, 1-клік галочки, Drag & Drop, очистка, PDF `A4`/`A5` з орієнтацією та інструкцією), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon`, пошук `Ctrl+K` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-009, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-28 — Підпункт «Налаштування смартфонів» (`/services/setup`, `v0.6.2`)
+- Застосовано та збережено міграцію `20261228000006_add_smartphone_setup.sql`: створено таблиці `public.setup_packages` (пакети/колонки матриці), `public.setup_tasks` (пункти робіт і покроковий опис дій) та `public.setup_package_tasks` (зв'язки `ON DELETE CASCADE`), додано індекси, тригери `set_updated_at`, RLS-політики (`TO authenticated`, `anon` відкликано; Security Advisor: 0 попереджень), запис `smartphone_setup` (`SMART SERVICE ANDROID`) у `app_page_settings` та початкові тестові дані (3 пакети `Free` / `Mix` / `Mix +`, 21 пункт робіт, 45 позначок `✓`).
+- Оновлено `@ses-helper/shared`: перегенеровано `database.ts`, додано `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfFormat`, `SetupPdfOrientation` і `SetupPdfOptions` у `services.ts`.
+- Додано підпункт **«Налаштування смартфонів»** (`/services/setup`) у розділі **«Сервіси SES»** (`navigation.ts`) та реалізовано сторінку (`page.tsx`, `actions.ts`, `setup-view.tsx`, `manage-packages-dialog.tsx`, `setup-task-dialog.tsx`):
+  - інтерактивна порівняльна матриця в єдиному стилі Light/Dark із пошуком по назвах і текстах інструкцій (із підсвіткою збігів) та фільтром за пакетом;
+  - плавне розкриття **«Опису дій»** під кожним рядком (акордеон із форматуванням `**жирний**`, списки `-`, заголовки `###`);
+  - адмін-керування: редагування заголовка таблиці в шапці, діалог «Пакети» (додавання/редагування/перестановка/приховування/видалення й очистка всіх пакетів), CRUD пунктів робіт і масова очистка робіт із підтвердженням, перемикання галочок `✓` в 1 клік прямо в комірках матриці та Drag & Drop сортування рядків (`@dnd-kit` + `React.useOptimistic`).
+- Реалізовано клієнтський генератор PDF (`apps/web/src/lib/pdf/smartphone-setup-pdf.ts`, `pdfmake` + `pdf-lib`) та інтеграцію з `FilePreviewModal` (адаптивна шапка з `flex-wrap`):
+  - мінімалістичний світлий прайс для друку (активні пакети й роботи, векторні галочки `✓`, «зебра»-підсвітка);
+  - живі перемикачі прямо у вбудованому переглядачі: формат **`A4` / `A5`** (2-up із пунктирною лінією різу під альбомну та книжкову орієнтації), орієнтація **`Альбомна` / `Книжкова`**, галочка **«Інструкція»** (окремий розділ із двосекційними картками та нумерованими кроками) і галочка **«І без опису»** (увімкнена за замовчуванням).
 
 ### 2026-12-28 — Послуги «Прайс-лист по моделях» з імпортом Excel (`/services/warranty/[id]/price-list`, `v0.6.1`)
 - Застосовано та збережено міграцію `20261228000005_add_warranty_price_lists.sql`: у `public.warranty_protections` додано `pricing_type ('percent' | 'price_list')` і `CHECK`-узгодженість `percent`; створено таблиці `public.warranty_price_lists` і `public.warranty_price_list_rows` (`ON DELETE CASCADE`) із приватною RLS-функцією `private.can_read_warranty()` (приховані послуги та їхні прайс-листи недоступні звичайним користувачам; Security Advisor: 0 попереджень).
