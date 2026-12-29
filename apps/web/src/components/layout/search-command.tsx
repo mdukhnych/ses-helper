@@ -370,7 +370,7 @@ export function SearchCommand({
       </Button>
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogContent className="top-3 translate-y-0 gap-0 overflow-hidden p-0 sm:top-1/2 sm:-translate-y-1/2 sm:max-w-xl">
           <DialogTitle className="sr-only">Глобальний пошук</DialogTitle>
           <DialogDescription className="sr-only">
             Пошук по всіх розділах, сервісах, прайс-листах, інструкціях і
@@ -413,7 +413,7 @@ export function SearchCommand({
           <div
             role="listbox"
             aria-label="Результати пошуку"
-            className="max-h-96 overflow-y-auto p-2"
+            className="max-h-[55dvh] overflow-y-auto p-2 sm:max-h-96"
           >
             {groupedEntries.length === 0 ? (
               <div className="space-y-1 px-4 py-8 text-center">

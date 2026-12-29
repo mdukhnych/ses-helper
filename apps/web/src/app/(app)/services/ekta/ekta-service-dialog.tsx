@@ -499,11 +499,11 @@ export function EktaServiceDialog({
             type="button"
             size="icon"
             variant="ghost"
-            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
             aria-label="Редагувати послугу"
             title="Редагувати послугу"
           >
-            <Pencil className="h-3.5 w-3.5" />
+            <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
           </Button>
         )}
       </DialogTrigger>

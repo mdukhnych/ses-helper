@@ -168,7 +168,7 @@ function PriceListRowDialog({
             type="button"
             size="icon"
             variant="ghost"
-            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
             aria-label="Редагувати рядок"
             title="Редагувати рядок"
           >
@@ -528,17 +528,21 @@ export function PriceListView({
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm dark:shadow-black/35">
-              <div className="max-h-[calc(100dvh-16rem)] overflow-auto">
+              <div className="overflow-x-auto sm:max-h-[calc(100dvh-16rem)] sm:overflow-auto">
                 <table className="w-full border-collapse text-left text-sm">
-                  <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 backdrop-blur">
+                  <thead className="border-b border-border bg-muted sm:sticky sm:top-0 sm:z-10">
                     <tr>
-                      <th className="w-12 px-3 py-2.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                      <th className="hidden w-12 px-3 py-2.5 text-xs font-semibold tabular-nums text-muted-foreground sm:table-cell">
                         #
                       </th>
                       {columns.map((col, idx) => (
                         <th
                           key={idx}
-                          className="whitespace-nowrap px-3.5 py-2.5 text-xs font-semibold text-foreground"
+                          className={
+                            idx === 0
+                              ? "sticky left-0 z-20 min-w-[130px] max-w-[200px] border-r border-border/70 bg-muted px-3 py-2.5 text-xs font-semibold text-foreground shadow-[2px_0_6px_-4px_rgba(0,0,0,0.18)] sm:max-w-none sm:px-3.5 dark:shadow-[2px_0_8px_-4px_rgba(0,0,0,0.55)]"
+                              : "whitespace-nowrap px-3 py-2.5 text-xs font-semibold text-foreground sm:px-3.5"
+                          }
                         >
                           {col}
                         </th>
@@ -554,15 +558,19 @@ export function PriceListView({
                     {displayedRows.map((row, idx) => (
                       <tr
                         key={row.id}
-                        className="transition-colors hover:bg-accent/50"
+                        className="group/pl-row transition-colors hover:bg-accent/50"
                       >
-                        <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">
+                        <td className="hidden px-3 py-2.5 text-xs tabular-nums text-muted-foreground sm:table-cell">
                           {idx + 1}
                         </td>
                         {columns.map((_, colIdx) => (
                           <td
                             key={colIdx}
-                            className="px-3.5 py-2.5 text-foreground"
+                            className={
+                              colIdx === 0
+                                ? "sticky left-0 z-10 min-w-[130px] max-w-[200px] border-r border-border/60 bg-card px-3 py-2.5 font-medium text-foreground shadow-[2px_0_6px_-4px_rgba(0,0,0,0.14)] sm:max-w-none sm:px-3.5 sm:font-normal dark:shadow-[2px_0_8px_-4px_rgba(0,0,0,0.5)]"
+                                : "px-3 py-2.5 text-foreground sm:px-3.5"
+                            }
                           >
                             <HighlightedCell
                               text={row.cells[colIdx] ?? ""}
@@ -571,7 +579,7 @@ export function PriceListView({
                           </td>
                         ))}
                         {isAdmin ? (
-                          <td className="px-3 py-2 text-right">
+                          <td className="px-2.5 py-2 text-right sm:px-3">
                             <div className="inline-flex items-center justify-end gap-0.5">
                               <PriceListRowDialog
                                 mode="edit"
@@ -588,7 +596,7 @@ export function PriceListView({
                                 variant="ghost"
                                 disabled={deletingRowId === row.id}
                                 onClick={() => handleDeleteRow(row.id)}
-                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                className="h-8 w-8 text-muted-foreground hover:text-destructive sm:h-7 sm:w-7"
                                 aria-label="Видалити рядок"
                                 title="Видалити рядок"
                               >

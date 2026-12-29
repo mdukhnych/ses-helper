@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-29
-> **Поточний етап:** `v0.7.0` — «Сервіси SES» (Гарантії + Excel-прайси, Налаштування смартфонів + PDF, ЕКТА сервіс + регламенти/PDF), керування меню «Бази знань» та модульний глобальний пошук (`/api/search` + `Ctrl+K`)
+> **Поточний етап:** `v0.7.1` — Комплексна мобільна адаптація Web-інтерфейсу (`/services/setup` під 3–8+ пакетів, `/services/ekta`, Excel-прайси, PDF-переглядач із Fit-to-width, пошук і каркас)
 
 ---
 
@@ -12,13 +12,28 @@
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
 | `supabase/migrations/` | Готово (Users + Services + Setup + EKTA + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `ekta_service_groups`, `ekta_services`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files`, `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
 | `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `EktaService`, `EktaServiceGroup`, `EktaPdfOptions`, `NavigationCustomization`, `GlobalSearchResultItem`, `StoredFileMeta`, формули `calculateWarrantyPriceUah` / `formatUahDecimal` / `formatUahGrn` / `formatUaPhoneInput` / валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, оновлені токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Services + Global Search) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину, керування назвами й видимістю розділів «Бази знань» (`ManageNavigationDialog`), модульний глобальний пошук `GET /api/search` + `Ctrl+K` із deep-link переходами, `/services/warranty` (+ `/[id]/price-list` з імпортом Excel), `/services/setup` (+ PDF), `/services/ekta` (+ регламенти й PDF), `/api/files/[id]`, `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon` |
+| `apps/web` | Готово (Auth + Users + Services + Global Search + Mobile Web) | Next.js 16 App Router, `(auth)` (з перемикачем видимості пароля) і `(app)` на всю ширину з комплексною мобільною адаптацією (від 360 px), керування назвами й видимістю розділів «Бази знань» (`ManageNavigationDialog`), модульний глобальний пошук `GET /api/search` + `Ctrl+K` із deep-link переходами, `/services/warranty` (+ `/[id]/price-list` з імпортом Excel), `/services/setup` (+ картковий режим на мобільних і sticky-матриця + PDF), `/services/ekta` (+ регламенти й PDF), `/api/files/[id]` (+ Fit-to-width PDF на мобільних), `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-009, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-29 — Комплексна мобільна адаптація Web-інтерфейсу (`v0.7.1`)
+- **«Налаштування смартфонів» (`/services/setup`, `setup-view.tsx` + `smartphone-setup-pdf.ts`) — масштабування під 3, 5 і 8+ пакетів:**
+  - на смартфонах (`< 768 px`) додано горизонтальну прокручувану стрічку вкладок-карток пакетів із цінами, перемикач `Картки / Таблиця` та картковий режим робіт (100% ширини, чіпи пакетів під назвою з 1-тап перемиканням галочок для адміна, чистий список робіт обраного пакета, розкриття «Опису дій» без горизонтального скролу);
+  - у порівняльній матриці (`>= 768 px` і мобільний режим `Таблиця`) закріплено ліву колонку («Перелік робіт», `sticky left-0`) і шапку пакетів (`sticky top-0`), а розкритий блок «Опис дій» динамічно прив'язано до видимої ширини контейнера через `ResizeObserver`;
+  - у PDF-генераторі (`smartphone-setup-pdf.ts`) додано адаптивне зменшення ширини колонок і шрифту заголовків при 5–7+ активних пакетах.
+- **«ЕКТА сервіс» (`/services/ekta`) і «Гарантійний захист SES» (`/services/warranty`):**
+  - у `ekta-view.tsx` на `< sm` замість широкої таблиці реалізовано компактний 2-рядковий вигляд позицій без горизонтального скролу та збільшені зони натискання адмін-кнопок (`32×32 px`);
+  - у `warranty-view.tsx` приховано перемикач `Список / Плитки` на `< sm`, додано `whitespace-nowrap` для ціни `₴` і компактніші відступи опису;
+  - додано `touch-none` на всі drag-ручки `GripVertical` та виправлено перенесення верхніх панелей кнопок (`max-w-full flex-wrap` замість `shrink-0`) на `/services/setup`, `/services/ekta` та `/services/warranty`.
+- **Вбудований PDF-переглядач (`file-viewer-dialog.tsx`):**
+  - реалізовано автоматичний **Fit-to-width** при відкритті PDF на мобільних (`< 768 px`) зі збереженням 100% на десктопі (клік по відсотку перемикає `По ширині ↔ 100%`), повноекранний режим на смартфонах (`100dvh`) та компактну 2-рядкову шапку з горизонтально прокручуваною панеллю контролів.
+- **Прайс-лист Excel і глобальний каркас:**
+  - у `price-list-view.tsx` приховано `#` на `< sm`, закріплено першу колонку даних ліворуч (`sticky left-0`) і прибрано подвійний вертикальний скрол на смартфонах;
+  - у `header.tsx` приховано бейдж ролі на `< sm`, у `search-command.tsx` вікно пошуку зафіксовано зверху екрана (`top-3`, `max-h-[55dvh]`) для зручної роботи з екранною клавіатурою, а в базовому `dialog.tsx` замінено `90vh` на `90dvh` та адаптовано відступи (`p-4 sm:p-6`).
 
 ### 2026-12-29 — Модульний глобальний пошук (`GET /api/search` + `Ctrl+K`, `v0.7.0`)
 - Додано спільні типи глобального пошуку (`GlobalSearchCategory`, `GlobalSearchResultItem`, `GlobalSearchResponse`) у `packages/shared/src/types/search.ts`.

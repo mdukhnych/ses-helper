@@ -26,6 +26,7 @@ import {
   FileDown,
   FileText,
   GripVertical,
+  LayoutList,
   Loader2,
   Minus,
   Pencil,
@@ -33,6 +34,7 @@ import {
   RectangleVertical,
   Save,
   Search,
+  Table2,
   Trash2,
   X,
 } from "lucide-react";
@@ -67,6 +69,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { generateSmartphoneSetupPdf } from "@/lib/pdf/smartphone-setup-pdf";
 import { cn } from "@/lib/utils";
 import {
@@ -232,6 +235,7 @@ interface MatrixTaskRowProps {
   visiblePackages: SetupPackage[];
   allPackages: SetupPackage[];
   gridTemplateColumns: string;
+  matrixViewportWidth: number | null;
   searchTokens: string[];
   isAdmin: boolean;
   canDrag: boolean;
@@ -246,6 +250,7 @@ function MatrixTaskRow({
   visiblePackages,
   allPackages,
   gridTemplateColumns,
+  matrixViewportWidth,
   searchTokens,
   isAdmin,
   canDrag,
@@ -297,12 +302,12 @@ function MatrixTaskRow({
         className="grid items-stretch transition-colors hover:bg-accent/45"
         style={{ gridTemplateColumns }}
       >
-        <div className="flex min-w-0 items-center">
+        <div className="sticky left-0 z-10 flex min-w-0 items-center border-r border-border/70 bg-card shadow-[2px_0_6px_-4px_rgba(0,0,0,0.16)] dark:shadow-[2px_0_8px_-4px_rgba(0,0,0,0.55)]">
           {isAdmin && canDrag ? (
             <button
               type="button"
               {...dragHandleProps}
-              className="flex h-full shrink-0 cursor-grab items-center pl-2.5 pr-1 text-muted-foreground/60 transition-colors hover:text-foreground active:cursor-grabbing"
+              className="flex h-full shrink-0 touch-none cursor-grab items-center pl-2.5 pr-1 text-muted-foreground/60 transition-colors hover:bg-accent/45 hover:text-foreground active:cursor-grabbing"
               aria-label="Перетягнути для зміни порядку"
               title="Перетягнути для зміни порядку"
             >
@@ -314,12 +319,12 @@ function MatrixTaskRow({
             <button
               type="button"
               className={cn(
-                "flex h-full min-w-0 flex-1 items-center justify-between gap-2.5 py-3 pr-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                isAdmin && canDrag ? "pl-1.5" : "pl-4"
+                "flex h-full min-w-0 flex-1 items-center justify-between gap-2 py-3 pr-2.5 text-left transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:gap-2.5 sm:pr-3",
+                isAdmin && canDrag ? "pl-1.5" : "pl-3 sm:pl-4"
               )}
             >
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <span className="text-sm leading-snug text-foreground">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="text-xs leading-snug text-foreground sm:text-sm">
                   <HighlightedText text={task.title} tokens={searchTokens} />
                 </span>
                 {hasInstructions ? (
@@ -346,13 +351,16 @@ function MatrixTaskRow({
           </CollapsibleTrigger>
         </div>
 
-        {visiblePackages.map((pkg) => {
+        {visiblePackages.map((pkg, pkgIdx) => {
           const isIncluded = packageIdSet.has(pkg.id);
 
           return (
             <div
               key={pkg.id}
-              className="flex items-center justify-center border-l border-border/70 px-2 py-2"
+              className={cn(
+                "flex items-center justify-center px-2 py-2",
+                pkgIdx > 0 && "border-l border-border/70"
+              )}
             >
               {isAdmin ? (
                 <button
@@ -401,8 +409,15 @@ function MatrixTaskRow({
       </div>
 
       <CollapsibleContent>
-        <div className="border-t border-border bg-muted/55 px-4 py-4 sm:px-5 dark:bg-muted/30">
-          <div className="space-y-3">
+        <div className="border-t border-border bg-muted/55 dark:bg-muted/30">
+          <div
+            className="sticky left-0 space-y-3 px-4 py-4 sm:px-5"
+            style={
+              matrixViewportWidth
+                ? { width: `${matrixViewportWidth}px`, maxWidth: "100%" }
+                : undefined
+            }
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Опис дій
@@ -504,6 +519,308 @@ function MatrixTaskRow({
         </div>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+interface MobileTaskCardProps {
+  task: SetupTask;
+  allPackages: SetupPackage[];
+  showPackageChips: boolean;
+  searchTokens: string[];
+  isAdmin: boolean;
+  canDrag: boolean;
+  isDragging?: boolean;
+  dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
+  onToggleCell: (packageId: string, taskId: string, nextIncluded: boolean) => void;
+  onFeedback: (state: SetupActionState) => void;
+}
+
+function MobileTaskCard({
+  task,
+  allPackages,
+  showPackageChips,
+  searchTokens,
+  isAdmin,
+  canDrag,
+  isDragging = false,
+  dragHandleProps,
+  onToggleCell,
+  onFeedback,
+}: MobileTaskCardProps) {
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [isBusy, setIsBusy] = React.useState(false);
+
+  const hasInstructions = task.instructions.trim().length > 0;
+  const packageIdSet = React.useMemo(
+    () => new Set(task.packageIds),
+    [task.packageIds]
+  );
+
+  const includedPackages = React.useMemo(
+    () => allPackages.filter((pkg) => packageIdSet.has(pkg.id)),
+    [allPackages, packageIdSet]
+  );
+
+  const handleToggleActive = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
+    try {
+      const result = await toggleSetupTaskActiveAction(task.id, !task.isActive);
+      onFeedback(result);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
+    try {
+      const result = await deleteSetupTaskAction(task.id);
+      onFeedback(result);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  return (
+    <Collapsible
+      className={cn(
+        "group/mobile-setup overflow-hidden rounded-xl border border-border bg-card shadow-xs transition-[border-color,box-shadow,opacity]",
+        !task.isActive && "border-dashed opacity-70",
+        isDragging && "relative z-20 shadow-lg ring-2 ring-ring/50"
+      )}
+    >
+      <div className="flex items-stretch">
+        {isAdmin && canDrag ? (
+          <button
+            type="button"
+            {...dragHandleProps}
+            className="flex shrink-0 touch-none cursor-grab items-center pl-2.5 pr-1 text-muted-foreground/65 transition-colors hover:text-foreground active:cursor-grabbing"
+            aria-label="Перетягнути для зміни порядку"
+            title="Перетягнути для зміни порядку"
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+        ) : null}
+
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              "flex min-w-0 flex-1 items-start justify-between gap-2.5 py-3 pr-3.5 text-left transition-colors active:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              isAdmin && canDrag ? "pl-1.5" : "pl-3.5"
+            )}
+          >
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-sm font-medium leading-snug text-foreground">
+                <HighlightedText text={task.title} tokens={searchTokens} />
+              </p>
+
+              {hasInstructions || (isAdmin && !task.isActive) ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {hasInstructions ? (
+                    <span className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                      <FileText className="h-3 w-3" />
+                      <span>Інструкція</span>
+                    </span>
+                  ) : null}
+                  {isAdmin && !task.isActive ? (
+                    <Badge
+                      variant="outline"
+                      className="h-5 px-1.5 text-[10px] text-muted-foreground"
+                    >
+                      Приховано
+                    </Badge>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]/mobile-setup:rotate-180" />
+          </button>
+        </CollapsibleTrigger>
+      </div>
+
+      {showPackageChips && allPackages.length > 0 ? (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-1.5 border-t border-border/60 bg-muted/25 py-2 pr-3.5",
+            isAdmin && canDrag ? "pl-9" : "pl-3.5"
+          )}
+        >
+          {isAdmin ? (
+            allPackages.map((pkg) => {
+              const isIncluded = packageIdSet.has(pkg.id);
+              return (
+                <button
+                  key={pkg.id}
+                  type="button"
+                  onClick={() => onToggleCell(pkg.id, task.id, !isIncluded)}
+                  aria-pressed={isIncluded}
+                  className={cn(
+                    "inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors active:scale-95",
+                    isIncluded
+                      ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-400"
+                      : "border-dashed border-border bg-card text-muted-foreground hover:text-foreground",
+                    !pkg.isActive && "opacity-65"
+                  )}
+                >
+                  {isIncluded ? (
+                    <Check className="h-3 w-3 stroke-[2.5]" />
+                  ) : (
+                    <Minus className="h-3 w-3 opacity-60" />
+                  )}
+                  <span>{pkg.name}</span>
+                </button>
+              );
+            })
+          ) : includedPackages.length > 0 ? (
+            includedPackages.map((pkg) => (
+              <span
+                key={pkg.id}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+              >
+                <Check className="h-3 w-3 stroke-[2.5]" />
+                <span>{pkg.name}</span>
+              </span>
+            ))
+          ) : (
+            <span className="text-[11px] text-muted-foreground">
+              Не входить у жоден пакет
+            </span>
+          )}
+        </div>
+      ) : null}
+
+      <CollapsibleContent>
+        <div className="space-y-3 border-t border-border bg-muted/50 px-3.5 py-3.5 dark:bg-muted/30">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Опис дій
+            </span>
+            {!showPackageChips && includedPackages.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1">
+                {includedPackages.map((pkg) => (
+                  <Badge
+                    key={pkg.id}
+                    variant="secondary"
+                    className="text-[11px]"
+                  >
+                    {pkg.name}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <FormattedInstructions text={task.instructions} />
+
+          {isAdmin ? (
+            <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border/70 pt-3">
+              <SetupTaskDialog
+                mode="edit"
+                packages={allPackages}
+                task={task}
+                triggerLabel={
+                  hasInstructions ? "Редагувати" : "Додати опис / редагувати"
+                }
+                onSuccess={(message) =>
+                  onFeedback({ status: "success", message })
+                }
+              />
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-card"
+                disabled={isBusy}
+                onClick={handleToggleActive}
+              >
+                {isBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : task.isActive ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" />
+                )}
+                <span>{task.isActive ? "Приховати" : "Показати"}</span>
+              </Button>
+
+              {confirmDelete ? (
+                <div className="flex items-center gap-1.5 pl-1">
+                  <span className="text-xs text-muted-foreground">
+                    Видалити?
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={isBusy}
+                    onClick={handleDelete}
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      "Так"
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    disabled={isBusy}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Ні
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-destructive"
+                  disabled={isBusy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Видалити</span>
+                </Button>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function SortableMobileTaskCard(props: MobileTaskCardProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: props.task.id, disabled: !props.canDrag });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+  };
+
+  return (
+    <div ref={setNodeRef} style={style}>
+      <MobileTaskCard
+        {...props}
+        isDragging={isDragging}
+        dragHandleProps={{ ...attributes, ...listeners }}
+      />
+    </div>
   );
 }
 
@@ -659,6 +976,17 @@ export function SetupView({
   const setPackageFilter = (nextValue: string) => {
     setPackageOverride({ baseUrlPackage: urlPackage, value: nextValue });
   };
+  const isMobile = useIsMobile();
+  const [mobileViewMode, setMobileViewMode] = React.useState<
+    "cards" | "matrix"
+  >("cards");
+  const showCardsMode = isMobile && mobileViewMode === "cards";
+
+  const matrixScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const [matrixViewportWidth, setMatrixViewportWidth] = React.useState<
+    number | null
+  >(null);
+
   const [editingTitle, setEditingTitle] = React.useState(false);
   const [titleDraft, setTitleDraft] = React.useState(settings.tableTitle);
   const [feedback, setFeedback] = React.useState<SetupActionState | null>(null);
@@ -768,6 +1096,14 @@ export function SetupView({
     });
   }, [optimisticTasks, effectivePackageFilter, searchTokens]);
 
+  const selectedPackage = React.useMemo(
+    () =>
+      effectivePackageFilter === "all"
+        ? null
+        : (packages.find((pkg) => pkg.id === effectivePackageFilter) ?? null),
+    [packages, effectivePackageFilter]
+  );
+
   const visiblePackages = React.useMemo(() => {
     if (effectivePackageFilter === "all") {
       return packages;
@@ -780,10 +1116,37 @@ export function SetupView({
 
   const gridTemplateColumns = React.useMemo(() => {
     if (visiblePackages.length === 0) {
-      return "minmax(260px, 1fr)";
+      return "minmax(220px, 1fr)";
     }
-    return `minmax(280px, 1fr) repeat(${visiblePackages.length}, minmax(108px, 144px))`;
-  }, [visiblePackages.length]);
+    if (isMobile) {
+      return `minmax(168px, 1fr) repeat(${visiblePackages.length}, minmax(82px, 108px))`;
+    }
+    const pkgCol =
+      visiblePackages.length >= 5
+        ? "minmax(94px, 128px)"
+        : "minmax(108px, 144px)";
+    return `minmax(260px, 1fr) repeat(${visiblePackages.length}, ${pkgCol})`;
+  }, [visiblePackages.length, isMobile]);
+
+  React.useEffect(() => {
+    const container = matrixScrollRef.current;
+    if (!container || showCardsMode) {
+      return;
+    }
+
+    const updateWidth = () => {
+      const next = Math.floor(container.clientWidth);
+      if (next > 0) {
+        setMatrixViewportWidth((prev) => (prev === next ? prev : next));
+      }
+    };
+
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+    };
+  }, [showCardsMode, optimisticTasks.length]);
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -981,7 +1344,7 @@ export function SetupView({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
@@ -1030,65 +1393,177 @@ export function SetupView({
         className="rounded-xl border border-border bg-card p-2.5 shadow-sm sm:px-3.5 dark:shadow-black/30 animate-card-enter"
       >
         <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
-          <div className="relative w-full md:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="text"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Пошук по роботах або опису дій..."
-              className={
-                searchQuery ? "h-9 pl-9 pr-9 text-sm" : "h-9 pl-9 text-sm"
-              }
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Очистити пошук"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
+          <div className="flex items-center gap-2 md:flex-1">
+            <div className="relative min-w-0 flex-1 md:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="text"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Пошук по роботах або опису дій..."
+                className={
+                  searchQuery ? "h-9 pl-9 pr-9 text-sm" : "h-9 pl-9 text-sm"
+                }
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Очистити пошук"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
 
-          {packages.length > 0 ? (
+            {/* Перемикач Картки / Таблиця лише на мобільних екранах */}
             <div
               role="group"
-              aria-label="Фільтр за пакетом"
-              className="flex flex-wrap items-center gap-1 rounded-md border bg-muted/40 p-0.5"
+              aria-label="Режим відображення на смартфоні"
+              className="inline-flex shrink-0 items-center rounded-md border bg-muted/40 p-0.5 md:hidden"
             >
               <button
                 type="button"
-                onClick={() => setPackageFilter("all")}
-                aria-pressed={effectivePackageFilter === "all"}
+                onClick={() => setMobileViewMode("cards")}
+                aria-pressed={mobileViewMode === "cards"}
+                title="Картковий список"
                 className={cn(
-                  "inline-flex h-7 items-center rounded-sm px-2.5 text-xs font-medium transition-colors",
-                  effectivePackageFilter === "all"
+                  "inline-flex h-8 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors",
+                  mobileViewMode === "cards"
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                Усі пакети
+                <LayoutList className="h-3.5 w-3.5" />
+                <span className="hidden min-[390px]:inline">Картки</span>
               </button>
-              {packages.map((pkg) => (
+              <button
+                type="button"
+                onClick={() => setMobileViewMode("matrix")}
+                aria-pressed={mobileViewMode === "matrix"}
+                title="Порівняльна таблиця"
+                className={cn(
+                  "inline-flex h-8 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors",
+                  mobileViewMode === "matrix"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                <span className="hidden min-[390px]:inline">Таблиця</span>
+              </button>
+            </div>
+          </div>
+
+          {packages.length > 0 ? (
+            <>
+              {/* Мобільна горизонтально прокручувана стрічка пакетів із цінами (масштабується на 4–10+ пакетів) */}
+              <div
+                role="group"
+                aria-label="Фільтр за пакетом"
+                className="-mx-0.5 flex items-stretch gap-1.5 overflow-x-auto px-0.5 pb-0.5 md:hidden"
+              >
                 <button
-                  key={pkg.id}
                   type="button"
-                  onClick={() => setPackageFilter(pkg.id)}
-                  aria-pressed={effectivePackageFilter === pkg.id}
+                  onClick={() => setPackageFilter("all")}
+                  aria-pressed={effectivePackageFilter === "all"}
                   className={cn(
-                    "inline-flex h-7 items-center gap-1 rounded-sm px-2.5 text-xs font-medium transition-colors",
-                    effectivePackageFilter === pkg.id
+                    "flex shrink-0 flex-col justify-center rounded-lg border px-3 py-1.5 text-left transition-colors",
+                    effectivePackageFilter === "all"
+                      ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                      : "border-border bg-muted/35 text-foreground hover:bg-muted/60"
+                  )}
+                >
+                  <span className="text-xs font-semibold leading-tight">
+                    Усі пакети
+                  </span>
+                  <span
+                    className={cn(
+                      "mt-0.5 text-[10px] leading-tight tabular-nums",
+                      effectivePackageFilter === "all"
+                        ? "text-primary-foreground/80"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {packages.length} шт.
+                  </span>
+                </button>
+
+                {packages.map((pkg) => {
+                  const isSelected = effectivePackageFilter === pkg.id;
+                  return (
+                    <button
+                      key={pkg.id}
+                      type="button"
+                      onClick={() => setPackageFilter(pkg.id)}
+                      aria-pressed={isSelected}
+                      className={cn(
+                        "flex shrink-0 flex-col justify-center rounded-lg border px-3 py-1.5 text-left transition-colors",
+                        isSelected
+                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                          : "border-border bg-muted/35 text-foreground hover:bg-muted/60",
+                        !pkg.isActive && !isSelected && "border-dashed opacity-70"
+                      )}
+                    >
+                      <span className="flex items-center gap-1 text-xs font-semibold leading-tight">
+                        <span>{pkg.name}</span>
+                        {isAdmin && !pkg.isActive ? (
+                          <EyeOff className="h-3 w-3 opacity-75" />
+                        ) : null}
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-0.5 text-[10px] leading-tight tabular-nums",
+                          isSelected
+                            ? "text-primary-foreground/80"
+                            : "text-muted-foreground"
+                        )}
+                      >
+                        {pkg.priceLabel || "—"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Десктопний/планшетний сегментований фільтр із прокруткою при великій кількості пакетів */}
+              <div
+                role="group"
+                aria-label="Фільтр за пакетом"
+                className="hidden max-w-full items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5 md:flex"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPackageFilter("all")}
+                  aria-pressed={effectivePackageFilter === "all"}
+                  className={cn(
+                    "inline-flex h-7 shrink-0 items-center rounded-sm px-2.5 text-xs font-medium transition-colors",
+                    effectivePackageFilter === "all"
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <span>{pkg.name}</span>
+                  Усі пакети
                 </button>
-              ))}
-            </div>
+                {packages.map((pkg) => (
+                  <button
+                    key={pkg.id}
+                    type="button"
+                    onClick={() => setPackageFilter(pkg.id)}
+                    aria-pressed={effectivePackageFilter === pkg.id}
+                    className={cn(
+                      "inline-flex h-7 shrink-0 items-center gap-1 rounded-sm px-2.5 text-xs font-medium transition-colors",
+                      effectivePackageFilter === pkg.id
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <span>{pkg.name}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           ) : null}
         </div>
       </section>
@@ -1122,16 +1597,165 @@ export function SetupView({
             />
           ) : null}
         </div>
+      ) : showCardsMode ? (
+        <div className="space-y-2.5">
+          {/* Заголовок таблиці та банер обраного пакета на смартфоні */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
+            {editingTitle && isAdmin ? (
+              <form
+                action={saveTitleAction}
+                className="flex w-full items-center gap-1.5"
+              >
+                <Input
+                  name="tableTitle"
+                  type="text"
+                  maxLength={120}
+                  required
+                  disabled={isSavingTitle}
+                  value={titleDraft}
+                  onChange={(event) => setTitleDraft(event.target.value)}
+                  className="h-8 bg-background text-sm font-semibold"
+                />
+                <Button
+                  type="submit"
+                  size="icon"
+                  className="h-8 w-8 shrink-0"
+                  disabled={isSavingTitle}
+                  aria-label="Зберегти заголовок"
+                >
+                  {isSavingTitle ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 shrink-0"
+                  disabled={isSavingTitle}
+                  onClick={() => {
+                    setTitleDraft(settings.tableTitle);
+                    setEditingTitle(false);
+                  }}
+                  aria-label="Скасувати"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </form>
+            ) : (
+              <>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-semibold tracking-wide text-foreground">
+                    {selectedPackage
+                      ? `${selectedPackage.name}`
+                      : settings.tableTitle}
+                  </span>
+                  {selectedPackage ? (
+                    <Badge
+                      variant="secondary"
+                      className="shrink-0 text-xs font-semibold tabular-nums"
+                    >
+                      {selectedPackage.priceLabel || "—"}
+                    </Badge>
+                  ) : isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTitleDraft(settings.tableTitle);
+                        setEditingTitle(true);
+                      }}
+                      className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      aria-label="Змінити заголовок таблиці"
+                      title="Змінити заголовок таблиці"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                  Робіт: {filteredTasks.length}
+                </span>
+              </>
+            )}
+          </div>
+
+          {filteredTasks.length === 0 ? (
+            <div className="rounded-xl border border-dashed bg-card p-8 text-center">
+              <p className="text-sm font-medium text-foreground">
+                За обраними умовами нічого не знайдено
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Спробуйте змінити пошуковий запит або скинути фільтр пакета.
+              </p>
+            </div>
+          ) : isAdmin ? (
+            <DndContext
+              id="setup-tasks-dnd"
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+            >
+              <SortableContext
+                items={filteredTasks.map((entry) => entry.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="space-y-2.5">
+                  {filteredTasks.map((task) => (
+                    <SortableMobileTaskCard
+                      key={task.id}
+                      task={task}
+                      allPackages={packages}
+                      showPackageChips={effectivePackageFilter === "all"}
+                      searchTokens={searchTokens}
+                      isAdmin
+                      canDrag={canDragRows}
+                      onToggleCell={handleToggleCell}
+                      onFeedback={setFeedback}
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </DndContext>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredTasks.map((task) => (
+                <MobileTaskCard
+                  key={task.id}
+                  task={task}
+                  allPackages={packages}
+                  showPackageChips={effectivePackageFilter === "all"}
+                  searchTokens={searchTokens}
+                  isAdmin={false}
+                  canDrag={false}
+                  onToggleCell={handleToggleCell}
+                  onFeedback={setFeedback}
+                />
+              ))}
+            </div>
+          )}
+
+          <p className="px-1 text-xs text-muted-foreground">
+            {isAdmin
+              ? "Натисніть на роботу для опису дій; торкайтесь чіпів пакетів для зміни галочок ✓."
+              : "Натисніть на будь-який пункт робіт, щоб відкрити опис дій."}
+          </p>
+        </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm dark:shadow-black/35">
-          <div className="overflow-x-auto">
+          <div
+            ref={matrixScrollRef}
+            className="max-h-[calc(100dvh-14rem)] overflow-auto"
+          >
             <div className="min-w-fit">
-              {/* Шапка матриці */}
+              {/* Закріплена шапка матриці */}
               <div
-                className="grid items-stretch border-b border-border bg-muted/65 dark:bg-muted/40"
+                className="sticky top-0 z-20 grid items-stretch border-b border-border bg-muted shadow-[0_1px_0_0_var(--border)]"
                 style={{ gridTemplateColumns }}
               >
-                <div className="flex items-center justify-between gap-2 px-4 py-3.5">
+                <div className="sticky left-0 z-30 flex items-center justify-between gap-2 border-r border-border bg-muted px-3 py-3 shadow-[2px_0_6px_-4px_rgba(0,0,0,0.2)] sm:px-4 sm:py-3.5 dark:shadow-[2px_0_8px_-4px_rgba(0,0,0,0.6)]">
                   {editingTitle && isAdmin ? (
                     <form
                       action={saveTitleAction}
@@ -1177,7 +1801,7 @@ export function SetupView({
                     </form>
                   ) : (
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate text-sm font-semibold tracking-wide text-foreground sm:text-base">
+                      <span className="truncate text-xs font-semibold tracking-wide text-foreground sm:text-base">
                         {settings.tableTitle}
                       </span>
                       {isAdmin ? (
@@ -1198,18 +1822,19 @@ export function SetupView({
                   )}
                 </div>
 
-                {visiblePackages.map((pkg) => (
+                {visiblePackages.map((pkg, pkgIdx) => (
                   <div
                     key={pkg.id}
                     className={cn(
-                      "flex flex-col items-center justify-center border-l border-border px-2.5 py-2.5 text-center",
+                      "flex flex-col items-center justify-center bg-muted px-2 py-2.5 text-center sm:px-2.5",
+                      pkgIdx > 0 && "border-l border-border",
                       !pkg.isActive && "opacity-60"
                     )}
                   >
-                    <span className="text-sm font-semibold leading-tight text-foreground sm:text-base">
+                    <span className="text-xs font-semibold leading-tight text-foreground sm:text-base">
                       {pkg.name}
                     </span>
-                    <span className="mt-1 border-t border-dashed border-border/80 pt-1 text-xs font-medium text-muted-foreground">
+                    <span className="mt-1 border-t border-dashed border-border/80 pt-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
                       {pkg.priceLabel || "—"}
                     </span>
                     {isAdmin && !pkg.isActive ? (
@@ -1252,6 +1877,7 @@ export function SetupView({
                         visiblePackages={visiblePackages}
                         allPackages={packages}
                         gridTemplateColumns={gridTemplateColumns}
+                        matrixViewportWidth={matrixViewportWidth}
                         searchTokens={searchTokens}
                         isAdmin
                         canDrag={canDragRows}
@@ -1269,6 +1895,7 @@ export function SetupView({
                     visiblePackages={visiblePackages}
                     allPackages={packages}
                     gridTemplateColumns={gridTemplateColumns}
+                    matrixViewportWidth={matrixViewportWidth}
                     searchTokens={searchTokens}
                     isAdmin={false}
                     canDrag={false}

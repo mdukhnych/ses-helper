@@ -308,7 +308,7 @@ function WarrantyAccordionCard({
                 type="button"
                 aria-label="Перетягнути послугу для зміни порядку"
                 title="Перетягнути для зміни порядку"
-                className="cursor-grab rounded p-1.5 text-muted-foreground/75 transition-colors hover:bg-accent hover:text-foreground active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="touch-none cursor-grab rounded p-1.5 text-muted-foreground/75 transition-colors hover:bg-accent hover:text-foreground active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 {...dragHandleProps}
               >
                 <GripVertical className="h-4 w-4" />
@@ -337,11 +337,11 @@ function WarrantyAccordionCard({
 
               <div className="shrink-0">
                 {isPriceList ? (
-                  <span className="text-sm font-semibold text-foreground sm:text-base">
+                  <span className="whitespace-nowrap text-sm font-semibold text-foreground sm:text-base">
                     За прайсом
                   </span>
                 ) : (
-                  <span className="text-base font-semibold tabular-nums text-foreground sm:text-lg">
+                  <span className="whitespace-nowrap text-base font-semibold tabular-nums text-foreground sm:text-lg">
                     {formatUahDecimal(calculatedPrice ?? 0)}
                   </span>
                 )}
@@ -351,14 +351,14 @@ function WarrantyAccordionCard({
         </div>
 
         <CollapsibleContent>
-          <div className="flow-root border-t border-border p-5">
+          <div className="flow-root border-t border-border p-4 sm:p-5">
             <span
               title={
                 isPriceList
                   ? "Фіксовані ціни по моделях у прайс-листі"
                   : "Відсоток від вартості пристрою"
               }
-              className="float-right -mr-5 -mt-5 mb-2 ml-3 select-none rounded-bl-lg border-b border-l border-border bg-secondary px-3.5 py-1.5 text-xs font-semibold tabular-nums text-secondary-foreground"
+              className="float-right -mr-4 -mt-4 mb-2 ml-3 select-none rounded-bl-lg border-b border-l border-border bg-secondary px-3 py-1.5 text-xs font-semibold tabular-nums text-secondary-foreground sm:-mr-5 sm:-mt-5 sm:px-3.5"
             >
               {isPriceList
                 ? "Прайс"
@@ -873,7 +873,7 @@ export function WarrantyView({
         </div>
 
         {isAdmin ? (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             <ClearAllWarrantiesDialog
               count={orderedItems.length}
               onFeedback={setFeedback}
@@ -975,7 +975,7 @@ export function WarrantyView({
             <div
               role="group"
               aria-label="Вигляд списку послуг"
-              className="inline-flex items-center rounded-md border bg-muted/40 p-0.5"
+              className="hidden items-center rounded-md border bg-muted/40 p-0.5 sm:inline-flex"
             >
               <button
                 type="button"

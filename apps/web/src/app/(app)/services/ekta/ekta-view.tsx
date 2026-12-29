@@ -278,23 +278,23 @@ function ServiceTableRow({
     }
   };
 
-  const gridColsClass = isAdmin
-    ? "grid-cols-[28px_96px_minmax(220px,1fr)_128px_104px] sm:grid-cols-[32px_112px_minmax(240px,1fr)_144px_112px]"
-    : "grid-cols-[92px_minmax(200px,1fr)_124px] sm:grid-cols-[120px_minmax(240px,1fr)_152px]";
+  const desktopGridColsClass = isAdmin
+    ? "sm:grid-cols-[32px_112px_minmax(240px,1fr)_144px_112px]"
+    : "sm:grid-cols-[120px_minmax(240px,1fr)_152px]";
 
   return (
     <div
       ref={rowRef}
       style={rowStyle}
       className={cn(
-        "grid items-center border-t border-border/80 bg-card text-sm transition-colors hover:bg-muted/35",
-        gridColsClass,
+        "border-t border-border/80 bg-card text-sm transition-colors hover:bg-muted/35",
         !service.isActive && "bg-muted/20 opacity-70",
         isDragging && "z-10 shadow-md ring-1 ring-primary/30"
       )}
     >
-      {isAdmin ? (
-        <div className="flex items-center justify-center pl-1.5">
+      {/* Мобільний компактний 2-рядковий вигляд без горизонтального скролу (< sm) */}
+      <div className="flex items-start gap-2 px-3 py-2.5 sm:hidden">
+        {isAdmin ? (
           <button
             type="button"
             disabled={!canDrag}
@@ -305,132 +305,284 @@ function ServiceTableRow({
                 : "Очистіть пошук для зміни порядку"
             }
             className={cn(
-              "rounded p-1 text-muted-foreground/70 transition-colors",
+              "-ml-1 mt-0.5 shrink-0 touch-none rounded p-1.5 text-muted-foreground/70 transition-colors",
               canDrag
                 ? "cursor-grab hover:bg-accent hover:text-foreground active:cursor-grabbing"
                 : "cursor-not-allowed opacity-30"
             )}
             {...(canDrag ? dragHandleProps : {})}
           >
-            <GripVertical className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : null}
-
-      <div className="px-3 py-2.5 font-mono text-xs text-muted-foreground tabular-nums sm:px-4 sm:text-sm">
-        <HighlightedText text={service.productCode} tokens={searchTokens} />
-      </div>
-
-      <div className="flex min-w-0 flex-wrap items-center gap-2 border-l border-border/60 px-3 py-2.5 sm:px-4">
-        <span className="min-w-0 font-medium leading-snug text-foreground">
-          <HighlightedText text={service.name} tokens={searchTokens} />
-        </span>
-
-        {service.regulationFile ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (service.regulationFile) {
-                onOpenRegulation(service.name, service.regulationFile);
-              }
-            }}
-            title={`Відкрити регламент: ${service.regulationFile.originalName}`}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border bg-secondary/70 px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:border-primary/40 hover:bg-secondary"
-          >
-            <FileText className="h-3 w-3" />
-            <span>Регламент</span>
+            <GripVertical className="h-4 w-4" />
           </button>
         ) : null}
 
-        {isAdmin && !service.isActive ? (
-          <Badge
-            variant="outline"
-            className="h-5 shrink-0 px-1.5 text-[10px] text-muted-foreground"
-          >
-            Приховано
-          </Badge>
-        ) : null}
-      </div>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-start justify-between gap-2.5">
+            <span className="min-w-0 font-medium leading-snug text-foreground">
+              <HighlightedText text={service.name} tokens={searchTokens} />
+            </span>
+            <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-foreground">
+              {formatUahGrn(service.price)}
+            </span>
+          </div>
 
-      <div className="border-l border-border/60 px-3 py-2.5 text-right font-medium tabular-nums text-foreground sm:px-4">
-        {formatUahGrn(service.price)}
-      </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                <HighlightedText
+                  text={service.productCode}
+                  tokens={searchTokens}
+                />
+              </span>
 
-      {isAdmin ? (
-        <div className="flex items-center justify-end gap-0.5 border-l border-border/60 px-2 py-1.5">
-          {confirmDelete ? (
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                className="h-6 px-1.5 text-[11px]"
-                disabled={isBusy}
-                onClick={handleDelete}
-              >
-                {isBusy ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  "Так"
-                )}
-              </Button>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-6 w-6"
-                disabled={isBusy}
-                onClick={() => setConfirmDelete(false)}
-                aria-label="Скасувати видалення"
-              >
-                <X className="h-3 w-3" />
-              </Button>
+              {service.regulationFile ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (service.regulationFile) {
+                      onOpenRegulation(service.name, service.regulationFile);
+                    }
+                  }}
+                  title={`Відкрити регламент: ${service.regulationFile.originalName}`}
+                  className="inline-flex min-h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:border-primary/40 hover:bg-secondary active:scale-95"
+                >
+                  <FileText className="h-3 w-3" />
+                  <span>Регламент</span>
+                </button>
+              ) : null}
+
+              {isAdmin && !service.isActive ? (
+                <Badge
+                  variant="outline"
+                  className="h-5 shrink-0 px-1.5 text-[10px] text-muted-foreground"
+                >
+                  Приховано
+                </Badge>
+              ) : null}
             </div>
-          ) : (
-            <>
-              <EktaServiceDialog
-                mode="edit"
-                groups={allGroups}
-                defaultGroupId={service.groupId}
-                service={service}
-                onSuccess={(message) =>
-                  onFeedback({ status: "success", message })
-                }
-              />
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                disabled={isBusy}
-                onClick={handleToggleActive}
-                aria-label={
-                  service.isActive ? "Приховати послугу" : "Показати послугу"
-                }
-                title={service.isActive ? "Приховати" : "Показати"}
-              >
-                {service.isActive ? (
-                  <EyeOff className="h-3.5 w-3.5" />
+
+            {isAdmin ? (
+              <div className="flex items-center gap-0.5">
+                {confirmDelete ? (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      className="h-7 px-2 text-xs"
+                      disabled={isBusy}
+                      onClick={handleDelete}
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        "Так"
+                      )}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      disabled={isBusy}
+                      onClick={() => setConfirmDelete(false)}
+                      aria-label="Скасувати видалення"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 ) : (
-                  <Eye className="h-3.5 w-3.5" />
+                  <>
+                    <EktaServiceDialog
+                      mode="edit"
+                      groups={allGroups}
+                      defaultGroupId={service.groupId}
+                      service={service}
+                      onSuccess={(message) =>
+                        onFeedback({ status: "success", message })
+                      }
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                      disabled={isBusy}
+                      onClick={handleToggleActive}
+                      aria-label={
+                        service.isActive
+                          ? "Приховати послугу"
+                          : "Показати послугу"
+                      }
+                      title={service.isActive ? "Приховати" : "Показати"}
+                    >
+                      {service.isActive ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      disabled={isBusy}
+                      onClick={() => setConfirmDelete(true)}
+                      aria-label="Видалити послугу"
+                      title="Видалити"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </>
                 )}
-              </Button>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                disabled={isBusy}
-                onClick={() => setConfirmDelete(true)}
-                aria-label="Видалити послугу"
-                title="Видалити"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            </>
-          )}
+              </div>
+            ) : null}
+          </div>
         </div>
-      ) : null}
+      </div>
+
+      {/* Планшетний / десктопний табличний рядок (>= sm) */}
+      <div className={cn("hidden items-center sm:grid", desktopGridColsClass)}>
+        {isAdmin ? (
+          <div className="flex items-center justify-center pl-1.5">
+            <button
+              type="button"
+              disabled={!canDrag}
+              aria-label="Перетягнути послугу"
+              title={
+                canDrag
+                  ? "Перетягнути для зміни порядку"
+                  : "Очистіть пошук для зміни порядку"
+              }
+              className={cn(
+                "touch-none rounded p-1 text-muted-foreground/70 transition-colors",
+                canDrag
+                  ? "cursor-grab hover:bg-accent hover:text-foreground active:cursor-grabbing"
+                  : "cursor-not-allowed opacity-30"
+              )}
+              {...(canDrag ? dragHandleProps : {})}
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
+
+        <div className="px-4 py-2.5 font-mono text-sm tabular-nums text-muted-foreground">
+          <HighlightedText text={service.productCode} tokens={searchTokens} />
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-l border-border/60 px-4 py-2.5">
+          <span className="min-w-0 font-medium leading-snug text-foreground">
+            <HighlightedText text={service.name} tokens={searchTokens} />
+          </span>
+
+          {service.regulationFile ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (service.regulationFile) {
+                  onOpenRegulation(service.name, service.regulationFile);
+                }
+              }}
+              title={`Відкрити регламент: ${service.regulationFile.originalName}`}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border bg-secondary/70 px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:border-primary/40 hover:bg-secondary"
+            >
+              <FileText className="h-3 w-3" />
+              <span>Регламент</span>
+            </button>
+          ) : null}
+
+          {isAdmin && !service.isActive ? (
+            <Badge
+              variant="outline"
+              className="h-5 shrink-0 px-1.5 text-[10px] text-muted-foreground"
+            >
+              Приховано
+            </Badge>
+          ) : null}
+        </div>
+
+        <div className="whitespace-nowrap border-l border-border/60 px-4 py-2.5 text-right font-medium tabular-nums text-foreground">
+          {formatUahGrn(service.price)}
+        </div>
+
+        {isAdmin ? (
+          <div className="flex items-center justify-end gap-0.5 border-l border-border/60 px-2 py-1.5">
+            {confirmDelete ? (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  className="h-6 px-1.5 text-[11px]"
+                  disabled={isBusy}
+                  onClick={handleDelete}
+                >
+                  {isBusy ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    "Так"
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-6 w-6"
+                  disabled={isBusy}
+                  onClick={() => setConfirmDelete(false)}
+                  aria-label="Скасувати видалення"
+                >
+                  <X className="h-3 w-3" />
+                </Button>
+              </div>
+            ) : (
+              <>
+                <EktaServiceDialog
+                  mode="edit"
+                  groups={allGroups}
+                  defaultGroupId={service.groupId}
+                  service={service}
+                  onSuccess={(message) =>
+                    onFeedback({ status: "success", message })
+                  }
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  disabled={isBusy}
+                  onClick={handleToggleActive}
+                  aria-label={
+                    service.isActive ? "Приховати послугу" : "Показати послугу"
+                  }
+                  title={service.isActive ? "Приховати" : "Показати"}
+                >
+                  {service.isActive ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                  disabled={isBusy}
+                  onClick={() => setConfirmDelete(true)}
+                  aria-label="Видалити послугу"
+                  title="Видалити"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </>
+            )}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -561,8 +713,8 @@ function GroupAccordionCard({
   };
 
   const tableHeaderColsClass = isAdmin
-    ? "grid-cols-[28px_96px_minmax(220px,1fr)_128px_104px] sm:grid-cols-[32px_112px_minmax(240px,1fr)_144px_112px]"
-    : "grid-cols-[92px_minmax(200px,1fr)_124px] sm:grid-cols-[120px_minmax(240px,1fr)_152px]";
+    ? "sm:grid-cols-[32px_112px_minmax(240px,1fr)_144px_112px]"
+    : "sm:grid-cols-[120px_minmax(240px,1fr)_152px]";
 
   return (
     <div
@@ -588,7 +740,7 @@ function GroupAccordionCard({
                     : "Очистіть пошук для зміни порядку"
                 }
                 className={cn(
-                  "shrink-0 rounded p-1 text-muted-foreground/75 transition-colors",
+                  "shrink-0 touch-none rounded p-1 text-muted-foreground/75 transition-colors",
                   canDragGroup
                     ? "cursor-grab hover:bg-accent hover:text-foreground active:cursor-grabbing"
                     : "cursor-not-allowed opacity-30"
@@ -739,21 +891,21 @@ function GroupAccordionCard({
                   : "У цій групі немає позицій за вашим запитом."}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <div className="min-w-fit">
-                  {/* Заголовки колонок таблиці */}
+              <div className="sm:overflow-x-auto">
+                <div className="sm:min-w-fit">
+                  {/* Заголовки колонок таблиці (>= sm) */}
                   <div
                     className={cn(
-                      "grid items-center border-t border-border bg-muted/65 text-xs font-semibold text-foreground dark:bg-muted/45",
+                      "hidden items-center border-t border-border bg-muted/65 text-xs font-semibold text-foreground sm:grid dark:bg-muted/45",
                       tableHeaderColsClass
                     )}
                   >
                     {isAdmin ? <div className="py-2" /> : null}
-                    <div className="px-3 py-2 sm:px-4">Код товару</div>
-                    <div className="border-l border-border/60 px-3 py-2 sm:px-4">
+                    <div className="px-4 py-2">Код товару</div>
+                    <div className="border-l border-border/60 px-4 py-2">
                       Найменування
                     </div>
-                    <div className="border-l border-border/60 px-3 py-2 text-right sm:px-4">
+                    <div className="border-l border-border/60 px-4 py-2 text-right">
                       Ціна
                     </div>
                     {isAdmin ? (
@@ -1198,7 +1350,7 @@ export function EktaView({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"

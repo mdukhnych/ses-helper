@@ -293,16 +293,46 @@ function buildComparisonTable(
     ? activeTasks.length > 22
     : activeTasks.length > 30;
 
+  const pkgCount = Math.max(1, activePackages.length);
+  const isManyPackages = pkgCount > 4;
+  const isVeryManyPackages = pkgCount > 6;
+
   const taskFontSize = isLandscape ? (isDense ? 8 : 8.6) : isDense ? 8.2 : 9;
-  const headerNameSize = isLandscape ? 9.5 : 9;
-  const headerPriceSize = isLandscape ? 8 : 7.6;
-  const checkSize = isLandscape ? (isDense ? 10 : 11) : 11;
+  const headerNameSize = isLandscape
+    ? isVeryManyPackages
+      ? 8
+      : isManyPackages
+        ? 8.6
+        : 9.5
+    : isVeryManyPackages
+      ? 7.5
+      : isManyPackages
+        ? 8.2
+        : 9;
+  const headerPriceSize = isLandscape
+    ? isVeryManyPackages
+      ? 7
+      : isManyPackages
+        ? 7.4
+        : 8
+    : isVeryManyPackages
+      ? 6.6
+      : isManyPackages
+        ? 7
+        : 7.6;
+  const checkSize = isLandscape
+    ? isDense || isVeryManyPackages
+      ? 9.5
+      : 11
+    : isVeryManyPackages
+      ? 9.5
+      : 11;
   const cellPadY = isLandscape ? (isDense ? 3 : 4) : isDense ? 3.5 : 5;
   const headerPadY = isLandscape ? 6 : 6.5;
 
   const pkgColWidth = isLandscape
-    ? Math.max(66, Math.min(108, Math.floor(336 / activePackages.length)))
-    : Math.max(52, Math.min(82, Math.floor(240 / activePackages.length)));
+    ? Math.max(42, Math.min(108, Math.floor(360 / pkgCount)))
+    : Math.max(36, Math.min(82, Math.floor(256 / pkgCount)));
 
   const widths: (string | number)[] = [
     "*",

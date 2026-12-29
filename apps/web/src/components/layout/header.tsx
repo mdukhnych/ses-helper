@@ -81,7 +81,9 @@ export function Header({
           role={user.role}
           navigationCustomization={navigationCustomization}
         />
-        <Badge variant="outline">{USER_ROLE_LABELS[user.role]}</Badge>
+        <Badge variant="outline" className="hidden sm:inline-flex">
+          {USER_ROLE_LABELS[user.role]}
+        </Badge>
       </div>
     </header>
   );

@@ -24,8 +24,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/page-loader";
+import { useIsMobile } from "@/hooks/use-mobile";
 
-const ZOOM_LEVELS = [25, 35, 50, 75, 100, 125, 150, 175, 200, 250] as const;
+const ZOOM_LEVELS = [
+  20, 25, 35, 50, 75, 100, 125, 150, 175, 200, 250,
+] as const;
 const MIN_ZOOM = ZOOM_LEVELS[0];
 const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
 const DEFAULT_ZOOM = 100;
@@ -160,10 +163,12 @@ function PdfDocumentViewer({
   source,
   zoom,
   onPageCountChange,
+  onBaseWidthChange,
 }: {
   source: PreviewFileSource;
   zoom: number;
   onPageCountChange: (count: number) => void;
+  onBaseWidthChange: (widthPx: number) => void;
 }) {
   const [pdfDoc, setPdfDoc] = React.useState<PDFDocumentProxy | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
@@ -192,8 +197,16 @@ function PdfDocumentViewer({
           return;
         }
 
+        const firstPage = await doc.getPage(1);
+        if (cancelled) {
+          await task.destroy();
+          return;
+        }
+        const baseViewport = firstPage.getViewport({ scale: PDF_CSS_UNITS });
+
         setPdfDoc(doc);
         onPageCountChange(doc.numPages);
+        onBaseWidthChange(baseViewport.width);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -213,7 +226,12 @@ function PdfDocumentViewer({
         loadingTask.destroy().catch(() => {});
       }
     };
-  }, [source.inlineUrl, source.withCredentials, onPageCountChange]);
+  }, [
+    source.inlineUrl,
+    source.withCredentials,
+    onPageCountChange,
+    onBaseWidthChange,
+  ]);
 
   if (errorMessage) {
     return (
@@ -266,7 +284,7 @@ function PdfDocumentViewer({
   );
 
   return (
-    <div className="mx-auto flex w-max min-w-full flex-col items-center gap-4 p-4 sm:p-6">
+    <div className="mx-auto flex w-max min-w-full flex-col items-center gap-3 p-3 sm:gap-4 sm:p-6">
       {pageNumbers.map((pageNumber) => (
         <PdfPageCanvas
           key={pageNumber}
@@ -440,8 +458,21 @@ function FilePreviewModalBody({
   heading: string;
   headerActions?: React.ReactNode;
 }) {
-  const [zoom, setZoom] = React.useState(DEFAULT_ZOOM);
-  const [pageCount, setPageCount] = React.useState<number | null>(null);
+  const isMobile = useIsMobile();
+  const [manualZoomState, setManualZoomState] = React.useState<{
+    sourceId: string;
+    zoom: number;
+  } | null>(null);
+  const [pdfMetrics, setPdfMetrics] = React.useState<{
+    sourceId: string;
+    pageCount: number | null;
+    baseWidth: number | null;
+  }>({
+    sourceId: source.id,
+    pageCount: null,
+    baseWidth: null,
+  });
+  const [viewportWidth, setViewportWidth] = React.useState<number | null>(null);
   const [isPrinting, setIsPrinting] = React.useState(false);
   const viewportRef = React.useRef<HTMLDivElement | null>(null);
   const printFrameRef = React.useRef<HTMLIFrameElement | null>(null);
@@ -449,6 +480,75 @@ function FilePreviewModalBody({
   const isPdf = source.mimeType === "application/pdf";
   const isImage = source.mimeType.startsWith("image/");
   const isPreviewable = isPdf || isImage;
+
+  const pageCount =
+    pdfMetrics.sourceId === source.id ? pdfMetrics.pageCount : null;
+  const pdfBaseWidth =
+    pdfMetrics.sourceId === source.id ? pdfMetrics.baseWidth : null;
+
+  const autoZoom = React.useMemo(() => {
+    if (!isPdf || !isMobile || !pdfBaseWidth || !viewportWidth) {
+      return DEFAULT_ZOOM;
+    }
+    const horizontalPadding = viewportWidth >= 640 ? 48 : 24;
+    const availableWidth = Math.max(220, viewportWidth - horizontalPadding);
+    const fitPercent = Math.floor((availableWidth / pdfBaseWidth) * 100);
+    return Math.max(MIN_ZOOM, Math.min(DEFAULT_ZOOM, fitPercent));
+  }, [isPdf, isMobile, pdfBaseWidth, viewportWidth]);
+
+  const manualZoom =
+    manualZoomState && manualZoomState.sourceId === source.id
+      ? manualZoomState.zoom
+      : null;
+  const zoom = manualZoom ?? autoZoom;
+
+  const handlePageCountChange = React.useCallback(
+    (count: number) => {
+      setPdfMetrics((prev) => ({
+        sourceId: source.id,
+        pageCount: count,
+        baseWidth: prev.sourceId === source.id ? prev.baseWidth : null,
+      }));
+    },
+    [source.id]
+  );
+
+  const handleBaseWidthChange = React.useCallback(
+    (widthPx: number) => {
+      setPdfMetrics((prev) => ({
+        sourceId: source.id,
+        pageCount: prev.sourceId === source.id ? prev.pageCount : null,
+        baseWidth: widthPx,
+      }));
+    },
+    [source.id]
+  );
+
+  const handleStepZoom = React.useCallback(
+    (direction: 1 | -1) => {
+      setManualZoomState((prev) => {
+        const current =
+          prev && prev.sourceId === source.id ? prev.zoom : autoZoom;
+        return {
+          sourceId: source.id,
+          zoom: stepZoom(current, direction),
+        };
+      });
+    },
+    [source.id, autoZoom]
+  );
+
+  const handleResetZoom = React.useCallback(() => {
+    if (isPdf && isMobile && autoZoom < DEFAULT_ZOOM) {
+      if (manualZoom === null) {
+        setManualZoomState({ sourceId: source.id, zoom: DEFAULT_ZOOM });
+      } else {
+        setManualZoomState(null);
+      }
+      return;
+    }
+    setManualZoomState(null);
+  }, [isPdf, isMobile, autoZoom, manualZoom, source.id]);
 
   const cleanupPrintFrame = React.useCallback(() => {
     if (printFrameRef.current) {
@@ -472,20 +572,43 @@ function FilePreviewModalBody({
       return;
     }
 
+    const updateWidth = () => {
+      const nextWidth = Math.floor(container.clientWidth);
+      if (nextWidth > 0) {
+        setViewportWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+      }
+    };
+
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+    };
+  }, [open, isPreviewable]);
+
+  React.useEffect(() => {
+    if (!open || !isPreviewable) {
+      return;
+    }
+    const container = viewportRef.current;
+    if (!container) {
+      return;
+    }
+
     const handleWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) {
         return;
       }
       event.preventDefault();
       const direction: 1 | -1 = event.deltaY < 0 ? 1 : -1;
-      setZoom((prev) => stepZoom(prev, direction));
+      handleStepZoom(direction);
     };
 
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
       container.removeEventListener("wheel", handleWheel);
     };
-  }, [open, isPreviewable]);
+  }, [open, isPreviewable, handleStepZoom]);
 
   const handlePrint = () => {
     if (!isPreviewable || isPrinting) {
@@ -609,145 +732,166 @@ function FilePreviewModalBody({
     }
   };
 
+  const zoomResetTitle =
+    isPdf && isMobile && autoZoom < DEFAULT_ZOOM
+      ? manualZoom === null
+        ? "Перемкнути на масштаб 100%"
+        : `Підігнати по ширині екрана (${autoZoom}%)`
+      : "Скинути масштаб на 100%";
+
+  const zoomControls = isPreviewable ? (
+    <div
+      role="group"
+      aria-label="Масштаб документа"
+      className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/50 p-0.5"
+    >
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="h-6 w-6"
+        disabled={zoom <= MIN_ZOOM}
+        onClick={() => handleStepZoom(-1)}
+        aria-label="Зменшити масштаб"
+        title="Зменшити масштаб"
+      >
+        <ZoomOut className="h-3.5 w-3.5" />
+      </Button>
+      <button
+        type="button"
+        onClick={handleResetZoom}
+        title={zoomResetTitle}
+        className="h-6 min-w-11 rounded-sm px-1 text-xs font-medium tabular-nums text-foreground transition-colors hover:bg-background"
+      >
+        {zoom}%
+      </button>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="h-6 w-6"
+        disabled={zoom >= MAX_ZOOM}
+        onClick={() => handleStepZoom(1)}
+        aria-label="Збільшити масштаб"
+        title="Збільшити масштаб"
+      >
+        <ZoomIn className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  ) : null;
+
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <DialogTitle
-            className="truncate text-sm font-medium leading-tight"
-            title={`${source.originalName} (${formatFileSize(source.sizeBytes)})`}
-          >
-            {heading}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            {source.originalName}, {formatFileSize(source.sizeBytes)}
-          </DialogDescription>
-          {pageCount !== null ? (
-            <Badge
-              variant="secondary"
-              className="hidden h-5 shrink-0 px-1.5 text-[11px] tabular-nums sm:inline-flex"
+      <div className="shrink-0 border-b border-border bg-card">
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <DialogTitle
+              className="truncate text-sm font-medium leading-tight"
+              title={`${source.originalName} (${formatFileSize(source.sizeBytes)})`}
             >
-              {pageCount} стор.
-            </Badge>
-          ) : null}
-        </div>
+              {heading}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              {source.originalName}, {formatFileSize(source.sizeBytes)}
+            </DialogDescription>
+            {pageCount !== null ? (
+              <Badge
+                variant="secondary"
+                className="hidden h-5 shrink-0 px-1.5 text-[11px] tabular-nums sm:inline-flex"
+              >
+                {pageCount} стор.
+              </Badge>
+            ) : null}
+          </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {headerActions ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {headerActions}
-            </div>
-          ) : null}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            {!isMobile && headerActions ? (
+              <div className="flex items-center gap-1.5">{headerActions}</div>
+            ) : null}
 
-          {isPreviewable ? (
-            <div
-              role="group"
-              aria-label="Масштаб документа"
-              className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5"
-            >
+            {!isMobile && zoomControls ? zoomControls : null}
+
+            {isPreviewable ? (
               <Button
                 type="button"
-                size="icon"
-                variant="ghost"
-                className="h-6 w-6"
-                disabled={zoom <= MIN_ZOOM}
-                onClick={() => setZoom((prev) => stepZoom(prev, -1))}
-                aria-label="Зменшити масштаб"
-                title="Зменшити масштаб"
+                size="sm"
+                variant="outline"
+                className="h-7 bg-card px-2 text-xs sm:px-2.5"
+                disabled={isPrinting}
+                onClick={handlePrint}
+                title="Роздрукувати без завантаження"
               >
-                <ZoomOut className="h-3.5 w-3.5" />
+                {isPrinting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Printer className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">Друк</span>
               </Button>
-              <button
-                type="button"
-                onClick={() => setZoom(DEFAULT_ZOOM)}
-                title="Скинути масштаб на 100%"
-                className="h-6 min-w-11 rounded-sm px-1 text-xs font-medium tabular-nums text-foreground transition-colors hover:bg-background"
-              >
-                {zoom}%
-              </button>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-6 w-6"
-                disabled={zoom >= MAX_ZOOM}
-                onClick={() => setZoom((prev) => stepZoom(prev, 1))}
-                aria-label="Збільшити масштаб"
-                title="Збільшити масштаб"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ) : null}
+            ) : null}
 
-          {isPreviewable ? (
             <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 bg-card px-2.5 text-xs"
-              disabled={isPrinting}
-              onClick={handlePrint}
-              title="Роздрукувати без завантаження"
-            >
-              {isPrinting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Printer className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden sm:inline">Друк</span>
-            </Button>
-          ) : null}
-
-          <Button
-            asChild
-            size="icon"
-            variant="ghost"
-            className="h-7 w-7"
-            title="Відкрити в новій вкладці"
-          >
-            <a
-              href={source.inlineUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Відкрити в новій вкладці"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </Button>
-
-          <Button
-            asChild
-            size="icon"
-            variant="ghost"
-            className="h-7 w-7"
-            title={`Завантажити (${formatFileSize(source.sizeBytes)})`}
-          >
-            <a
-              href={source.downloadUrl}
-              download={source.originalName}
-              aria-label="Завантажити файл"
-            >
-              <Download className="h-3.5 w-3.5" />
-            </a>
-          </Button>
-
-          <div className="mx-0.5 h-4 w-px bg-border" />
-
-          <DialogClose asChild>
-            <Button
-              type="button"
+              asChild
               size="icon"
               variant="ghost"
-              className="h-7 w-7 text-muted-foreground hover:text-foreground"
-              aria-label="Закрити переглядач"
-              title="Закрити (Esc)"
+              className="h-7 w-7"
+              title="Відкрити в новій вкладці"
             >
-              <X className="h-4 w-4" />
+              <a
+                href={source.inlineUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Відкрити в новій вкладці"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
             </Button>
-          </DialogClose>
+
+            <Button
+              asChild
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7"
+              title={`Завантажити (${formatFileSize(source.sizeBytes)})`}
+            >
+              <a
+                href={source.downloadUrl}
+                download={source.originalName}
+                aria-label="Завантажити файл"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </a>
+            </Button>
+
+            <div className="mx-0.5 h-4 w-px bg-border" />
+
+            <DialogClose asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                aria-label="Закрити переглядач"
+                title="Закрити (Esc)"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </DialogClose>
+          </div>
         </div>
+
+        {/* Компактний 2-й рядок контролів для смартфонів (один горизонтальний скрол-рядок) */}
+        {isMobile && (zoomControls || headerActions) ? (
+          <div className="flex items-center gap-2 overflow-x-auto border-t border-border/70 bg-muted/25 px-3 py-1.5">
+            {zoomControls}
+            {headerActions ? (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {headerActions}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div
@@ -760,7 +904,8 @@ function FilePreviewModalBody({
               key={source.id}
               source={source}
               zoom={zoom}
-              onPageCountChange={setPageCount}
+              onPageCountChange={handlePageCountChange}
+              onBaseWidthChange={handleBaseWidthChange}
             />
           ) : isImage ? (
             <ImageDocumentViewer
@@ -792,7 +937,7 @@ export function FilePreviewModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         hideCloseButton
-        className="flex h-[95dvh] max-h-[95dvh] w-[calc(100%-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden bg-card p-0"
+        className="flex h-[100dvh] max-h-[100dvh] w-full max-w-full flex-col gap-0 overflow-hidden rounded-none border-0 bg-card p-0 sm:h-[95dvh] sm:max-h-[95dvh] sm:w-[calc(100%-1rem)] sm:max-w-[96vw] sm:rounded-xl sm:border"
       >
         {open && source ? (
           <FilePreviewModalBody
@@ -850,7 +995,7 @@ export function FileViewerDialog({
 
       <DialogContent
         hideCloseButton
-        className="flex h-[95dvh] max-h-[95dvh] w-[calc(100%-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden bg-card p-0"
+        className="flex h-[100dvh] max-h-[100dvh] w-full max-w-full flex-col gap-0 overflow-hidden rounded-none border-0 bg-card p-0 sm:h-[95dvh] sm:max-h-[95dvh] sm:w-[calc(100%-1rem)] sm:max-w-[96vw] sm:rounded-xl sm:border"
       >
         {open ? (
           <FilePreviewModalBody
