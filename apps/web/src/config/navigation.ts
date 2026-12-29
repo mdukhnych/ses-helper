@@ -1,5 +1,6 @@
 import {
   Home,
+  Info,
   ShieldCheck,
   Users,
   type LucideIcon,
@@ -94,6 +95,18 @@ export const NAV_GROUPS: NavGroup[] = [
             id: "ekta-service",
             title: "ЕКТА сервіс",
             href: "/services/ekta",
+          },
+        ],
+      },
+      {
+        id: "info",
+        title: "Інформація",
+        icon: Info,
+        items: [
+          {
+            id: "info-promos",
+            title: "Акції та промо",
+            href: "/info/promos",
           },
         ],
       },

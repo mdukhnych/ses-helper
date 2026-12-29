@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   CornerDownLeft,
   Loader2,
+  Megaphone,
   Search,
   Settings,
   ShieldCheck,
@@ -56,6 +57,7 @@ const CATEGORY_ICON: Record<GlobalSearchCategory, LucideIcon> = {
   warranty_price_list: Table2,
   setup: Smartphone,
   ekta: Wrench,
+  promos: Megaphone,
   users: Users,
 };
 

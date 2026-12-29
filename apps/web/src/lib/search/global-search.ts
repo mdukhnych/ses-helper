@@ -1,8 +1,12 @@
 import {
+  PROMO_STATUS_LABELS,
   USER_ROLE_LABELS,
   extractPhoneDigits,
   formatPercent,
+  formatPromoPeriod,
   formatUahGrn,
+  getKyivTodayIsoDate,
+  getPromoStatus,
   type GlobalSearchResultItem,
   type NavigationCustomization,
   type UserProfile,
@@ -584,6 +588,99 @@ async function searchUsers(
   return sortAndLimit(scored, 6);
 }
 
+async function searchPromos(
+  ctx: SearchContext
+): Promise<GlobalSearchResultItem[]> {
+  if (!ctx.isAdmin && isNavEntryHidden("info-promos", ctx.customization)) {
+    return [];
+  }
+
+  const [{ data: promos }, { data: categories }, { data: promoFiles }] =
+    await Promise.all([
+      ctx.supabase
+        .from("promos")
+        .select("id, title, category_id, starts_at, ends_at, description, is_active")
+        .order("created_at", { ascending: false }),
+      ctx.supabase.from("promo_categories").select("id, name"),
+      ctx.supabase
+        .from("promo_files")
+        .select("promo_id, stored_file:stored_files(original_name)"),
+    ]);
+
+  if (!promos || promos.length === 0) {
+    return [];
+  }
+
+  const categoryNameById = new Map<string, string>(
+    (categories ?? []).map((cat) => [cat.id, cat.name])
+  );
+
+  const fileNamesByPromoId = new Map<string, string[]>();
+  for (const row of promoFiles ?? []) {
+    const rawFile = row.stored_file as
+      | { original_name: string }
+      | { original_name: string }[]
+      | null;
+    const fileObj = Array.isArray(rawFile) ? rawFile[0] : rawFile;
+    if (!fileObj?.original_name) continue;
+    const list = fileNamesByPromoId.get(row.promo_id) ?? [];
+    list.push(fileObj.original_name);
+    fileNamesByPromoId.set(row.promo_id, list);
+  }
+
+  const groupLabel = getResolvedNavTitle(
+    "info-promos",
+    ctx.customization,
+    "Акції та промо"
+  );
+  const todayIso = getKyivTodayIsoDate();
+  const scored: ScoredSearchItem[] = [];
+
+  for (const promo of promos) {
+    const categoryName = promo.category_id
+      ? (categoryNameById.get(promo.category_id) ?? "")
+      : "";
+    const fileNames = (fileNamesByPromoId.get(promo.id) ?? []).join(" ");
+    const secondary = `${categoryName} ${promo.description} ${fileNames}`;
+    if (!matchesAllTokens(`${promo.title} ${secondary}`, ctx.tokens)) {
+      continue;
+    }
+
+    const status = getPromoStatus(
+      { startsAt: promo.starts_at, endsAt: promo.ends_at },
+      todayIso
+    );
+    const period = formatPromoPeriod(promo.starts_at, promo.ends_at);
+    const snippet = extractSnippet(promo.description, ctx.tokens);
+    const subtitleParts = [
+      categoryName || null,
+      period,
+      snippet || null,
+    ].filter(Boolean);
+
+    const statusBonus = status === "active" ? 25 : status === "upcoming" ? 10 : 0;
+
+    scored.push({
+      score:
+        scoreMatch(promo.title, secondary, ctx.tokens) +
+        statusBonus +
+        (promo.is_active ? 5 : 0),
+      item: {
+        id: `promo-${promo.id}`,
+        category: "promos",
+        groupLabel,
+        title: promo.title,
+        subtitle: subtitleParts.join(" · "),
+        meta: PROMO_STATUS_LABELS[status],
+        href: `/info/promos?item=${encodeURIComponent(promo.id)}`,
+        isHidden: !promo.is_active,
+      },
+    });
+  }
+
+  return sortAndLimit(scored, 8);
+}
+
 /**
  * Реєстр активних провайдерів глобального пошуку.
  * Для нових розділів бази знань достатньо додати ще один провайдер у цей масив.
@@ -593,6 +690,7 @@ const SEARCH_PROVIDERS: readonly SearchProviderFn[] = [
   searchWarrantyProtections,
   searchWarrantyPriceLists,
   searchSmartphoneSetup,
+  searchPromos,
   searchUsers,
 ];
 

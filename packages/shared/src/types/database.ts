@@ -1,767 +1,896 @@
-/**
- * Автогенеровані типи бази даних Supabase (`ses-helper`, схема `public`).
- * Оновлюються після змін схеми БД через Supabase CLI або MCP `generate_typescript_types`.
- */
 export type Json =
   | string
   | number
   | boolean
   | null
   | { [key: string]: Json | undefined }
-  | Json[];
+  | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "17.2";
-  };
+    PostgrestVersion: "17.2"
+  }
   public: {
     Tables: {
       app_page_settings: {
         Row: {
-          created_at: string;
-          page_key: string;
-          settings: Json;
-          updated_at: string;
-          updated_by: string | null;
-        };
-        ComputedFields: never;
+          created_at: string
+          page_key: string
+          settings: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          page_key: string;
-          settings?: Json;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          page_key: string
+          settings?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
         Update: {
-          created_at?: string;
-          page_key?: string;
-          settings?: Json;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          page_key?: string
+          settings?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "app_page_settings_updated_by_fkey";
-            columns: ["updated_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "app_page_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       ekta_service_groups: {
         Row: {
-          created_at: string;
-          created_by: string | null;
-          id: string;
-          is_active: boolean;
-          name: string;
-          sort_order: number;
-          updated_at: string;
-          updated_by: string | null;
-        };
-        ComputedFields: never;
+          created_at: string
+          created_by: string | null
+          id: string
+          is_active: boolean
+          name: string
+          sort_order: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          created_by?: string | null;
-          id?: string;
-          is_active?: boolean;
-          name: string;
-          sort_order?: number;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          sort_order?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
         Update: {
-          created_at?: string;
-          created_by?: string | null;
-          id?: string;
-          is_active?: boolean;
-          name?: string;
-          sort_order?: number;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          sort_order?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "ekta_service_groups_created_by_fkey";
-            columns: ["created_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "ekta_service_groups_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "ekta_service_groups_updated_by_fkey";
-            columns: ["updated_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "ekta_service_groups_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       ekta_services: {
         Row: {
-          created_at: string;
-          created_by: string | null;
-          group_id: string;
-          id: string;
-          is_active: boolean;
-          name: string;
-          price: number;
-          product_code: string;
-          regulation_file_id: string | null;
-          sort_order: number;
-          updated_at: string;
-          updated_by: string | null;
-        };
-        ComputedFields: never;
+          created_at: string
+          created_by: string | null
+          group_id: string
+          id: string
+          is_active: boolean
+          name: string
+          price: number
+          product_code: string
+          regulation_file_id: string | null
+          sort_order: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          created_by?: string | null;
-          group_id: string;
-          id?: string;
-          is_active?: boolean;
-          name: string;
-          price: number;
-          product_code: string;
-          regulation_file_id?: string | null;
-          sort_order?: number;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          group_id: string
+          id?: string
+          is_active?: boolean
+          name: string
+          price: number
+          product_code: string
+          regulation_file_id?: string | null
+          sort_order?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
         Update: {
-          created_at?: string;
-          created_by?: string | null;
-          group_id?: string;
-          id?: string;
-          is_active?: boolean;
-          name?: string;
-          price?: number;
-          product_code?: string;
-          regulation_file_id?: string | null;
-          sort_order?: number;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          group_id?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          price?: number
+          product_code?: string
+          regulation_file_id?: string | null
+          sort_order?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "ekta_services_created_by_fkey";
-            columns: ["created_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "ekta_services_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "ekta_services_group_id_fkey";
-            columns: ["group_id"];
-            isOneToOne: false;
-            referencedRelation: "ekta_service_groups";
-            referencedColumns: ["id"];
+            foreignKeyName: "ekta_services_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "ekta_service_groups"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "ekta_services_regulation_file_id_fkey";
-            columns: ["regulation_file_id"];
-            isOneToOne: false;
-            referencedRelation: "stored_files";
-            referencedColumns: ["id"];
+            foreignKeyName: "ekta_services_regulation_file_id_fkey"
+            columns: ["regulation_file_id"]
+            isOneToOne: false
+            referencedRelation: "stored_files"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "ekta_services_updated_by_fkey";
-            columns: ["updated_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "ekta_services_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       employee_profiles: {
         Row: {
-          birth_date: string | null;
-          created_at: string;
-          first_name: string;
-          hired_at: string | null;
-          last_name: string;
-          phone: string | null;
-          position_id: string | null;
-          profile_id: string;
-          residential_address: string | null;
-          store_id: string | null;
-          updated_at: string;
-        };
-        ComputedFields: never;
+          birth_date: string | null
+          created_at: string
+          first_name: string
+          hired_at: string | null
+          last_name: string
+          phone: string | null
+          position_id: string | null
+          profile_id: string
+          residential_address: string | null
+          store_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
         Insert: {
-          birth_date?: string | null;
-          created_at?: string;
-          first_name?: string;
-          hired_at?: string | null;
-          last_name?: string;
-          phone?: string | null;
-          position_id?: string | null;
-          profile_id: string;
-          residential_address?: string | null;
-          store_id?: string | null;
-          updated_at?: string;
-        };
+          birth_date?: string | null
+          created_at?: string
+          first_name?: string
+          hired_at?: string | null
+          last_name?: string
+          phone?: string | null
+          position_id?: string | null
+          profile_id: string
+          residential_address?: string | null
+          store_id?: string | null
+          updated_at?: string
+        }
         Update: {
-          birth_date?: string | null;
-          created_at?: string;
-          first_name?: string;
-          hired_at?: string | null;
-          last_name?: string;
-          phone?: string | null;
-          position_id?: string | null;
-          profile_id?: string;
-          residential_address?: string | null;
-          store_id?: string | null;
-          updated_at?: string;
-        };
+          birth_date?: string | null
+          created_at?: string
+          first_name?: string
+          hired_at?: string | null
+          last_name?: string
+          phone?: string | null
+          position_id?: string | null
+          profile_id?: string
+          residential_address?: string | null
+          store_id?: string | null
+          updated_at?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "employee_profiles_position_id_fkey";
-            columns: ["position_id"];
-            isOneToOne: false;
-            referencedRelation: "positions";
-            referencedColumns: ["id"];
+            foreignKeyName: "employee_profiles_position_id_fkey"
+            columns: ["position_id"]
+            isOneToOne: false
+            referencedRelation: "positions"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "employee_profiles_profile_id_fkey";
-            columns: ["profile_id"];
-            isOneToOne: true;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "employee_profiles_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "employee_profiles_store_id_fkey";
-            columns: ["store_id"];
-            isOneToOne: false;
-            referencedRelation: "store_profiles";
-            referencedColumns: ["profile_id"];
+            foreignKeyName: "employee_profiles_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
           },
-        ];
-      };
+        ]
+      }
       orders: {
         Row: {
-          created_at: string;
-          employee_id: string;
-          id: string;
-          order_number: string;
-          status: string;
-          store_id: string | null;
-          title: string;
-          updated_at: string;
-        };
-        ComputedFields: never;
+          created_at: string
+          employee_id: string
+          id: string
+          order_number: string
+          status: string
+          store_id: string | null
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          employee_id: string;
-          id?: string;
-          order_number: string;
-          status?: string;
-          store_id?: string | null;
-          title: string;
-          updated_at?: string;
-        };
+          created_at?: string
+          employee_id: string
+          id?: string
+          order_number: string
+          status?: string
+          store_id?: string | null
+          title: string
+          updated_at?: string
+        }
         Update: {
-          created_at?: string;
-          employee_id?: string;
-          id?: string;
-          order_number?: string;
-          status?: string;
-          store_id?: string | null;
-          title?: string;
-          updated_at?: string;
-        };
+          created_at?: string
+          employee_id?: string
+          id?: string
+          order_number?: string
+          status?: string
+          store_id?: string | null
+          title?: string
+          updated_at?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "orders_employee_id_fkey";
-            columns: ["employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employee_profiles";
-            referencedColumns: ["profile_id"];
+            foreignKeyName: "orders_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
           },
           {
-            foreignKeyName: "orders_store_id_fkey";
-            columns: ["store_id"];
-            isOneToOne: false;
-            referencedRelation: "store_profiles";
-            referencedColumns: ["profile_id"];
+            foreignKeyName: "orders_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
           },
-        ];
-      };
+        ]
+      }
       positions: {
         Row: {
-          created_at: string;
-          id: string;
-          name: string;
-          updated_at: string;
-        };
-        ComputedFields: never;
+          created_at: string
+          id: string
+          name: string
+          updated_at: string
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          id?: string;
-          name: string;
-          updated_at?: string;
-        };
+          created_at?: string
+          id?: string
+          name: string
+          updated_at?: string
+        }
         Update: {
-          created_at?: string;
-          id?: string;
-          name?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
+          created_at?: string
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
-          created_at: string;
-          email: string;
-          full_name: string | null;
-          id: string;
-          is_active: boolean;
-          role: string;
-          updated_at: string;
-        };
-        ComputedFields: never;
+          created_at: string
+          email: string
+          full_name: string | null
+          id: string
+          is_active: boolean
+          role: string
+          updated_at: string
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          email: string;
-          full_name?: string | null;
-          id: string;
-          is_active?: boolean;
-          role?: string;
-          updated_at?: string;
-        };
+          created_at?: string
+          email: string
+          full_name?: string | null
+          id: string
+          is_active?: boolean
+          role?: string
+          updated_at?: string
+        }
         Update: {
-          created_at?: string;
-          email?: string;
-          full_name?: string | null;
-          id?: string;
-          is_active?: boolean;
-          role?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
+          created_at?: string
+          email?: string
+          full_name?: string | null
+          id?: string
+          is_active?: boolean
+          role?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      promo_categories: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          sort_order: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      promo_files: {
+        Row: {
+          created_at: string
+          file_id: string
+          id: string
+          promo_id: string
+          sort_order: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          file_id: string
+          id?: string
+          promo_id: string
+          sort_order?: number
+        }
+        Update: {
+          created_at?: string
+          file_id?: string
+          id?: string
+          promo_id?: string
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promo_files_file_id_fkey"
+            columns: ["file_id"]
+            isOneToOne: false
+            referencedRelation: "stored_files"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promo_files_promo_id_fkey"
+            columns: ["promo_id"]
+            isOneToOne: false
+            referencedRelation: "promos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      promos: {
+        Row: {
+          category_id: string | null
+          created_at: string
+          created_by: string | null
+          description: string
+          ends_at: string | null
+          id: string
+          is_active: boolean
+          starts_at: string | null
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          category_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          starts_at?: string | null
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          category_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          starts_at?: string | null
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promos_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "promo_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promos_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promos_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       setup_package_tasks: {
         Row: {
-          created_at: string;
-          package_id: string;
-          task_id: string;
-        };
-        ComputedFields: never;
+          created_at: string
+          package_id: string
+          task_id: string
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          package_id: string;
-          task_id: string;
-        };
+          created_at?: string
+          package_id: string
+          task_id: string
+        }
         Update: {
-          created_at?: string;
-          package_id?: string;
-          task_id?: string;
-        };
+          created_at?: string
+          package_id?: string
+          task_id?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "setup_package_tasks_package_id_fkey";
-            columns: ["package_id"];
-            isOneToOne: false;
-            referencedRelation: "setup_packages";
-            referencedColumns: ["id"];
+            foreignKeyName: "setup_package_tasks_package_id_fkey"
+            columns: ["package_id"]
+            isOneToOne: false
+            referencedRelation: "setup_packages"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "setup_package_tasks_task_id_fkey";
-            columns: ["task_id"];
-            isOneToOne: false;
-            referencedRelation: "setup_tasks";
-            referencedColumns: ["id"];
+            foreignKeyName: "setup_package_tasks_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "setup_tasks"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       setup_packages: {
         Row: {
-          created_at: string;
-          created_by: string | null;
-          id: string;
-          is_active: boolean;
-          name: string;
-          price_label: string;
-          sort_order: number;
-          updated_at: string;
-          updated_by: string | null;
-        };
-        ComputedFields: never;
+          created_at: string
+          created_by: string | null
+          id: string
+          is_active: boolean
+          name: string
+          price_label: string
+          sort_order: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          created_by?: string | null;
-          id?: string;
-          is_active?: boolean;
-          name: string;
-          price_label?: string;
-          sort_order?: number;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          price_label?: string
+          sort_order?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
         Update: {
-          created_at?: string;
-          created_by?: string | null;
-          id?: string;
-          is_active?: boolean;
-          name?: string;
-          price_label?: string;
-          sort_order?: number;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          price_label?: string
+          sort_order?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "setup_packages_created_by_fkey";
-            columns: ["created_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "setup_packages_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "setup_packages_updated_by_fkey";
-            columns: ["updated_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "setup_packages_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       setup_tasks: {
         Row: {
-          created_at: string;
-          created_by: string | null;
-          id: string;
-          instructions: string;
-          is_active: boolean;
-          sort_order: number;
-          title: string;
-          updated_at: string;
-          updated_by: string | null;
-        };
-        ComputedFields: never;
+          created_at: string
+          created_by: string | null
+          id: string
+          instructions: string
+          is_active: boolean
+          sort_order: number
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          created_by?: string | null;
-          id?: string;
-          instructions?: string;
-          is_active?: boolean;
-          sort_order?: number;
-          title: string;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          instructions?: string
+          is_active?: boolean
+          sort_order?: number
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
         Update: {
-          created_at?: string;
-          created_by?: string | null;
-          id?: string;
-          instructions?: string;
-          is_active?: boolean;
-          sort_order?: number;
-          title?: string;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          instructions?: string
+          is_active?: boolean
+          sort_order?: number
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "setup_tasks_created_by_fkey";
-            columns: ["created_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "setup_tasks_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "setup_tasks_updated_by_fkey";
-            columns: ["updated_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "setup_tasks_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       store_profiles: {
         Row: {
-          address: string | null;
-          corporate_phone: string | null;
-          created_at: string;
-          opened_at: string | null;
-          profile_id: string;
-          store_name: string;
-          updated_at: string;
-          work_phone: string | null;
-        };
-        ComputedFields: never;
+          address: string | null
+          corporate_phone: string | null
+          created_at: string
+          opened_at: string | null
+          profile_id: string
+          store_name: string
+          updated_at: string
+          work_phone: string | null
+        }
+        ComputedFields: never
         Insert: {
-          address?: string | null;
-          corporate_phone?: string | null;
-          created_at?: string;
-          opened_at?: string | null;
-          profile_id: string;
-          store_name: string;
-          updated_at?: string;
-          work_phone?: string | null;
-        };
+          address?: string | null
+          corporate_phone?: string | null
+          created_at?: string
+          opened_at?: string | null
+          profile_id: string
+          store_name: string
+          updated_at?: string
+          work_phone?: string | null
+        }
         Update: {
-          address?: string | null;
-          corporate_phone?: string | null;
-          created_at?: string;
-          opened_at?: string | null;
-          profile_id?: string;
-          store_name?: string;
-          updated_at?: string;
-          work_phone?: string | null;
-        };
+          address?: string | null
+          corporate_phone?: string | null
+          created_at?: string
+          opened_at?: string | null
+          profile_id?: string
+          store_name?: string
+          updated_at?: string
+          work_phone?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "store_profiles_profile_id_fkey";
-            columns: ["profile_id"];
-            isOneToOne: true;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "store_profiles_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       stored_files: {
         Row: {
-          created_at: string;
-          id: string;
-          mime_type: string;
-          original_name: string;
-          size_bytes: number;
-          storage_bucket: string;
-          storage_key: string;
-          storage_provider: string;
-          uploaded_by: string | null;
-        };
-        ComputedFields: never;
+          created_at: string
+          id: string
+          mime_type: string
+          original_name: string
+          size_bytes: number
+          storage_bucket: string
+          storage_key: string
+          storage_provider: string
+          uploaded_by: string | null
+        }
+        ComputedFields: never
         Insert: {
-          created_at?: string;
-          id?: string;
-          mime_type: string;
-          original_name: string;
-          size_bytes: number;
-          storage_bucket: string;
-          storage_key: string;
-          storage_provider?: string;
-          uploaded_by?: string | null;
-        };
+          created_at?: string
+          id?: string
+          mime_type: string
+          original_name: string
+          size_bytes: number
+          storage_bucket: string
+          storage_key: string
+          storage_provider?: string
+          uploaded_by?: string | null
+        }
         Update: {
-          created_at?: string;
-          id?: string;
-          mime_type?: string;
-          original_name?: string;
-          size_bytes?: number;
-          storage_bucket?: string;
-          storage_key?: string;
-          storage_provider?: string;
-          uploaded_by?: string | null;
-        };
+          created_at?: string
+          id?: string
+          mime_type?: string
+          original_name?: string
+          size_bytes?: number
+          storage_bucket?: string
+          storage_key?: string
+          storage_provider?: string
+          uploaded_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "stored_files_uploaded_by_fkey";
-            columns: ["uploaded_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "stored_files_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       warranty_price_list_rows: {
         Row: {
-          cells: Json;
-          created_at: string;
-          id: string;
-          row_index: number;
-          search_text: string;
-          updated_at: string;
-          warranty_id: string;
-        };
-        ComputedFields: never;
+          cells: NonNullable<Json>
+          created_at: string
+          id: string
+          row_index: number
+          search_text: string
+          updated_at: string
+          warranty_id: string
+        }
+        ComputedFields: never
         Insert: {
-          cells?: Json;
-          created_at?: string;
-          id?: string;
-          row_index: number;
-          search_text?: string;
-          updated_at?: string;
-          warranty_id: string;
-        };
+          cells?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          row_index: number
+          search_text?: string
+          updated_at?: string
+          warranty_id: string
+        }
         Update: {
-          cells?: Json;
-          created_at?: string;
-          id?: string;
-          row_index?: number;
-          search_text?: string;
-          updated_at?: string;
-          warranty_id?: string;
-        };
+          cells?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          row_index?: number
+          search_text?: string
+          updated_at?: string
+          warranty_id?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "warranty_price_list_rows_warranty_id_fkey";
-            columns: ["warranty_id"];
-            isOneToOne: false;
-            referencedRelation: "warranty_protections";
-            referencedColumns: ["id"];
+            foreignKeyName: "warranty_price_list_rows_warranty_id_fkey"
+            columns: ["warranty_id"]
+            isOneToOne: false
+            referencedRelation: "warranty_protections"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       warranty_price_lists: {
         Row: {
-          columns: Json;
-          created_at: string;
-          row_count: number;
-          sheet_name: string;
-          source_file_name: string;
-          updated_at: string;
-          updated_by: string | null;
-          warranty_id: string;
-        };
-        ComputedFields: never;
+          columns: NonNullable<Json>
+          created_at: string
+          row_count: number
+          sheet_name: string
+          source_file_name: string
+          updated_at: string
+          updated_by: string | null
+          warranty_id: string
+        }
+        ComputedFields: never
         Insert: {
-          columns?: Json;
-          created_at?: string;
-          row_count?: number;
-          sheet_name?: string;
-          source_file_name?: string;
-          updated_at?: string;
-          updated_by?: string | null;
-          warranty_id: string;
-        };
+          columns?: NonNullable<Json>
+          created_at?: string
+          row_count?: number
+          sheet_name?: string
+          source_file_name?: string
+          updated_at?: string
+          updated_by?: string | null
+          warranty_id: string
+        }
         Update: {
-          columns?: Json;
-          created_at?: string;
-          row_count?: number;
-          sheet_name?: string;
-          source_file_name?: string;
-          updated_at?: string;
-          updated_by?: string | null;
-          warranty_id?: string;
-        };
+          columns?: NonNullable<Json>
+          created_at?: string
+          row_count?: number
+          sheet_name?: string
+          source_file_name?: string
+          updated_at?: string
+          updated_by?: string | null
+          warranty_id?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "warranty_price_lists_updated_by_fkey";
-            columns: ["updated_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "warranty_price_lists_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "warranty_price_lists_warranty_id_fkey";
-            columns: ["warranty_id"];
-            isOneToOne: true;
-            referencedRelation: "warranty_protections";
-            referencedColumns: ["id"];
+            foreignKeyName: "warranty_price_lists_warranty_id_fkey"
+            columns: ["warranty_id"]
+            isOneToOne: true
+            referencedRelation: "warranty_protections"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       warranty_protections: {
         Row: {
-          claims_limit: string | null;
-          created_at: string;
-          created_by: string | null;
-          description: string;
-          id: string;
-          is_active: boolean;
-          memo_file_id: string | null;
-          name: string;
-          percent: number | null;
-          pricing_type: string;
-          sort_order: number;
-          term: string | null;
-          updated_at: string;
-          updated_by: string | null;
-        };
-        ComputedFields: never;
+          claims_limit: string | null
+          created_at: string
+          created_by: string | null
+          description: string
+          id: string
+          is_active: boolean
+          memo_file_id: string | null
+          name: string
+          percent: number | null
+          pricing_type: string
+          sort_order: number
+          term: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
         Insert: {
-          claims_limit?: string | null;
-          created_at?: string;
-          created_by?: string | null;
-          description?: string;
-          id?: string;
-          is_active?: boolean;
-          memo_file_id?: string | null;
-          name: string;
-          percent?: number | null;
-          pricing_type?: string;
-          sort_order?: number;
-          term?: string | null;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          claims_limit?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          is_active?: boolean
+          memo_file_id?: string | null
+          name: string
+          percent?: number | null
+          pricing_type?: string
+          sort_order?: number
+          term?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
         Update: {
-          claims_limit?: string | null;
-          created_at?: string;
-          created_by?: string | null;
-          description?: string;
-          id?: string;
-          is_active?: boolean;
-          memo_file_id?: string | null;
-          name?: string;
-          percent?: number | null;
-          pricing_type?: string;
-          sort_order?: number;
-          term?: string | null;
-          updated_at?: string;
-          updated_by?: string | null;
-        };
+          claims_limit?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          is_active?: boolean
+          memo_file_id?: string | null
+          name?: string
+          percent?: number | null
+          pricing_type?: string
+          sort_order?: number
+          term?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "warranty_protections_created_by_fkey";
-            columns: ["created_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "warranty_protections_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "warranty_protections_memo_file_id_fkey";
-            columns: ["memo_file_id"];
-            isOneToOne: false;
-            referencedRelation: "stored_files";
-            referencedColumns: ["id"];
+            foreignKeyName: "warranty_protections_memo_file_id_fkey"
+            columns: ["memo_file_id"]
+            isOneToOne: false
+            referencedRelation: "stored_files"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "warranty_protections_updated_by_fkey";
-            columns: ["updated_by"];
-            isOneToOne: false;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
+            foreignKeyName: "warranty_protections_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
-        ];
-      };
-    };
+        ]
+      }
+    }
     Views: {
-      [_ in never]: never;
-    };
+      [_ in never]: never
+    }
     Functions: {
-      [_ in never]: never;
-    };
+      [_ in never]: never
+    }
     Enums: {
-      [_ in never]: never;
-    };
+      [_ in never]: never
+    }
     CompositeTypes: {
-      [_ in never]: never;
-    };
-  };
-};
+      [_ in never]: never
+    }
+  }
+}
 
-type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">;
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">];
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
-      Row: infer R;
+      Row: infer R
     }
     ? R
     : never
@@ -769,75 +898,99 @@ export type Tables<
         DefaultSchema["Views"])
     ? (DefaultSchema["Tables"] &
         DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
-        Row: infer R;
+        Row: infer R
       }
       ? R
       : never
-    : never;
+    : never
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Insert: infer I;
+      Insert: infer I
     }
     ? I
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Insert: infer I;
+        Insert: infer I
       }
       ? I
       : never
-    : never;
+    : never
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Update: infer U;
+      Update: infer U
     }
     ? U
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Update: infer U;
+        Update: infer U
       }
       ? U
       : never
-    : never;
+    : never
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
-    : never;
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {},
+  },
+} as const
+

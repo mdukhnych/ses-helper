@@ -53,8 +53,18 @@ export const ALLOWED_MEMO_MIME_TYPES = [
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ] as const;
 
+export const ALLOWED_PROMO_FILE_MIME_TYPES = [
+  ...ALLOWED_MEMO_MIME_TYPES,
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+] as const;
+
 export const MEMO_FILE_INPUT_ACCEPT =
   '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,application/pdf,image/png,image/jpeg,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+export const PROMO_FILE_INPUT_ACCEPT =
+  '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xlsx,.xls,.csv,application/pdf,image/png,image/jpeg,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv';
 
 const ALLOWED_MEMO_EXTENSIONS = new Set([
   'pdf',
@@ -66,6 +76,19 @@ const ALLOWED_MEMO_EXTENSIONS = new Set([
   'docx',
 ]);
 
+const ALLOWED_PROMO_EXTENSIONS = new Set([
+  'pdf',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'doc',
+  'docx',
+  'xlsx',
+  'xls',
+  'csv',
+]);
+
 const EXTENSION_TO_MIME: Record<string, string> = {
   pdf: 'application/pdf',
   png: 'image/png',
@@ -74,11 +97,41 @@ const EXTENSION_TO_MIME: Record<string, string> = {
   webp: 'image/webp',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv',
 };
 
 export function isAllowedMemoMimeType(mimeType: string): boolean {
   return (ALLOWED_MEMO_MIME_TYPES as readonly string[]).includes(
     mimeType.trim().toLowerCase()
+  );
+}
+
+export function isAllowedPromoFileMimeType(mimeType: string): boolean {
+  return (ALLOWED_PROMO_FILE_MIME_TYPES as readonly string[]).includes(
+    mimeType.trim().toLowerCase()
+  );
+}
+
+export function isSpreadsheetFile(mimeType: string, fileName?: string): boolean {
+  const normalizedMime = mimeType.trim().toLowerCase();
+  if (
+    normalizedMime ===
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    normalizedMime === 'application/vnd.ms-excel' ||
+    normalizedMime === 'text/csv'
+  ) {
+    return true;
+  }
+  if (!fileName) {
+    return false;
+  }
+  const lowerName = fileName.trim().toLowerCase();
+  return (
+    lowerName.endsWith('.xlsx') ||
+    lowerName.endsWith('.xls') ||
+    lowerName.endsWith('.csv')
   );
 }
 
@@ -89,6 +142,23 @@ export function resolveMemoMimeType(fileName: string, rawMimeType: string): stri
   }
 
   const ext = extractSafeFileExtension(fileName);
+  if (ext && ext in EXTENSION_TO_MIME) {
+    return EXTENSION_TO_MIME[ext];
+  }
+
+  return null;
+}
+
+export function resolvePromoFileMimeType(
+  fileName: string,
+  rawMimeType: string
+): string | null {
+  const normalizedMime = rawMimeType.trim().toLowerCase();
+  if (isAllowedPromoFileMimeType(normalizedMime)) {
+    return normalizedMime;
+  }
+
+  const ext = extractSafePromoFileExtension(fileName);
   if (ext && ext in EXTENSION_TO_MIME) {
     return EXTENSION_TO_MIME[ext];
   }
@@ -109,6 +179,19 @@ export function extractSafeFileExtension(fileName: string): string | null {
   return ext;
 }
 
+export function extractSafePromoFileExtension(fileName: string): string | null {
+  const cleanName = fileName.trim();
+  const lastDot = cleanName.lastIndexOf('.');
+  if (lastDot <= 0 || lastDot === cleanName.length - 1) {
+    return null;
+  }
+  const ext = cleanName.slice(lastDot + 1).toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!ext || !ALLOWED_PROMO_EXTENSIONS.has(ext)) {
+    return null;
+  }
+  return ext;
+}
+
 export function buildWarrantyMemoStorageKey(fileName: string, uniqueId: string): string {
   const ext = extractSafeFileExtension(fileName) ?? 'bin';
   const safeId = uniqueId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -119,6 +202,12 @@ export function buildEktaRegulationStorageKey(fileName: string, uniqueId: string
   const ext = extractSafeFileExtension(fileName) ?? 'bin';
   const safeId = uniqueId.replace(/[^a-zA-Z0-9_-]/g, '');
   return `ekta-regulations/${safeId}.${ext}`;
+}
+
+export function buildPromoFileStorageKey(fileName: string, uniqueId: string): string {
+  const ext = extractSafePromoFileExtension(fileName) ?? 'bin';
+  const safeId = uniqueId.replace(/[^a-zA-Z0-9_-]/g, '');
+  return `promos/${safeId}.${ext}`;
 }
 
 export function formatFileSize(bytes: number): string {

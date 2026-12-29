@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { AppSelect } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { createUserAction, type AdminActionState } from "./actions";
 
@@ -91,20 +92,17 @@ export function CreateUserForm({
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
               <Label htmlFor="create-role">Роль *</Label>
-              <select
+              <AppSelect
                 id="create-role"
                 name="role"
                 value={role}
-                onChange={(event) => setRole(event.target.value as UserRole)}
+                onValueChange={(next) => setRole(next as UserRole)}
                 disabled={disabled}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {USER_ROLES.map((item) => (
-                  <option key={item} value={item}>
-                    {USER_ROLE_LABELS[item]}
-                  </option>
-                ))}
-              </select>
+                options={USER_ROLES.map((item) => ({
+                  value: item,
+                  label: USER_ROLE_LABELS[item],
+                }))}
+              />
             </div>
 
             <div className="space-y-2">
@@ -275,38 +273,36 @@ export function CreateUserForm({
 
                 <div className="space-y-2">
                   <Label htmlFor="create-store">Магазин (місце роботи)</Label>
-                  <select
+                  <AppSelect
                     id="create-store"
                     name="storeId"
                     defaultValue=""
                     disabled={disabled}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <option value="">Без прив&apos;язки до магазину</option>
-                    {stores.map((store) => (
-                      <option key={store.id} value={store.id}>
-                        {store.storeName} ({store.email})
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "", label: "Без прив'язки до магазину" },
+                      ...stores.map((store) => ({
+                        value: store.id,
+                        label: `${store.storeName} (${store.email})`,
+                      })),
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="create-position">Посада</Label>
-                  <select
+                  <AppSelect
                     id="create-position"
                     name="positionId"
                     defaultValue=""
                     disabled={disabled}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <option value="">Не вказано</option>
-                    {positions.map((position) => (
-                      <option key={position.id} value={position.id}>
-                        {position.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "", label: "Не вказано" },
+                      ...positions.map((position) => ({
+                        value: position.id,
+                        label: position.name,
+                      })),
+                    ]}
+                  />
                   {positions.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
                       Спочатку додайте посади через кнопку «Посади» вгорі.

@@ -51,6 +51,7 @@ import {
 import {
   FilePreviewModal,
   FileViewerDialog,
+  PdfSettingsSection,
   type PreviewFileSource,
 } from "@/components/files/file-viewer-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -1166,49 +1167,51 @@ export function WarrantyView({
         onOpenChange={handleBookletOpenChange}
         source={bookletSource}
         heading={`Буклет: ${pageTitle} (${bookletFormat.toUpperCase()})`}
-        headerActions={
-          <div
-            role="group"
-            aria-label="Формат PDF-буклета"
-            className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5"
-          >
-            <button
-              type="button"
-              disabled={isGeneratingPdf}
-              onClick={() => handleSwitchBookletFormat("a4")}
-              aria-pressed={bookletFormat === "a4"}
-              title="A4 альбомний (1 буклет на лист)"
-              className={cn(
-                "inline-flex h-6 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                bookletFormat === "a4"
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
+        isUpdating={isGeneratingPdf}
+        sidePanel={
+          <PdfSettingsSection label="Формат буклета">
+            <div
+              role="group"
+              aria-label="Формат PDF-буклета"
+              className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
             >
-              {isGeneratingPdf && bookletFormat !== "a4" ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : null}
-              <span>A4</span>
-            </button>
-            <button
-              type="button"
-              disabled={isGeneratingPdf}
-              onClick={() => handleSwitchBookletFormat("a5")}
-              aria-pressed={bookletFormat === "a5"}
-              title="A5 (2 буклети на вертикальному A4, під двосторонній друк)"
-              className={cn(
-                "inline-flex h-6 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                bookletFormat === "a5"
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {isGeneratingPdf && bookletFormat !== "a5" ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : null}
-              <span>A5</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                disabled={isGeneratingPdf}
+                onClick={() => handleSwitchBookletFormat("a4")}
+                aria-pressed={bookletFormat === "a4"}
+                title="A4 альбомний (1 буклет на лист)"
+                className={cn(
+                  "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                  bookletFormat === "a4"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                A4
+              </button>
+              <button
+                type="button"
+                disabled={isGeneratingPdf}
+                onClick={() => handleSwitchBookletFormat("a5")}
+                aria-pressed={bookletFormat === "a5"}
+                title="A5 (2 буклети на вертикальному A4, під двосторонній друк)"
+                className={cn(
+                  "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                  bookletFormat === "a5"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                A5 (2 шт.)
+              </button>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {bookletFormat === "a4"
+                ? "Повнорозмірний альбомний аркуш A4 (1 буклет на лист)."
+                : "2 копії формату A5 на вертикальному A4 із лінією розрізу — зручно для двостороннього друку."}
+            </p>
+          </PdfSettingsSection>
         }
       />
     </div>

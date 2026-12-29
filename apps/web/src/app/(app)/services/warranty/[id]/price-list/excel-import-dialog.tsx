@@ -20,6 +20,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import {
   importWarrantyPriceListAction,
   type PriceListActionState,
@@ -339,21 +340,21 @@ export function ExcelImportDialog({
                     >
                       Аркуш:
                     </Label>
-                    <select
+                    <AppSelect
                       id="excel-sheet-select"
-                      value={selectedSheetIndex}
+                      size="sm"
+                      value={String(selectedSheetIndex)}
                       disabled={isSaving}
-                      onChange={(event) =>
-                        setSelectedSheetIndex(Number(event.target.value))
+                      onValueChange={(next) =>
+                        setSelectedSheetIndex(Number(next))
                       }
-                      className="h-8 rounded-md border border-input bg-background px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {workbook.sheets.map((sheet, idx) => (
-                        <option key={`${sheet.sheetName}-${idx}`} value={idx}>
-                          {sheet.sheetName} ({sheet.rows.length})
-                        </option>
-                      ))}
-                    </select>
+                      className="w-44"
+                      options={workbook.sheets.map((sheet, idx) => ({
+                        value: String(idx),
+                        label: sheet.sheetName,
+                        hint: String(sheet.rows.length),
+                      }))}
+                    />
                   </div>
                 ) : null}
               </div>

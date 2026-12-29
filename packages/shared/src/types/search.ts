@@ -8,6 +8,7 @@ export type GlobalSearchCategory =
   | "warranty_price_list"
   | "setup"
   | "ekta"
+  | "promos"
   | "users";
 
 export interface GlobalSearchResultItem {

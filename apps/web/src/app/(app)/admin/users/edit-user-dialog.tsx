@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { AppSelect } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { updateUserProfileAction, type AdminActionState } from "./actions";
 import type { StoreOption } from "./create-user-form";
@@ -182,20 +183,17 @@ function EditUserForm({
           {isCurrentUser ? (
             <input type="hidden" name="role" value={role} />
           ) : null}
-          <select
+          <AppSelect
             id={`edit-role-${profile.id}`}
             name={isCurrentUser ? undefined : "role"}
             value={role}
-            onChange={(event) => setRole(event.target.value as UserRole)}
+            onValueChange={(next) => setRole(next as UserRole)}
             disabled={disabled || isCurrentUser}
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {USER_ROLES.map((item) => (
-              <option key={item} value={item}>
-                {USER_ROLE_LABELS[item]}
-              </option>
-            ))}
-          </select>
+            options={USER_ROLES.map((item) => ({
+              value: item,
+              label: USER_ROLE_LABELS[item],
+            }))}
+          />
           {isCurrentUser ? (
             <p className="text-xs text-muted-foreground">
               Власну роль адміністратора змінити неможливо.
@@ -358,42 +356,40 @@ function EditUserForm({
             <Label htmlFor={`edit-store-${profile.id}`}>
               Магазин (місце роботи)
             </Label>
-            <select
+            <AppSelect
               id={`edit-store-${profile.id}`}
               name="storeId"
               value={storeId}
-              onChange={(event) => setStoreId(event.target.value)}
+              onValueChange={setStoreId}
               disabled={disabled}
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <option value="">Без прив&apos;язки до магазину</option>
-              {stores
-                .filter((store) => store.id !== profile.id)
-                .map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.storeName} ({store.email})
-                  </option>
-                ))}
-            </select>
+              options={[
+                { value: "", label: "Без прив'язки до магазину" },
+                ...stores
+                  .filter((store) => store.id !== profile.id)
+                  .map((store) => ({
+                    value: store.id,
+                    label: `${store.storeName} (${store.email})`,
+                  })),
+              ]}
+            />
           </div>
 
           <div className="space-y-2">
             <Label htmlFor={`edit-position-${profile.id}`}>Посада</Label>
-            <select
+            <AppSelect
               id={`edit-position-${profile.id}`}
               name="positionId"
               value={positionId}
-              onChange={(event) => setPositionId(event.target.value)}
+              onValueChange={setPositionId}
               disabled={disabled}
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <option value="">Не вказано</option>
-              {positions.map((position) => (
-                <option key={position.id} value={position.id}>
-                  {position.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "Не вказано" },
+                ...positions.map((position) => ({
+                  value: position.id,
+                  label: position.name,
+                })),
+              ]}
+            />
           </div>
 
           <div className="space-y-2">

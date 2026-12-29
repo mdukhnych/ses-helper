@@ -46,6 +46,7 @@ import {
 } from "@ses-helper/shared";
 import {
   FilePreviewModal,
+  PdfSettingsSection,
   type PreviewFileSource,
 } from "@/components/files/file-viewer-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -66,6 +67,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { AppSelect } from "@/components/ui/select";
 import { generateEktaPriceListPdf } from "@/lib/pdf/ekta-pricelist-pdf";
 import { cn } from "@/lib/utils";
 import {
@@ -1563,105 +1565,114 @@ export function EktaView({
         onOpenChange={handlePdfOpenChange}
         source={pdfSource}
         heading={pdfHeading}
-        headerActions={
+        isUpdating={isGeneratingPdf}
+        sidePanel={
           <>
-            {isGeneratingPdf ? (
-              <Loader2
-                className="h-3.5 w-3.5 animate-spin text-muted-foreground"
-                aria-label="Оновлення PDF"
+            <PdfSettingsSection label="Обсяг прайс-листа">
+              <AppSelect
+                ariaLabel="Обсяг прайс-листа"
+                size="sm"
+                disabled={isGeneratingPdf}
+                value={selectedPdfGroup ? selectedPdfGroup.id : "all"}
+                onValueChange={handleChangePdfScope}
+                className="w-full bg-muted/40 font-medium"
+                options={[
+                  { value: "all", label: "Усі групи" },
+                  ...activeGroupsWithServices.map((grp) => ({
+                    value: grp.id,
+                    label: grp.name,
+                  })),
+                ]}
               />
-            ) : null}
+            </PdfSettingsSection>
 
-            <select
-              aria-label="Обсяг прайс-листа"
-              disabled={isGeneratingPdf}
-              value={selectedPdfGroup ? selectedPdfGroup.id : "all"}
-              onChange={(event) => handleChangePdfScope(event.target.value)}
-              className="h-7 max-w-44 rounded-md border border-border bg-muted/50 px-2 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-            >
-              <option value="all">Усі групи</option>
-              {activeGroupsWithServices.map((grp) => (
-                <option key={grp.id} value={grp.id}>
-                  {grp.name}
-                </option>
-              ))}
-            </select>
+            <PdfSettingsSection label="Аркуш">
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <span className="text-xs text-muted-foreground">Формат</span>
+                  <div
+                    role="group"
+                    aria-label="Формат аркуша"
+                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      disabled={isGeneratingPdf}
+                      onClick={() => handleChangePdfFormat("a4")}
+                      aria-pressed={pdfOptions.format === "a4"}
+                      title="Формат A4 (1 сторінка на аркуш)"
+                      className={cn(
+                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                        pdfOptions.format === "a4"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      A4
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isGeneratingPdf}
+                      onClick={() => handleChangePdfFormat("a5")}
+                      aria-pressed={pdfOptions.format === "a5"}
+                      title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
+                      className={cn(
+                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                        pdfOptions.format === "a5"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      A5 (2 шт.)
+                    </button>
+                  </div>
+                </div>
 
-            <div
-              role="group"
-              aria-label="Формат аркуша"
-              className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5"
-            >
-              <button
-                type="button"
-                disabled={isGeneratingPdf}
-                onClick={() => handleChangePdfFormat("a4")}
-                aria-pressed={pdfOptions.format === "a4"}
-                title="Формат A4 (1 сторінка на аркуш)"
-                className={cn(
-                  "inline-flex h-6 items-center rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                  pdfOptions.format === "a4"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                A4
-              </button>
-              <button
-                type="button"
-                disabled={isGeneratingPdf}
-                onClick={() => handleChangePdfFormat("a5")}
-                aria-pressed={pdfOptions.format === "a5"}
-                title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
-                className={cn(
-                  "inline-flex h-6 items-center rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                  pdfOptions.format === "a5"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                A5
-              </button>
-            </div>
-
-            <div
-              role="group"
-              aria-label="Орієнтація сторінки"
-              className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5"
-            >
-              <button
-                type="button"
-                disabled={isGeneratingPdf}
-                onClick={() => handleChangePdfOrientation("portrait")}
-                aria-pressed={pdfOptions.orientation === "portrait"}
-                title="Книжкова орієнтація"
-                className={cn(
-                  "inline-flex h-6 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                  pdfOptions.orientation === "portrait"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <RectangleVertical className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Книжкова</span>
-              </button>
-              <button
-                type="button"
-                disabled={isGeneratingPdf}
-                onClick={() => handleChangePdfOrientation("landscape")}
-                aria-pressed={pdfOptions.orientation === "landscape"}
-                title="Альбомна орієнтація"
-                className={cn(
-                  "inline-flex h-6 items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                  pdfOptions.orientation === "landscape"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <RectangleHorizontal className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Альбомна</span>
-              </button>
-            </div>
+                <div className="space-y-1">
+                  <span className="text-xs text-muted-foreground">
+                    Орієнтація
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Орієнтація сторінки"
+                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      disabled={isGeneratingPdf}
+                      onClick={() => handleChangePdfOrientation("portrait")}
+                      aria-pressed={pdfOptions.orientation === "portrait"}
+                      title="Книжкова орієнтація"
+                      className={cn(
+                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                        pdfOptions.orientation === "portrait"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <RectangleVertical className="h-3.5 w-3.5" />
+                      <span>Книжкова</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isGeneratingPdf}
+                      onClick={() => handleChangePdfOrientation("landscape")}
+                      aria-pressed={pdfOptions.orientation === "landscape"}
+                      title="Альбомна орієнтація"
+                      className={cn(
+                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                        pdfOptions.orientation === "landscape"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <RectangleHorizontal className="h-3.5 w-3.5" />
+                      <span>Альбомна</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </PdfSettingsSection>
           </>
         }
       />

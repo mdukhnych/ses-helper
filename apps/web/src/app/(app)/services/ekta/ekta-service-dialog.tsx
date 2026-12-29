@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { createWebStorageProvider } from "@/lib/supabase/storage";
 import {
   createEktaServiceAction,
@@ -252,21 +253,17 @@ function EktaServiceFormBody({
 
       <div className="space-y-1.5">
         <Label htmlFor="ekta-service-group">Група сервісів *</Label>
-        <select
+        <AppSelect
           id="ekta-service-group"
           name="groupId"
-          required
           disabled={isPending}
           value={groupId}
-          onChange={(event) => setGroupId(event.target.value)}
-          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-[border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {groups.map((grp) => (
-            <option key={grp.id} value={grp.id}>
-              {grp.name}
-            </option>
-          ))}
-        </select>
+          onValueChange={setGroupId}
+          options={groups.map((grp) => ({
+            value: grp.id,
+            label: grp.name,
+          }))}
+        />
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

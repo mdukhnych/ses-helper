@@ -106,7 +106,7 @@ export async function saveNavigationCustomizationAction(
   const { error } = await supabase.from("app_page_settings").upsert(
     {
       page_key: NAVIGATION_SETTINGS_KEY,
-      settings: { items: sanitizedItems } as unknown as Json,
+      settings: { items: sanitizedItems } as unknown as NonNullable<Json>,
       updated_by: admin.id,
     },
     { onConflict: "page_key" }
