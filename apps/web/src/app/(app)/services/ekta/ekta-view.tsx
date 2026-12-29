@@ -88,6 +88,7 @@ const INITIAL_STATE: EktaActionState = { status: "idle", message: null };
 interface EktaViewProps {
   groups: EktaServiceGroup[];
   isAdmin: boolean;
+  allowPdfExport: boolean;
   pageTitle: string;
   isSectionHidden?: boolean;
 }
@@ -626,6 +627,7 @@ interface GroupAccordionProps {
   onToggleOpen: () => void;
   searchTokens: string[];
   isAdmin: boolean;
+  allowPdfExport: boolean;
   canDragGroup: boolean;
   canDragServices: boolean;
   isGeneratingPdf: boolean;
@@ -647,6 +649,7 @@ function GroupAccordionCard({
   onToggleOpen,
   searchTokens,
   isAdmin,
+  allowPdfExport,
   canDragGroup,
   canDragServices,
   isGeneratingPdf,
@@ -674,7 +677,8 @@ function GroupAccordionCard({
     [group.services]
   );
 
-  const canExportGroupPdf = group.isActive && activeServicesCount > 0;
+  const canExportGroupPdf =
+    allowPdfExport && group.isActive && activeServicesCount > 0;
 
   const handleToggleGroupActive = async () => {
     if (isBusy) return;
@@ -1022,6 +1026,7 @@ function SortableGroupAccordionCard(
 export function EktaView({
   groups,
   isAdmin,
+  allowPdfExport,
   pageTitle,
   isSectionHidden = false,
 }: EktaViewProps) {
@@ -1352,44 +1357,48 @@ export function EktaView({
           ) : null}
         </div>
 
-        <div className="flex max-w-full flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="bg-card"
-            disabled={!canGeneratePdf || isGeneratingPdf}
-            onClick={handleOpenAllPdf}
-            title={
-              !canGeneratePdf
-                ? "Додайте хоча б одну активну групу з послугами для генерації PDF"
-                : "Згенерувати PDF-прайс по всіх активних сервісах"
-            }
-          >
-            {isGeneratingPdf ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileDown className="h-3.5 w-3.5" />
-            )}
-            <span>Згенерувати PDF</span>
-          </Button>
-
-          {isAdmin ? (
-            <>
-              <ClearAllEktaDialog
-                groupsCount={optimisticGroups.length}
-                servicesCount={totalServicesCount}
-                onFeedback={setFeedback}
-              />
-              <EktaGroupDialog
-                mode="create"
-                onSuccess={(message) =>
-                  setFeedback({ status: "success", message })
+        {allowPdfExport || isAdmin ? (
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            {allowPdfExport ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-card"
+                disabled={!canGeneratePdf || isGeneratingPdf}
+                onClick={handleOpenAllPdf}
+                title={
+                  !canGeneratePdf
+                    ? "Додайте хоча б одну активну групу з послугами для генерації PDF"
+                    : "Згенерувати PDF-прайс по всіх активних сервісах"
                 }
-              />
-            </>
-          ) : null}
-        </div>
+              >
+                {isGeneratingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="h-3.5 w-3.5" />
+                )}
+                <span>Згенерувати PDF</span>
+              </Button>
+            ) : null}
+
+            {isAdmin ? (
+              <>
+                <ClearAllEktaDialog
+                  groupsCount={optimisticGroups.length}
+                  servicesCount={totalServicesCount}
+                  onFeedback={setFeedback}
+                />
+                <EktaGroupDialog
+                  mode="create"
+                  onSuccess={(message) =>
+                    setFeedback({ status: "success", message })
+                  }
+                />
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section
@@ -1503,6 +1512,7 @@ export function EktaView({
                   onToggleOpen={() => toggleGroupOpen(group.id)}
                   searchTokens={searchTokens}
                   isAdmin
+                  allowPdfExport={allowPdfExport}
                   canDragGroup={canDrag}
                   canDragServices={canDrag}
                   isGeneratingPdf={isGeneratingPdf}
@@ -1529,6 +1539,7 @@ export function EktaView({
               onToggleOpen={() => toggleGroupOpen(group.id)}
               searchTokens={searchTokens}
               isAdmin={false}
+              allowPdfExport={allowPdfExport}
               canDragGroup={false}
               canDragServices={false}
               isGeneratingPdf={isGeneratingPdf}
@@ -1560,122 +1571,126 @@ export function EktaView({
       />
 
       {/* Переглядач згенерованого PDF-прайс-листа */}
-      <FilePreviewModal
-        open={pdfOpen}
-        onOpenChange={handlePdfOpenChange}
-        source={pdfSource}
-        heading={pdfHeading}
-        isUpdating={isGeneratingPdf}
-        sidePanel={
-          <>
-            <PdfSettingsSection label="Обсяг прайс-листа">
-              <AppSelect
-                ariaLabel="Обсяг прайс-листа"
-                size="sm"
-                disabled={isGeneratingPdf}
-                value={selectedPdfGroup ? selectedPdfGroup.id : "all"}
-                onValueChange={handleChangePdfScope}
-                className="w-full bg-muted/40 font-medium"
-                options={[
-                  { value: "all", label: "Усі групи" },
-                  ...activeGroupsWithServices.map((grp) => ({
-                    value: grp.id,
-                    label: grp.name,
-                  })),
-                ]}
-              />
-            </PdfSettingsSection>
+      {allowPdfExport ? (
+        <FilePreviewModal
+          open={pdfOpen}
+          onOpenChange={handlePdfOpenChange}
+          source={pdfSource}
+          heading={pdfHeading}
+          isUpdating={isGeneratingPdf}
+          sidePanel={
+            <>
+              <PdfSettingsSection label="Обсяг прайс-листа">
+                <AppSelect
+                  ariaLabel="Обсяг прайс-листа"
+                  size="sm"
+                  disabled={isGeneratingPdf}
+                  value={selectedPdfGroup ? selectedPdfGroup.id : "all"}
+                  onValueChange={handleChangePdfScope}
+                  className="w-full bg-muted/40 font-medium"
+                  options={[
+                    { value: "all", label: "Усі групи" },
+                    ...activeGroupsWithServices.map((grp) => ({
+                      value: grp.id,
+                      label: grp.name,
+                    })),
+                  ]}
+                />
+              </PdfSettingsSection>
 
-            <PdfSettingsSection label="Аркуш">
-              <div className="space-y-2">
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground">Формат</span>
-                  <div
-                    role="group"
-                    aria-label="Формат аркуша"
-                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-                  >
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfFormat("a4")}
-                      aria-pressed={pdfOptions.format === "a4"}
-                      title="Формат A4 (1 сторінка на аркуш)"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.format === "a4"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
+              <PdfSettingsSection label="Аркуш">
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      Формат
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Формат аркуша"
+                      className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
                     >
-                      A4
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfFormat("a5")}
-                      aria-pressed={pdfOptions.format === "a5"}
-                      title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.format === "a5"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfFormat("a4")}
+                        aria-pressed={pdfOptions.format === "a4"}
+                        title="Формат A4 (1 сторінка на аркуш)"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.format === "a4"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        A4
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfFormat("a5")}
+                        aria-pressed={pdfOptions.format === "a5"}
+                        title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.format === "a5"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        A5 (2 шт.)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      Орієнтація
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Орієнтація сторінки"
+                      className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
                     >
-                      A5 (2 шт.)
-                    </button>
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfOrientation("portrait")}
+                        aria-pressed={pdfOptions.orientation === "portrait"}
+                        title="Книжкова орієнтація"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.orientation === "portrait"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <RectangleVertical className="h-3.5 w-3.5" />
+                        <span>Книжкова</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfOrientation("landscape")}
+                        aria-pressed={pdfOptions.orientation === "landscape"}
+                        title="Альбомна орієнтація"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.orientation === "landscape"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <RectangleHorizontal className="h-3.5 w-3.5" />
+                        <span>Альбомна</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground">
-                    Орієнтація
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Орієнтація сторінки"
-                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-                  >
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfOrientation("portrait")}
-                      aria-pressed={pdfOptions.orientation === "portrait"}
-                      title="Книжкова орієнтація"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.orientation === "portrait"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <RectangleVertical className="h-3.5 w-3.5" />
-                      <span>Книжкова</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfOrientation("landscape")}
-                      aria-pressed={pdfOptions.orientation === "landscape"}
-                      title="Альбомна орієнтація"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.orientation === "landscape"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <RectangleHorizontal className="h-3.5 w-3.5" />
-                      <span>Альбомна</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </PdfSettingsSection>
-          </>
-        }
-      />
+              </PdfSettingsSection>
+            </>
+          }
+        />
+      ) : null}
     </div>
   );
 }

@@ -90,6 +90,7 @@ interface PromosViewProps {
   categories: PromoCategory[];
   todayIso: string;
   isAdmin: boolean;
+  allowPdfExport: boolean;
   pageTitle: string;
   isSectionHidden?: boolean;
 }
@@ -793,6 +794,7 @@ export function PromosView({
   categories,
   todayIso,
   isAdmin,
+  allowPdfExport,
   pageTitle,
   isSectionHidden = false,
 }: PromosViewProps) {
@@ -1229,50 +1231,54 @@ export function PromosView({
           ) : null}
         </div>
 
-        <div className="flex max-w-full flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="bg-card"
-            disabled={!canGeneratePdf || isGeneratingPdf}
-            onClick={handleOpenPdf}
-            title={
-              !canGeneratePdf
-                ? "Немає видимих акцій для генерації PDF"
-                : "Згенерувати компактний PDF-аркуш по акціях"
-            }
-          >
-            {isGeneratingPdf ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileDown className="h-3.5 w-3.5" />
-            )}
-            <span>Згенерувати PDF</span>
-          </Button>
-
-          {isAdmin ? (
-            <>
-              <ManagePromoCategoriesDialog
-                categories={categories}
-                promoCountByCategoryId={promoCountByCategoryId}
-                onFeedback={setFeedback}
-              />
-              <ClearFilteredPromosDialog
-                promosToDelete={filteredEntries.map((entry) => entry.promo)}
-                filterSummary={filterSummary}
-                onFeedback={setFeedback}
-              />
-              <PromoFormDialog
-                mode="create"
-                categories={categories}
-                onSuccess={(message) =>
-                  setFeedback({ status: "success", message })
+        {allowPdfExport || isAdmin ? (
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            {allowPdfExport ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-card"
+                disabled={!canGeneratePdf || isGeneratingPdf}
+                onClick={handleOpenPdf}
+                title={
+                  !canGeneratePdf
+                    ? "Немає видимих акцій для генерації PDF"
+                    : "Згенерувати компактний PDF-аркуш по акціях"
                 }
-              />
-            </>
-          ) : null}
-        </div>
+              >
+                {isGeneratingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="h-3.5 w-3.5" />
+                )}
+                <span>Згенерувати PDF</span>
+              </Button>
+            ) : null}
+
+            {isAdmin ? (
+              <>
+                <ManagePromoCategoriesDialog
+                  categories={categories}
+                  promoCountByCategoryId={promoCountByCategoryId}
+                  onFeedback={setFeedback}
+                />
+                <ClearFilteredPromosDialog
+                  promosToDelete={filteredEntries.map((entry) => entry.promo)}
+                  filterSummary={filterSummary}
+                  onFeedback={setFeedback}
+                />
+                <PromoFormDialog
+                  mode="create"
+                  categories={categories}
+                  onSuccess={(message) =>
+                    setFeedback({ status: "success", message })
+                  }
+                />
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {/* Панель статусів, пошуку, категорій та сортування */}
@@ -1491,255 +1497,261 @@ export function PromosView({
       />
 
       {/* Вбудований переглядач згенерованого PDF по акціях */}
-      <FilePreviewModal
-        open={pdfOpen}
-        onOpenChange={handlePdfOpenChange}
-        source={pdfSource}
-        heading={pdfHeading}
-        isUpdating={isGeneratingPdf}
-        sidePanel={
-          <>
-            <PdfSettingsSection label="Вибірка акцій">
-              <div
-                role="group"
-                aria-label="Обсяг акцій у PDF"
-                className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-              >
-                <button
-                  type="button"
-                  disabled={isGeneratingPdf || activeVisiblePromos.length === 0}
-                  onClick={() => handleChangePdfScope("active")}
-                  aria-pressed={pdfOptions.scope === "active"}
-                  title={`Усі активні акції (${activeVisiblePromos.length})`}
-                  className={cn(
-                    "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-50",
-                    pdfOptions.scope === "active"
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
+      {allowPdfExport ? (
+        <FilePreviewModal
+          open={pdfOpen}
+          onOpenChange={handlePdfOpenChange}
+          source={pdfSource}
+          heading={pdfHeading}
+          isUpdating={isGeneratingPdf}
+          sidePanel={
+            <>
+              <PdfSettingsSection label="Вибірка акцій">
+                <div
+                  role="group"
+                  aria-label="Обсяг акцій у PDF"
+                  className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
                 >
-                  <span>Активні</span>
-                  <span className="text-[11px] tabular-nums opacity-70">
-                    ({activeVisiblePromos.length})
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    isGeneratingPdf || filteredVisiblePromos.length === 0
-                  }
-                  onClick={() => handleChangePdfScope("filtered")}
-                  aria-pressed={pdfOptions.scope === "filtered"}
-                  title={`За поточним фільтром: ${filterSummary} (${filteredVisiblePromos.length})`}
-                  className={cn(
-                    "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-50",
-                    pdfOptions.scope === "filtered"
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <span>Фільтр</span>
-                  <span className="text-[11px] tabular-nums opacity-70">
-                    ({filteredVisiblePromos.length})
-                  </span>
-                </button>
-              </div>
-            </PdfSettingsSection>
-
-            <PdfSettingsSection label="Аркуш і сітка">
-              <div className="space-y-2">
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground">Формат</span>
-                  <div
-                    role="group"
-                    aria-label="Формат аркуша"
-                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
+                  <button
+                    type="button"
+                    disabled={
+                      isGeneratingPdf || activeVisiblePromos.length === 0
+                    }
+                    onClick={() => handleChangePdfScope("active")}
+                    aria-pressed={pdfOptions.scope === "active"}
+                    title={`Усі активні акції (${activeVisiblePromos.length})`}
+                    className={cn(
+                      "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-50",
+                      pdfOptions.scope === "active"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
                   >
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfFormat("a4")}
-                      aria-pressed={pdfOptions.format === "a4"}
-                      title="Формат A4 (1 сторінка на аркуш)"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.format === "a4"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      A4
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfFormat("a5")}
-                      aria-pressed={pdfOptions.format === "a5"}
-                      title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.format === "a5"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      A5 (2 шт.)
-                    </button>
-                  </div>
+                    <span>Активні</span>
+                    <span className="text-[11px] tabular-nums opacity-70">
+                      ({activeVisiblePromos.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      isGeneratingPdf || filteredVisiblePromos.length === 0
+                    }
+                    onClick={() => handleChangePdfScope("filtered")}
+                    aria-pressed={pdfOptions.scope === "filtered"}
+                    title={`За поточним фільтром: ${filterSummary} (${filteredVisiblePromos.length})`}
+                    className={cn(
+                      "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-50",
+                      pdfOptions.scope === "filtered"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <span>Фільтр</span>
+                    <span className="text-[11px] tabular-nums opacity-70">
+                      ({filteredVisiblePromos.length})
+                    </span>
+                  </button>
                 </div>
+              </PdfSettingsSection>
 
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground">
-                    Орієнтація
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Орієнтація сторінки"
-                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-                  >
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfOrientation("portrait")}
-                      aria-pressed={pdfOptions.orientation === "portrait"}
-                      title="Книжкова орієнтація"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.orientation === "portrait"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
+              <PdfSettingsSection label="Аркуш і сітка">
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      Формат
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Формат аркуша"
+                      className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
                     >
-                      <RectangleVertical className="h-3.5 w-3.5" />
-                      <span>Книжкова</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfOrientation("landscape")}
-                      aria-pressed={pdfOptions.orientation === "landscape"}
-                      title="Альбомна орієнтація"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.orientation === "landscape"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <RectangleHorizontal className="h-3.5 w-3.5" />
-                      <span>Альбомна</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                    <Columns3 className="h-3 w-3" />
-                    <span>Колонки карток</span>
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Кількість колонок у PDF"
-                    className="grid w-full grid-cols-3 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-                  >
-                    {PROMO_PDF_COLUMNS.map((colCount) => (
                       <button
-                        key={colCount}
                         type="button"
                         disabled={isGeneratingPdf}
-                        onClick={() => handleChangePdfColumns(colCount)}
-                        aria-pressed={pdfOptions.columns === colCount}
-                        title={
-                          colCount === 1
-                            ? "1 колонка на всю ширину"
-                            : `${colCount} колонки (щільна розкладка)`
-                        }
+                        onClick={() => handleChangePdfFormat("a4")}
+                        aria-pressed={pdfOptions.format === "a4"}
+                        title="Формат A4 (1 сторінка на аркуш)"
                         className={cn(
-                          "inline-flex h-7 items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors disabled:opacity-60",
-                          pdfOptions.columns === colCount
+                          "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.format === "a4"
                             ? "bg-background text-foreground shadow-xs"
                             : "text-muted-foreground hover:text-foreground"
                         )}
                       >
-                        {colCount}
+                        A4
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfFormat("a5")}
+                        aria-pressed={pdfOptions.format === "a5"}
+                        title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.format === "a5"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        A5 (2 шт.)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      Орієнтація
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Орієнтація сторінки"
+                      className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfOrientation("portrait")}
+                        aria-pressed={pdfOptions.orientation === "portrait"}
+                        title="Книжкова орієнтація"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.orientation === "portrait"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <RectangleVertical className="h-3.5 w-3.5" />
+                        <span>Книжкова</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfOrientation("landscape")}
+                        aria-pressed={pdfOptions.orientation === "landscape"}
+                        title="Альбомна орієнтація"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.orientation === "landscape"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <RectangleHorizontal className="h-3.5 w-3.5" />
+                        <span>Альбомна</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <Columns3 className="h-3 w-3" />
+                      <span>Колонки карток</span>
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Кількість колонок у PDF"
+                      className="grid w-full grid-cols-3 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
+                    >
+                      {PROMO_PDF_COLUMNS.map((colCount) => (
+                        <button
+                          key={colCount}
+                          type="button"
+                          disabled={isGeneratingPdf}
+                          onClick={() => handleChangePdfColumns(colCount)}
+                          aria-pressed={pdfOptions.columns === colCount}
+                          title={
+                            colCount === 1
+                              ? "1 колонка на всю ширину"
+                              : `${colCount} колонки (щільна розкладка)`
+                          }
+                          className={cn(
+                            "inline-flex h-7 items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors disabled:opacity-60",
+                            pdfOptions.columns === colCount
+                              ? "bg-background text-foreground shadow-xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {colCount}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </PdfSettingsSection>
+              </PdfSettingsSection>
 
-            <PdfSettingsSection label="Вкладення">
-              <PdfSettingsCheckbox
-                checked={
-                  pdfOptions.includeImages &&
-                  pdfTargetAttachmentCounts.images > 0
-                }
-                disabled={
-                  isGeneratingPdf || pdfTargetAttachmentCounts.images === 0
-                }
-                onChange={handleTogglePdfImages}
-                label="Зображення"
-                count={pdfTargetAttachmentCounts.images}
-                hint="Фото й скріншоти всередині карток"
-                title={
-                  pdfTargetAttachmentCounts.images === 0
-                    ? "У вибраних акціях немає прикріплених фото або скріншотів"
-                    : `Вбудувати прикріплені фото та скріншоти всередину карток (${pdfTargetAttachmentCounts.images})`
-                }
-              />
+              <PdfSettingsSection label="Вкладення">
+                <PdfSettingsCheckbox
+                  checked={
+                    pdfOptions.includeImages &&
+                    pdfTargetAttachmentCounts.images > 0
+                  }
+                  disabled={
+                    isGeneratingPdf || pdfTargetAttachmentCounts.images === 0
+                  }
+                  onChange={handleTogglePdfImages}
+                  label="Зображення"
+                  count={pdfTargetAttachmentCounts.images}
+                  hint="Фото й скріншоти всередині карток"
+                  title={
+                    pdfTargetAttachmentCounts.images === 0
+                      ? "У вибраних акціях немає прикріплених фото або скріншотів"
+                      : `Вбудувати прикріплені фото та скріншоти всередину карток (${pdfTargetAttachmentCounts.images})`
+                  }
+                />
 
-              <PdfSettingsCheckbox
-                checked={
-                  pdfOptions.includeTables &&
-                  pdfTargetAttachmentCounts.tables > 0
-                }
-                disabled={
-                  isGeneratingPdf || pdfTargetAttachmentCounts.tables === 0
-                }
-                onChange={handleTogglePdfTables}
-                label="Таблиці Excel"
-                count={pdfTargetAttachmentCounts.tables}
-                hint="Нумеровані додатки після всіх акцій"
-                title={
-                  pdfTargetAttachmentCounts.tables === 0
-                    ? "У вибраних акціях немає прикріплених Excel/CSV таблиць"
-                    : `Додати Excel/CSV таблиці як нумеровані додатки (${pdfTargetAttachmentCounts.tables})`
-                }
-              />
+                <PdfSettingsCheckbox
+                  checked={
+                    pdfOptions.includeTables &&
+                    pdfTargetAttachmentCounts.tables > 0
+                  }
+                  disabled={
+                    isGeneratingPdf || pdfTargetAttachmentCounts.tables === 0
+                  }
+                  onChange={handleTogglePdfTables}
+                  label="Таблиці Excel"
+                  count={pdfTargetAttachmentCounts.tables}
+                  hint="Нумеровані додатки після всіх акцій"
+                  title={
+                    pdfTargetAttachmentCounts.tables === 0
+                      ? "У вибраних акціях немає прикріплених Excel/CSV таблиць"
+                      : `Додати Excel/CSV таблиці як нумеровані додатки (${pdfTargetAttachmentCounts.tables})`
+                  }
+                />
 
-              <PdfSettingsCheckbox
-                checked={
-                  pdfOptions.includePdfs && pdfTargetAttachmentCounts.pdfs > 0
-                }
-                disabled={
-                  isGeneratingPdf || pdfTargetAttachmentCounts.pdfs === 0
-                }
-                onChange={handleTogglePdfFiles}
-                label="PDF-файли"
-                count={pdfTargetAttachmentCounts.pdfs}
-                hint="Вшити сторінки PDF наприкінці"
-                title={
-                  pdfTargetAttachmentCounts.pdfs === 0
-                    ? "У вибраних акціях немає прикріплених PDF-файлів"
-                    : `Вшити сторінки прикріплених PDF-файлів як нумеровані додатки (${pdfTargetAttachmentCounts.pdfs})`
-                }
-              />
-            </PdfSettingsSection>
+                <PdfSettingsCheckbox
+                  checked={
+                    pdfOptions.includePdfs && pdfTargetAttachmentCounts.pdfs > 0
+                  }
+                  disabled={
+                    isGeneratingPdf || pdfTargetAttachmentCounts.pdfs === 0
+                  }
+                  onChange={handleTogglePdfFiles}
+                  label="PDF-файли"
+                  count={pdfTargetAttachmentCounts.pdfs}
+                  hint="Вшити сторінки PDF наприкінці"
+                  title={
+                    pdfTargetAttachmentCounts.pdfs === 0
+                      ? "У вибраних акціях немає прикріплених PDF-файлів"
+                      : `Вшити сторінки прикріплених PDF-файлів як нумеровані додатки (${pdfTargetAttachmentCounts.pdfs})`
+                  }
+                />
+              </PdfSettingsSection>
 
-            <PdfSettingsSection label="Оформлення">
-              <PdfSettingsCheckbox
-                checked={pdfOptions.includePageNumbers}
-                disabled={isGeneratingPdf}
-                onChange={handleTogglePdfPageNumbers}
-                label="Нумерація сторінок"
-                hint="Підпис «Сторінка X з Y» унизу аркушів"
-                title="Показувати нумерацію сторінок унизу аркушів"
-              />
-            </PdfSettingsSection>
-          </>
-        }
-      />
+              <PdfSettingsSection label="Оформлення">
+                <PdfSettingsCheckbox
+                  checked={pdfOptions.includePageNumbers}
+                  disabled={isGeneratingPdf}
+                  onChange={handleTogglePdfPageNumbers}
+                  label="Нумерація сторінок"
+                  hint="Підпис «Сторінка X з Y» унизу аркушів"
+                  title="Показувати нумерацію сторінок унизу аркушів"
+                />
+              </PdfSettingsSection>
+            </>
+          }
+        />
+      ) : null}
     </div>
   );
 }

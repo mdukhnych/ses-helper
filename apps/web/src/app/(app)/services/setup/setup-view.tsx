@@ -93,6 +93,7 @@ interface SetupViewProps {
   tasks: SetupTask[];
   settings: SmartphoneSetupSettings;
   isAdmin: boolean;
+  allowPdfExport: boolean;
   pageTitle: string;
   isSectionHidden?: boolean;
 }
@@ -948,6 +949,7 @@ export function SetupView({
   tasks,
   settings,
   isAdmin,
+  allowPdfExport,
   pageTitle,
   isSectionHidden = false,
 }: SetupViewProps) {
@@ -1346,48 +1348,52 @@ export function SetupView({
           ) : null}
         </div>
 
-        <div className="flex max-w-full flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="bg-card"
-            disabled={!canGeneratePdf || isGeneratingPdf}
-            onClick={handleOpenPdf}
-            title={
-              !canGeneratePdf
-                ? "Додайте хоча б один активний пакет та пункт робіт для генерації PDF"
-                : "Згенерувати PDF-прайс для друку"
-            }
-          >
-            {isGeneratingPdf ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileDown className="h-3.5 w-3.5" />
-            )}
-            <span>Згенерувати PDF</span>
-          </Button>
-
-          {isAdmin ? (
-            <>
-              <ManagePackagesDialog
-                packages={packages}
-                onFeedback={setFeedback}
-              />
-              <ClearAllSetupTasksDialog
-                count={optimisticTasks.length}
-                onFeedback={setFeedback}
-              />
-              <SetupTaskDialog
-                mode="create"
-                packages={packages}
-                onSuccess={(message) =>
-                  setFeedback({ status: "success", message })
+        {allowPdfExport || isAdmin ? (
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            {allowPdfExport ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-card"
+                disabled={!canGeneratePdf || isGeneratingPdf}
+                onClick={handleOpenPdf}
+                title={
+                  !canGeneratePdf
+                    ? "Додайте хоча б один активний пакет та пункт робіт для генерації PDF"
+                    : "Згенерувати PDF-прайс для друку"
                 }
-              />
-            </>
-          ) : null}
-        </div>
+              >
+                {isGeneratingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="h-3.5 w-3.5" />
+                )}
+                <span>Згенерувати PDF</span>
+              </Button>
+            ) : null}
+
+            {isAdmin ? (
+              <>
+                <ManagePackagesDialog
+                  packages={packages}
+                  onFeedback={setFeedback}
+                />
+                <ClearAllSetupTasksDialog
+                  count={optimisticTasks.length}
+                  onFeedback={setFeedback}
+                />
+                <SetupTaskDialog
+                  mode="create"
+                  packages={packages}
+                  onSuccess={(message) =>
+                    setFeedback({ status: "success", message })
+                  }
+                />
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section
@@ -1925,126 +1931,130 @@ export function SetupView({
         </div>
       )}
 
-      <FilePreviewModal
-        open={pdfOpen}
-        onOpenChange={handlePdfOpenChange}
-        source={pdfSource}
-        heading={pdfHeading}
-        isUpdating={isGeneratingPdf}
-        sidePanel={
-          <>
-            <PdfSettingsSection label="Аркуш">
-              <div className="space-y-2">
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground">Формат</span>
-                  <div
-                    role="group"
-                    aria-label="Формат аркуша"
-                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-                  >
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfFormat("a4")}
-                      aria-pressed={pdfOptions.format === "a4"}
-                      title="Формат A4 (1 сторінка на аркуш)"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.format === "a4"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
+      {allowPdfExport ? (
+        <FilePreviewModal
+          open={pdfOpen}
+          onOpenChange={handlePdfOpenChange}
+          source={pdfSource}
+          heading={pdfHeading}
+          isUpdating={isGeneratingPdf}
+          sidePanel={
+            <>
+              <PdfSettingsSection label="Аркуш">
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      Формат
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Формат аркуша"
+                      className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
                     >
-                      A4
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfFormat("a5")}
-                      aria-pressed={pdfOptions.format === "a5"}
-                      title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.format === "a5"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfFormat("a4")}
+                        aria-pressed={pdfOptions.format === "a4"}
+                        title="Формат A4 (1 сторінка на аркуш)"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.format === "a4"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        A4
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfFormat("a5")}
+                        aria-pressed={pdfOptions.format === "a5"}
+                        title="Формат A5 (2 копії на аркуші A4 із лінією різу)"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.format === "a5"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        A5 (2 шт.)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">
+                      Орієнтація
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Орієнтація сторінки"
+                      className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
                     >
-                      A5 (2 шт.)
-                    </button>
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfOrientation("landscape")}
+                        aria-pressed={pdfOptions.orientation === "landscape"}
+                        title="Альбомна орієнтація"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.orientation === "landscape"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <RectangleHorizontal className="h-3.5 w-3.5" />
+                        <span>Альбомна</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isGeneratingPdf}
+                        onClick={() => handleChangePdfOrientation("portrait")}
+                        aria-pressed={pdfOptions.orientation === "portrait"}
+                        title="Книжкова орієнтація"
+                        className={cn(
+                          "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                          pdfOptions.orientation === "portrait"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <RectangleVertical className="h-3.5 w-3.5" />
+                        <span>Книжкова</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
+              </PdfSettingsSection>
 
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground">
-                    Орієнтація
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Орієнтація сторінки"
-                    className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-                  >
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfOrientation("landscape")}
-                      aria-pressed={pdfOptions.orientation === "landscape"}
-                      title="Альбомна орієнтація"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.orientation === "landscape"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <RectangleHorizontal className="h-3.5 w-3.5" />
-                      <span>Альбомна</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isGeneratingPdf}
-                      onClick={() => handleChangePdfOrientation("portrait")}
-                      aria-pressed={pdfOptions.orientation === "portrait"}
-                      title="Книжкова орієнтація"
-                      className={cn(
-                        "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                        pdfOptions.orientation === "portrait"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <RectangleVertical className="h-3.5 w-3.5" />
-                      <span>Книжкова</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </PdfSettingsSection>
-
-            <PdfSettingsSection label="Вміст">
-              <PdfSettingsCheckbox
-                checked={pdfOptions.includeInstructions}
-                disabled={isGeneratingPdf}
-                onChange={handleTogglePdfInstructions}
-                label="Інструкція дій"
-                hint="Окремі сторінки з описом по кожному пункту робіт"
-                title="Додати окремими сторінками детальний опис дій по кожному пункту робіт"
-              />
-
-              {pdfOptions.includeInstructions ? (
+              <PdfSettingsSection label="Вміст">
                 <PdfSettingsCheckbox
-                  checked={pdfOptions.includeEmptyInstructions}
+                  checked={pdfOptions.includeInstructions}
                   disabled={isGeneratingPdf}
-                  onChange={handleTogglePdfEmptyInstructions}
-                  label="І без опису"
-                  hint="Включати пункти, у яких опис дій ще не заповнено"
-                  title="Включати в інструкцію також пункти робіт, у яких опис дій ще не заповнено"
+                  onChange={handleTogglePdfInstructions}
+                  label="Інструкція дій"
+                  hint="Окремі сторінки з описом по кожному пункту робіт"
+                  title="Додати окремими сторінками детальний опис дій по кожному пункту робіт"
                 />
-              ) : null}
-            </PdfSettingsSection>
-          </>
-        }
-      />
+
+                {pdfOptions.includeInstructions ? (
+                  <PdfSettingsCheckbox
+                    checked={pdfOptions.includeEmptyInstructions}
+                    disabled={isGeneratingPdf}
+                    onChange={handleTogglePdfEmptyInstructions}
+                    label="І без опису"
+                    hint="Включати пункти, у яких опис дій ще не заповнено"
+                    title="Включати в інструкцію також пункти робіт, у яких опис дій ще не заповнено"
+                  />
+                ) : null}
+              </PdfSettingsSection>
+            </>
+          }
+        />
+      ) : null}
     </div>
   );
 }

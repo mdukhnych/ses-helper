@@ -27,6 +27,14 @@ export function isUserRole(value: unknown): value is UserRole {
   return value === "admin" || value === "store" || value === "employee";
 }
 
+/**
+ * Чи дозволено ролі генерувати PDF-документи для друку (адміністратор та магазин).
+ * Обліковий запис працівника (`employee`) призначений для швидкого перегляду інформації на смартфоні.
+ */
+export function canGeneratePdf(role: UserRole): boolean {
+  return role === "admin" || role === "store";
+}
+
 export interface StoreDetails {
   storeName: string;
   workPhone: string | null;

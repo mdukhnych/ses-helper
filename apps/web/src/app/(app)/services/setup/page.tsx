@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import {
+  canGeneratePdf,
   parseSmartphoneSetupSettings,
   type SetupPackage,
   type SetupTask,
@@ -94,6 +95,7 @@ async function SmartphoneSetupContent() {
       tasks={tasks}
       settings={settings}
       isAdmin={user.role === "admin"}
+      allowPdfExport={canGeneratePdf(user.role)}
       pageTitle={pageTitle}
       isSectionHidden={isSectionHidden}
     />

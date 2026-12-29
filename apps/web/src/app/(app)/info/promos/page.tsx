@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import {
+  canGeneratePdf,
   getKyivTodayIsoDate,
   type PromoCategory,
   type PromoItem,
@@ -129,6 +130,7 @@ async function PromosContent() {
       categories={categories}
       todayIso={todayIso}
       isAdmin={user.role === "admin"}
+      allowPdfExport={canGeneratePdf(user.role)}
       pageTitle={pageTitle}
       isSectionHidden={isSectionHidden}
     />

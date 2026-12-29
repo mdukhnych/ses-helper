@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import {
+  canGeneratePdf,
   parseWarrantyBookletSettings,
   parseWarrantyViewSettings,
   type StorageProviderType,
@@ -126,6 +127,7 @@ async function WarrantyProtectionContent() {
     <WarrantyView
       items={items}
       isAdmin={user.role === "admin"}
+      allowPdfExport={canGeneratePdf(user.role)}
       pageTitle={pageTitle}
       isSectionHidden={isSectionHidden}
       defaultViewSettings={defaultViewSettings}

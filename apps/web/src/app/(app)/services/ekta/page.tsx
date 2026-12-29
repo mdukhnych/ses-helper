@@ -1,11 +1,12 @@
 import * as React from "react";
 import type { Metadata } from "next";
-import type {
-  EktaService,
-  EktaServiceGroup,
-  StorageProviderType,
-  StoredFileMeta,
-  Tables,
+import {
+  canGeneratePdf,
+  type EktaService,
+  type EktaServiceGroup,
+  type StorageProviderType,
+  type StoredFileMeta,
+  type Tables,
 } from "@ses-helper/shared";
 import { PageSkeleton } from "@/components/ui/page-loader";
 import { getResolvedNavTitle, isNavEntryHidden } from "@/config/navigation";
@@ -110,6 +111,7 @@ async function EktaServicesContent() {
     <EktaView
       groups={groups}
       isAdmin={user.role === "admin"}
+      allowPdfExport={canGeneratePdf(user.role)}
       pageTitle={pageTitle}
       isSectionHidden={isSectionHidden}
     />

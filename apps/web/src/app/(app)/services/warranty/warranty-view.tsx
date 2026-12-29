@@ -135,6 +135,7 @@ function writeLocalViewPreference(settings: WarrantyViewSettings | null) {
 interface WarrantyViewProps {
   items: WarrantyProtection[];
   isAdmin: boolean;
+  allowPdfExport: boolean;
   pageTitle: string;
   isSectionHidden?: boolean;
   defaultViewSettings: WarrantyViewSettings;
@@ -642,6 +643,7 @@ const GRID_COLUMNS_CLASS: Record<WarrantyGridColumns, string> = {
 export function WarrantyView({
   items,
   isAdmin,
+  allowPdfExport,
   pageTitle,
   isSectionHidden = false,
   defaultViewSettings,
@@ -939,39 +941,41 @@ export function WarrantyView({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 md:justify-end">
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 bg-card"
-                disabled={activeItems.length === 0 || isGeneratingPdf}
-                onClick={handleGeneratePdf}
-                title={
-                  activeItems.length === 0
-                    ? "Немає активних послуг для буклета"
-                    : "Згенерувати інформаційний PDF-буклет по всіх активних послугах"
-                }
-              >
-                {isGeneratingPdf ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FileDown className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {isGeneratingPdf ? "Генерація..." : "Згенерувати PDF"}
-                </span>
-              </Button>
-
-              {isAdmin ? (
-                <WarrantyBookletSettingsDialog
-                  settings={bookletSettings}
-                  onSuccess={(message) =>
-                    setFeedback({ status: "success", message })
+            {allowPdfExport ? (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 bg-card"
+                  disabled={activeItems.length === 0 || isGeneratingPdf}
+                  onClick={handleGeneratePdf}
+                  title={
+                    activeItems.length === 0
+                      ? "Немає активних послуг для буклета"
+                      : "Згенерувати інформаційний PDF-буклет по всіх активних послугах"
                   }
-                />
-              ) : null}
-            </div>
+                >
+                  {isGeneratingPdf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileDown className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {isGeneratingPdf ? "Генерація..." : "Згенерувати PDF"}
+                  </span>
+                </Button>
+
+                {isAdmin ? (
+                  <WarrantyBookletSettingsDialog
+                    settings={bookletSettings}
+                    onSuccess={(message) =>
+                      setFeedback({ status: "success", message })
+                    }
+                  />
+                ) : null}
+              </div>
+            ) : null}
 
             <div
               role="group"
@@ -1162,58 +1166,60 @@ export function WarrantyView({
         )}
       </section>
 
-      <FilePreviewModal
-        open={bookletOpen}
-        onOpenChange={handleBookletOpenChange}
-        source={bookletSource}
-        heading={`Буклет: ${pageTitle} (${bookletFormat.toUpperCase()})`}
-        isUpdating={isGeneratingPdf}
-        sidePanel={
-          <PdfSettingsSection label="Формат буклета">
-            <div
-              role="group"
-              aria-label="Формат PDF-буклета"
-              className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
-            >
-              <button
-                type="button"
-                disabled={isGeneratingPdf}
-                onClick={() => handleSwitchBookletFormat("a4")}
-                aria-pressed={bookletFormat === "a4"}
-                title="A4 альбомний (1 буклет на лист)"
-                className={cn(
-                  "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                  bookletFormat === "a4"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+      {allowPdfExport ? (
+        <FilePreviewModal
+          open={bookletOpen}
+          onOpenChange={handleBookletOpenChange}
+          source={bookletSource}
+          heading={`Буклет: ${pageTitle} (${bookletFormat.toUpperCase()})`}
+          isUpdating={isGeneratingPdf}
+          sidePanel={
+            <PdfSettingsSection label="Формат буклета">
+              <div
+                role="group"
+                aria-label="Формат PDF-буклета"
+                className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
               >
-                A4
-              </button>
-              <button
-                type="button"
-                disabled={isGeneratingPdf}
-                onClick={() => handleSwitchBookletFormat("a5")}
-                aria-pressed={bookletFormat === "a5"}
-                title="A5 (2 буклети на вертикальному A4, під двосторонній друк)"
-                className={cn(
-                  "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
-                  bookletFormat === "a5"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                A5 (2 шт.)
-              </button>
-            </div>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              {bookletFormat === "a4"
-                ? "Повнорозмірний альбомний аркуш A4 (1 буклет на лист)."
-                : "2 копії формату A5 на вертикальному A4 із лінією розрізу — зручно для двостороннього друку."}
-            </p>
-          </PdfSettingsSection>
-        }
-      />
+                <button
+                  type="button"
+                  disabled={isGeneratingPdf}
+                  onClick={() => handleSwitchBookletFormat("a4")}
+                  aria-pressed={bookletFormat === "a4"}
+                  title="A4 альбомний (1 буклет на лист)"
+                  className={cn(
+                    "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                    bookletFormat === "a4"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  A4
+                </button>
+                <button
+                  type="button"
+                  disabled={isGeneratingPdf}
+                  onClick={() => handleSwitchBookletFormat("a5")}
+                  aria-pressed={bookletFormat === "a5"}
+                  title="A5 (2 буклети на вертикальному A4, під двосторонній друк)"
+                  className={cn(
+                    "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-60",
+                    bookletFormat === "a5"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  A5 (2 шт.)
+                </button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {bookletFormat === "a4"
+                  ? "Повнорозмірний альбомний аркуш A4 (1 буклет на лист)."
+                  : "2 копії формату A5 на вертикальному A4 із лінією розрізу — зручно для двостороннього друку."}
+              </p>
+            </PdfSettingsSection>
+          }
+        />
+      ) : null}
     </div>
   );
 }
