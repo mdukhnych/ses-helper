@@ -3,6 +3,7 @@ export * from './file-library';
 export * from './instructions';
 export * from './navigation';
 export * from './promos';
+export * from './ratings';
 export * from './search';
 export * from './services';
 export * from './storage';

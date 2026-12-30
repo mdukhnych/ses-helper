@@ -118,6 +118,11 @@ export const NAV_GROUPS: NavGroup[] = [
             title: "Документи та бланки",
             href: "/info/documents",
           },
+          {
+            id: "info-ratings",
+            title: "Рейтинги магазину",
+            href: "/info/ratings",
+          },
         ],
       },
     ],

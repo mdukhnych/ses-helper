@@ -1,0 +1,1169 @@
+"use client";
+
+import * as React from "react";
+import {
+  ArrowUpRight,
+  Award,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Globe2,
+  History,
+  Store,
+  TrendingDown,
+  TrendingUp,
+  User,
+} from "lucide-react";
+import {
+  computeNpsMetrics,
+  formatDateUk,
+  formatPeriodMonthUk,
+  formatRatingDelta,
+  formatRatingValue,
+  getKyivCurrentPeriodMonth,
+  pickCanonicalNetworkSliceDate,
+  pickDefaultSnapshotForMonth,
+  type NpsThresholds,
+  type RatingEmployeeRef,
+  type RatingMetric,
+  type RatingMotivation,
+  type RatingNetworkNpsEntry,
+  type RatingNpsEntry,
+  type RatingSnapshot,
+  type RatingStoreRef,
+  type RatingValue,
+  type UserRole,
+} from "@ses-helper/shared";
+import { Badge } from "@/components/ui/badge";
+import { AppSelect } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+import { NpsMetricCell } from "./nps-summary-cards";
+
+interface RatingsHistoryViewProps {
+  currentUserId: string;
+  currentUserRole: UserRole;
+  ownStoreId: string | null;
+  stores: RatingStoreRef[];
+  employees: RatingEmployeeRef[];
+  metrics: RatingMetric[];
+  snapshots: RatingSnapshot[];
+  values: RatingValue[];
+  motivations: RatingMotivation[];
+  npsEntries: RatingNpsEntry[];
+  networkNpsEntries: RatingNetworkNpsEntry[];
+  thresholds: NpsThresholds;
+  onOpenMonth: (periodMonth: string, storeId?: string | null) => void;
+}
+
+const SHORT_UK_MONTHS = [
+  "Січ",
+  "Лют",
+  "Бер",
+  "Кві",
+  "Тра",
+  "Чер",
+  "Лип",
+  "Сер",
+  "Вер",
+  "Жов",
+  "Лис",
+  "Гру",
+] as const;
+
+function formatShortMonthUk(periodMonth: string): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(periodMonth);
+  if (!match) return periodMonth;
+  const yr = match[1].slice(2);
+  const idx = Number(match[2]) - 1;
+  return `${SHORT_UK_MONTHS[idx] ?? match[2]} ${yr}`;
+}
+
+interface MonthlyHistoryPoint {
+  periodMonth: string;
+  snapshotDate: string;
+  label: string;
+  isMonthlySummary: boolean;
+  isCurrentMonth: boolean;
+  npsData: Pick<
+    RatingNpsEntry,
+    | "totalChecks"
+    | "loyaltyChecks"
+    | "promotersCount"
+    | "passivesCount"
+    | "detractorsCount"
+    | "npsPercent"
+    | "loyaltySharePercent"
+    | "responseSharePercent"
+  > | null;
+  npsComputed: ReturnType<typeof computeNpsMetrics>;
+  kpiValues: Map<string, number>;
+  motivationsTotal: number;
+  motivationsAchieved: number;
+  npsDelta: number | null;
+  loyaltyDelta: number | null;
+  responseDelta: number | null;
+}
+
+function SmallDelta({ delta }: { delta: number | null }) {
+  if (delta === null || Math.abs(delta) < 1e-9) return null;
+  const isUp = delta > 0;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 text-[10px] font-medium tabular-nums",
+        isUp
+          ? "text-emerald-600 dark:text-emerald-400"
+          : "text-rose-600 dark:text-rose-400"
+      )}
+    >
+      {isUp ? (
+        <TrendingUp className="h-2.5 w-2.5" />
+      ) : (
+        <TrendingDown className="h-2.5 w-2.5" />
+      )}
+      <span>{formatRatingDelta(delta, "%")}</span>
+    </span>
+  );
+}
+
+export function RatingsHistoryView({
+  currentUserId,
+  currentUserRole,
+  ownStoreId,
+  stores,
+  employees,
+  metrics,
+  snapshots,
+  values,
+  motivations,
+  npsEntries,
+  networkNpsEntries,
+  thresholds,
+  onOpenMonth,
+}: RatingsHistoryViewProps) {
+  const isAdmin = currentUserRole === "admin";
+  const isStore = currentUserRole === "store";
+  const isEmployee = currentUserRole === "employee";
+  const currentKyivMonth = React.useMemo(() => getKyivCurrentPeriodMonth(), []);
+
+  // Доступні мережеві сутності (Protoria + регіони) з імпортованої історії
+  const networkEntities = React.useMemo(() => {
+    const netMap = new Map<string, string>();
+    const regMap = new Map<string, string>();
+    for (const entry of networkNpsEntries) {
+      if (entry.rowKind === "network" && !netMap.has(entry.canonicalKey)) {
+        netMap.set(entry.canonicalKey, entry.storeName);
+      } else if (
+        entry.rowKind === "region" &&
+        !regMap.has(entry.canonicalKey)
+      ) {
+        regMap.set(entry.canonicalKey, entry.storeName);
+      }
+    }
+    return {
+      networks: Array.from(netMap.entries()).map(([key, name]) => ({
+        key,
+        name,
+      })),
+      regions: Array.from(regMap.entries())
+        .map(([key, name]) => ({ key, name }))
+        .sort((a, b) => a.name.localeCompare(b.name, "uk")),
+    };
+  }, [networkNpsEntries]);
+
+  const ownStoreEmployees = React.useMemo(
+    () =>
+      ownStoreId ? employees.filter((e) => e.storeId === ownStoreId) : [],
+    [employees, ownStoreId]
+  );
+
+  // Доступні об'єкти для перегляду динаміки залежно від ролі
+  const scopeOptions = React.useMemo(() => {
+    const opts: Array<{ value: string; label: string }> = [];
+
+    if (isAdmin) {
+      for (const net of networkEntities.networks) {
+        opts.push({
+          value: `net:${net.key}`,
+          label: `Уся мережа (${net.name})`,
+        });
+      }
+      for (const reg of networkEntities.regions) {
+        opts.push({
+          value: `net:${reg.key}`,
+          label: reg.name,
+        });
+      }
+      for (const st of stores) {
+        opts.push({
+          value: `store:${st.id}`,
+          label: `Магазин: ${st.storeName}`,
+        });
+      }
+    } else if (isStore) {
+      if (ownStoreId) {
+        const ownStore = stores.find((s) => s.id === ownStoreId);
+        opts.push({
+          value: `store:${ownStoreId}`,
+          label: ownStore ? `Магазин: ${ownStore.storeName}` : "Мій магазин",
+        });
+      }
+      for (const emp of ownStoreEmployees) {
+        opts.push({
+          value: `employee:${emp.id}`,
+          label: `Працівник: ${emp.displayName}`,
+        });
+      }
+    } else {
+      opts.push({
+        value: `employee:${currentUserId}`,
+        label: "Мій особистий результат",
+      });
+      if (ownStoreId) {
+        const ownStore = stores.find((s) => s.id === ownStoreId);
+        opts.push({
+          value: `store:${ownStoreId}`,
+          label: ownStore ? `Магазин: ${ownStore.storeName}` : "Мій магазин",
+        });
+      }
+    }
+
+    return opts;
+  }, [
+    isAdmin,
+    isStore,
+    networkEntities,
+    stores,
+    ownStoreId,
+    ownStoreEmployees,
+    currentUserId,
+  ]);
+
+  const [selectedScopeState, setSelectedScopeState] = React.useState("");
+  const effectiveScope = React.useMemo(() => {
+    if (
+      selectedScopeState &&
+      scopeOptions.some((o) => o.value === selectedScopeState)
+    ) {
+      return selectedScopeState;
+    }
+    return scopeOptions[0]?.value ?? "";
+  }, [selectedScopeState, scopeOptions]);
+
+  const [selectedChartMetric, setSelectedChartMetric] =
+    React.useState<string>("nps");
+
+  // Індекси даних для швидкої вибірки по зрізах
+  const valuesBySnapshot = React.useMemo(() => {
+    const map = new Map<string, RatingValue[]>();
+    for (const v of values) {
+      const arr = map.get(v.snapshotId) ?? [];
+      arr.push(v);
+      map.set(v.snapshotId, arr);
+    }
+    return map;
+  }, [values]);
+
+  const npsBySnapshot = React.useMemo(() => {
+    const map = new Map<string, RatingNpsEntry[]>();
+    for (const n of npsEntries) {
+      const arr = map.get(n.snapshotId) ?? [];
+      arr.push(n);
+      map.set(n.snapshotId, arr);
+    }
+    return map;
+  }, [npsEntries]);
+
+  const motivationsBySnapshot = React.useMemo(() => {
+    const map = new Map<string, RatingMotivation[]>();
+    for (const m of motivations) {
+      const arr = map.get(m.snapshotId) ?? [];
+      arr.push(m);
+      map.set(m.snapshotId, arr);
+    }
+    return map;
+  }, [motivations]);
+
+  const employeeById = React.useMemo(
+    () => new Map(employees.map((e) => [e.id, e])),
+    [employees]
+  );
+
+  // Точки місячної історії (по 1 підсумку на кожен місяць, хронологічно ↑)
+  const historyPoints = React.useMemo<MonthlyHistoryPoint[]>(() => {
+    if (!effectiveScope) return [];
+
+    const rawPoints: Array<
+      Omit<MonthlyHistoryPoint, "npsDelta" | "loyaltyDelta" | "responseDelta">
+    > = [];
+
+    if (effectiveScope.startsWith("net:")) {
+      const canonicalKey = effectiveScope.slice(4);
+      const byMonth = new Map<string, RatingNetworkNpsEntry[]>();
+      for (const entry of networkNpsEntries) {
+        if (entry.canonicalKey !== canonicalKey) continue;
+        const arr = byMonth.get(entry.periodMonth) ?? [];
+        arr.push(entry);
+        byMonth.set(entry.periodMonth, arr);
+      }
+
+      const months = Array.from(byMonth.keys()).sort((a, b) =>
+        a.localeCompare(b)
+      );
+
+      for (const month of months) {
+        const list = byMonth.get(month) ?? [];
+        const canonicalDate = pickCanonicalNetworkSliceDate(list);
+        const picked =
+          list.find((e) => e.snapshotDate === canonicalDate) ?? list[0];
+        if (!picked) continue;
+
+        rawPoints.push({
+          periodMonth: month,
+          snapshotDate: picked.snapshotDate,
+          label: picked.label || formatDateUk(picked.snapshotDate) || month,
+          isMonthlySummary: picked.isMonthlySummary,
+          isCurrentMonth: month === currentKyivMonth,
+          npsData: picked,
+          npsComputed: computeNpsMetrics(picked, thresholds),
+          kpiValues: new Map(),
+          motivationsTotal: 0,
+          motivationsAchieved: 0,
+        });
+      }
+    } else if (effectiveScope.startsWith("store:")) {
+      const storeId = effectiveScope.slice(6);
+      const snapsByMonth = new Map<string, RatingSnapshot[]>();
+      for (const snap of snapshots) {
+        if (snap.storeId !== storeId) continue;
+        const arr = snapsByMonth.get(snap.periodMonth) ?? [];
+        arr.push(snap);
+        snapsByMonth.set(snap.periodMonth, arr);
+      }
+
+      const netByMonth = new Map<string, RatingNetworkNpsEntry[]>();
+      for (const entry of networkNpsEntries) {
+        if (entry.storeId !== storeId) continue;
+        const arr = netByMonth.get(entry.periodMonth) ?? [];
+        arr.push(entry);
+        netByMonth.set(entry.periodMonth, arr);
+      }
+
+      const months = Array.from(
+        new Set([...snapsByMonth.keys(), ...netByMonth.keys()])
+      ).sort((a, b) => a.localeCompare(b));
+
+      for (const month of months) {
+        const pickedSnap = pickDefaultSnapshotForMonth(
+          snapsByMonth.get(month) ?? []
+        );
+        const netList = netByMonth.get(month) ?? [];
+        const netDate = pickCanonicalNetworkSliceDate(netList);
+        const pickedNet =
+          netList.find((e) => e.snapshotDate === netDate) ?? null;
+
+        const snapNps = pickedSnap
+          ? (npsBySnapshot.get(pickedSnap.id) ?? []).find(
+              (n) => n.employeeId === null
+            ) ?? null
+          : null;
+
+        const npsData = snapNps ?? pickedNet;
+        const kpiValues = new Map<string, number>();
+        let motivationsTotal = 0;
+        let motivationsAchieved = 0;
+        if (pickedSnap) {
+          for (const v of valuesBySnapshot.get(pickedSnap.id) ?? []) {
+            if (v.employeeId === null) {
+              kpiValues.set(v.metricId, v.actualValue);
+            }
+          }
+          const snapMots = motivationsBySnapshot.get(pickedSnap.id) ?? [];
+          motivationsTotal = snapMots.length;
+          motivationsAchieved = snapMots.filter(
+            (m) => m.status === "achieved"
+          ).length;
+        }
+
+        const snapshotDate =
+          pickedSnap?.snapshotDate ?? pickedNet?.snapshotDate ?? `${month}-01`;
+        const label =
+          pickedSnap?.label ??
+          pickedNet?.label ??
+          formatPeriodMonthUk(month);
+        const isMonthlySummary = Boolean(
+          pickedSnap?.isMonthlySummary || pickedNet?.isMonthlySummary
+        );
+
+        rawPoints.push({
+          periodMonth: month,
+          snapshotDate,
+          label,
+          isMonthlySummary,
+          isCurrentMonth: month === currentKyivMonth,
+          npsData,
+          npsComputed: computeNpsMetrics(npsData, thresholds),
+          kpiValues,
+          motivationsTotal,
+          motivationsAchieved,
+        });
+      }
+    } else if (effectiveScope.startsWith("employee:")) {
+      const empId = effectiveScope.slice(9);
+      const empStoreId = employeeById.get(empId)?.storeId ?? ownStoreId;
+
+      const snapsByMonth = new Map<string, RatingSnapshot[]>();
+      for (const snap of snapshots) {
+        if (empStoreId && snap.storeId !== empStoreId) continue;
+        const arr = snapsByMonth.get(snap.periodMonth) ?? [];
+        arr.push(snap);
+        snapsByMonth.set(snap.periodMonth, arr);
+      }
+
+      const months = Array.from(snapsByMonth.keys()).sort((a, b) =>
+        a.localeCompare(b)
+      );
+
+      for (const month of months) {
+        const pickedSnap = pickDefaultSnapshotForMonth(
+          snapsByMonth.get(month) ?? []
+        );
+        if (!pickedSnap) continue;
+
+        const empNps =
+          (npsBySnapshot.get(pickedSnap.id) ?? []).find(
+            (n) => n.employeeId === empId
+          ) ?? null;
+
+        const kpiValues = new Map<string, number>();
+        for (const v of valuesBySnapshot.get(pickedSnap.id) ?? []) {
+          if (v.employeeId === empId) {
+            kpiValues.set(v.metricId, v.actualValue);
+          }
+        }
+
+        const empMots = (motivationsBySnapshot.get(pickedSnap.id) ?? []).filter(
+          (m) => m.employeeId === empId
+        );
+        const motivationsTotal = empMots.length;
+        const motivationsAchieved = empMots.filter(
+          (m) => m.status === "achieved"
+        ).length;
+
+        const computed = computeNpsMetrics(empNps, thresholds);
+        if (
+          !computed.hasAnyData &&
+          kpiValues.size === 0 &&
+          motivationsTotal === 0
+        ) {
+          continue;
+        }
+
+        rawPoints.push({
+          periodMonth: month,
+          snapshotDate: pickedSnap.snapshotDate,
+          label: pickedSnap.label,
+          isMonthlySummary: pickedSnap.isMonthlySummary,
+          isCurrentMonth: month === currentKyivMonth,
+          npsData: empNps,
+          npsComputed: computed,
+          kpiValues,
+          motivationsTotal,
+          motivationsAchieved,
+        });
+      }
+    }
+
+    // Розрахунок помісячних дельт відносно попереднього місяця з даними
+    let prevNps: number | null = null;
+    let prevLoyalty: number | null = null;
+    let prevResponse: number | null = null;
+
+    return rawPoints.map((pt) => {
+      const curNps = pt.npsComputed.effectiveNpsPercent;
+      const curLoyalty = pt.npsComputed.effectiveLoyaltySharePercent;
+      const curResponse = pt.npsComputed.effectiveResponseSharePercent;
+
+      const npsDelta =
+        curNps !== null && prevNps !== null
+          ? Math.round((curNps - prevNps) * 100) / 100
+          : null;
+      const loyaltyDelta =
+        curLoyalty !== null && prevLoyalty !== null
+          ? Math.round((curLoyalty - prevLoyalty) * 100) / 100
+          : null;
+      const responseDelta =
+        curResponse !== null && prevResponse !== null
+          ? Math.round((curResponse - prevResponse) * 100) / 100
+          : null;
+
+      if (curNps !== null) prevNps = curNps;
+      if (curLoyalty !== null) prevLoyalty = curLoyalty;
+      if (curResponse !== null) prevResponse = curResponse;
+
+      return {
+        ...pt,
+        npsDelta,
+        loyaltyDelta,
+        responseDelta,
+      };
+    });
+  }, [
+    effectiveScope,
+    networkNpsEntries,
+    snapshots,
+    npsBySnapshot,
+    valuesBySnapshot,
+    motivationsBySnapshot,
+    employeeById,
+    ownStoreId,
+    currentKyivMonth,
+    thresholds,
+  ]);
+
+  const isStoreOrEmployeeScope =
+    effectiveScope.startsWith("store:") ||
+    effectiveScope.startsWith("employee:");
+
+  // Усі активні KPI-показники для магазину чи працівника (щоб в історії було видно повну картину по місяцях)
+  const historyKpiMetrics = React.useMemo(() => {
+    const active = metrics.filter((m) => m.isActive);
+    if (effectiveScope.startsWith("store:")) {
+      return active.filter((m) => m.scope === "store" || m.scope === "both");
+    }
+    if (effectiveScope.startsWith("employee:")) {
+      return active.filter((m) => m.scope === "employee" || m.scope === "both");
+    }
+    return [];
+  }, [metrics, effectiveScope]);
+
+  const chartMetricDefs = React.useMemo(() => {
+    const list: Array<{
+      key: string;
+      label: string;
+      unit: string;
+      threshold: number | null;
+      higherIsBetter: boolean;
+      getValue: (pt: MonthlyHistoryPoint) => number | null;
+    }> = [
+      {
+        key: "nps",
+        label: "NPS",
+        unit: "%",
+        threshold: thresholds.minNpsPercent,
+        higherIsBetter: true,
+        getValue: (pt) => pt.npsComputed.effectiveNpsPercent,
+      },
+      {
+        key: "loyalty",
+        label: "Доля ПЛ",
+        unit: "%",
+        threshold: thresholds.minLoyaltySharePercent,
+        higherIsBetter: true,
+        getValue: (pt) => pt.npsComputed.effectiveLoyaltySharePercent,
+      },
+      {
+        key: "response",
+        label: "Проникнення",
+        unit: "%",
+        threshold: thresholds.minResponseSharePercent,
+        higherIsBetter: true,
+        getValue: (pt) => pt.npsComputed.effectiveResponseSharePercent,
+      },
+    ];
+
+    for (const metric of historyKpiMetrics) {
+      list.push({
+        key: metric.id,
+        label: metric.name,
+        unit: metric.unit,
+        threshold: null,
+        higherIsBetter: metric.higherIsBetter,
+        getValue: (pt) => pt.kpiValues.get(metric.id) ?? null,
+      });
+    }
+
+    return list;
+  }, [thresholds, historyKpiMetrics]);
+
+  const activeMetricDef = React.useMemo(() => {
+    return (
+      chartMetricDefs.find((m) => m.key === selectedChartMetric) ??
+      chartMetricDefs[0]
+    );
+  }, [chartMetricDefs, selectedChartMetric]);
+
+  // Розрахунок координат SVG-графіка
+  const chartGeometry = React.useMemo(() => {
+    const width = 760;
+    const height = 240;
+    const padLeft = 52;
+    const padRight = 32;
+    const padTop = 30;
+    const padBottom = 38;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const plotted = historyPoints.map((pt, idx) => {
+      const val = activeMetricDef.getValue(pt);
+      const x =
+        historyPoints.length === 1
+          ? padLeft + plotW / 2
+          : padLeft + (idx / (historyPoints.length - 1)) * plotW;
+      return { pt, val, x };
+    });
+
+    const numericVals = plotted
+      .map((p) => p.val)
+      .filter((v): v is number => v !== null);
+
+    const domainVals = [...numericVals];
+    if (activeMetricDef.threshold !== null) {
+      domainVals.push(activeMetricDef.threshold);
+    }
+
+    let minVal = domainVals.length > 0 ? Math.min(...domainVals) : 0;
+    let maxVal = domainVals.length > 0 ? Math.max(...domainVals) : 100;
+
+    if (Math.abs(maxVal - minVal) < 1e-6) {
+      minVal = minVal - 5;
+      maxVal = maxVal + 5;
+    } else {
+      const pad = (maxVal - minVal) * 0.18;
+      minVal -= pad;
+      maxVal += pad;
+    }
+
+    if (activeMetricDef.unit === "%") {
+      if (Math.min(...(numericVals.length ? numericVals : [0])) >= 0) {
+        minVal = Math.max(0, Math.floor(minVal / 5) * 5);
+      }
+      if (Math.max(...(numericVals.length ? numericVals : [100])) <= 100) {
+        maxVal = Math.min(100, Math.ceil(maxVal / 5) * 5);
+      }
+      if (maxVal - minVal < 5) {
+        minVal = Math.max(0, maxVal - 10);
+      }
+    }
+
+    const toY = (v: number) =>
+      padTop + ((maxVal - v) / (maxVal - minVal)) * plotH;
+
+    const gridTicks = [0, 0.333, 0.666, 1].map((t) => {
+      const val = maxVal - t * (maxVal - minVal);
+      return {
+        val: Math.round(val * 10) / 10,
+        y: padTop + t * plotH,
+      };
+    });
+
+    const validDots = plotted
+      .filter((p): p is typeof p & { val: number } => p.val !== null)
+      .map((p) => ({
+        ...p,
+        y: toY(p.val),
+        pass:
+          activeMetricDef.threshold !== null
+            ? p.val >= activeMetricDef.threshold
+            : null,
+      }));
+
+    const linePath =
+      validDots.length >= 2
+        ? validDots
+            .map((d, i) => `${i === 0 ? "M" : "L"} ${d.x.toFixed(1)} ${d.y.toFixed(1)}`)
+            .join(" ")
+        : "";
+
+    const areaPath =
+      validDots.length >= 2
+        ? `${linePath} L ${validDots[validDots.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${validDots[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`
+        : "";
+
+    const thresholdY =
+      activeMetricDef.threshold !== null ? toY(activeMetricDef.threshold) : null;
+
+    return {
+      width,
+      height,
+      padLeft,
+      padRight,
+      padTop,
+      padBottom,
+      plotW,
+      plotH,
+      plotted,
+      validDots,
+      gridTicks,
+      linePath,
+      areaPath,
+      thresholdY,
+    };
+  }, [historyPoints, activeMetricDef]);
+
+  const targetStoreIdForClick = effectiveScope.startsWith("store:")
+    ? effectiveScope.slice(6)
+    : null;
+
+  const tableRowsNewestFirst = React.useMemo(
+    () => [...historyPoints].reverse(),
+    [historyPoints]
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Панель вибору об'єкта динаміки */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-3.5 py-3 shadow-xs dark:shadow-black/20">
+        <div className="flex items-center gap-2">
+          {effectiveScope.startsWith("net:") ? (
+            <Globe2 className="h-4 w-4 text-primary" />
+          ) : effectiveScope.startsWith("employee:") ? (
+            <User className="h-4 w-4 text-primary" />
+          ) : (
+            <Store className="h-4 w-4 text-primary" />
+          )}
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">
+              Історія показників по місяцях
+            </h2>
+            <p className="text-[11px] text-muted-foreground">
+              Підсумки всіх показників за кожен місяць (для поточного місяця —
+              найсвіжіший зріз).
+            </p>
+          </div>
+        </div>
+
+        {scopeOptions.length > 1 ? (
+          <AppSelect
+            ariaLabel="Об'єкт для перегляду історії"
+            size="sm"
+            value={effectiveScope}
+            onValueChange={setSelectedScopeState}
+            className="w-full sm:w-64"
+            options={scopeOptions}
+          />
+        ) : null}
+      </section>
+
+      {historyPoints.length === 0 ? (
+        <section className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center shadow-sm">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
+            <History className="h-5 w-5" />
+          </div>
+          <p className="text-sm font-medium text-foreground">
+            Історії показників поки немає
+          </p>
+          <p className="max-w-md text-xs text-muted-foreground">
+            {isEmployee
+              ? "Коли з'являться ваші результати або підсумки магазину, тут відобразиться історія по місяцях."
+              : "Створіть зрізи та імпортуйте дані — після закриття місяців тут збережеться історія всіх показників."}
+          </p>
+        </section>
+      ) : (
+        <>
+          {/* Візуальний графік тренду */}
+          <section className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-sm sm:p-4 dark:shadow-black/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {chartMetricDefs.map((m) => {
+                  const isActive = m.key === activeMetricDef.key;
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => setSelectedChartMetric(m.key)}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                        isActive
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      )}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeMetricDef.threshold !== null ? (
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Пунктир: мінімальний поріг ≥ {activeMetricDef.threshold}%
+                </span>
+              ) : null}
+            </div>
+
+            {chartGeometry.validDots.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border py-10 text-center text-xs text-muted-foreground">
+                Немає заповнених значень для показника «{activeMetricDef.label}»
+                в обраній історії.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <svg
+                  viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
+                  className="h-auto min-w-[420px] w-full select-none"
+                  role="img"
+                  aria-label={`Графік динаміки ${activeMetricDef.label}`}
+                >
+                  <defs>
+                    <linearGradient
+                      id="ratingsHistoryArea"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor="currentColor"
+                        stopOpacity="0.16"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="currentColor"
+                        stopOpacity="0.01"
+                      />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Горизонтальна сітка */}
+                  {chartGeometry.gridTicks.map((tick, idx) => (
+                    <g key={idx}>
+                      <line
+                        x1={chartGeometry.padLeft}
+                        x2={chartGeometry.width - chartGeometry.padRight}
+                        y1={tick.y}
+                        y2={tick.y}
+                        className="stroke-border"
+                        strokeWidth={1}
+                        strokeOpacity={0.7}
+                      />
+                      <text
+                        x={chartGeometry.padLeft - 8}
+                        y={tick.y + 3.5}
+                        textAnchor="end"
+                        className="fill-muted-foreground text-[10px] tabular-nums"
+                      >
+                        {formatRatingValue(tick.val, activeMetricDef.unit)}
+                      </text>
+                    </g>
+                  ))}
+
+                  {/* Лінія мінімального порогу */}
+                  {chartGeometry.thresholdY !== null ? (
+                    <g>
+                      <line
+                        x1={chartGeometry.padLeft}
+                        x2={chartGeometry.width - chartGeometry.padRight}
+                        y1={chartGeometry.thresholdY}
+                        y2={chartGeometry.thresholdY}
+                        stroke="#f59e0b"
+                        strokeWidth={1.5}
+                        strokeDasharray="5 4"
+                        strokeOpacity={0.85}
+                      />
+                      <text
+                        x={chartGeometry.width - chartGeometry.padRight}
+                        y={chartGeometry.thresholdY - 5}
+                        textAnchor="end"
+                        fill="#f59e0b"
+                        className="text-[10px] font-semibold"
+                      >
+                        Поріг ≥ {activeMetricDef.threshold}%
+                      </text>
+                    </g>
+                  ) : null}
+
+                  {/* Площа та лінія тренду */}
+                  {chartGeometry.areaPath ? (
+                    <path
+                      d={chartGeometry.areaPath}
+                      fill="url(#ratingsHistoryArea)"
+                      className="text-primary"
+                    />
+                  ) : null}
+                  {chartGeometry.linePath ? (
+                    <path
+                      d={chartGeometry.linePath}
+                      fill="none"
+                      className="stroke-primary"
+                      strokeWidth={2.25}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ) : null}
+
+                  {/* Точки та значення */}
+                  {chartGeometry.validDots.map((dot) => {
+                    const fill =
+                      dot.pass === true
+                        ? "#10b981"
+                        : dot.pass === false
+                          ? "#f43f5e"
+                          : "currentColor";
+                    return (
+                      <g
+                        key={dot.pt.periodMonth}
+                        onClick={() =>
+                          onOpenMonth(dot.pt.periodMonth, targetStoreIdForClick)
+                        }
+                        className="cursor-pointer text-primary"
+                      >
+                        <circle
+                          cx={dot.x}
+                          cy={dot.y}
+                          r={5.5}
+                          fill={fill}
+                          className="stroke-background"
+                          strokeWidth={2}
+                        />
+                        <text
+                          x={dot.x}
+                          y={dot.y - 11}
+                          textAnchor="middle"
+                          className={cn(
+                            "text-[11px] font-semibold tabular-nums",
+                            dot.pass === true &&
+                              "fill-emerald-700 dark:fill-emerald-400",
+                            dot.pass === false &&
+                              "fill-rose-700 dark:fill-rose-400",
+                            dot.pass === null && "fill-foreground"
+                          )}
+                        >
+                          {formatRatingValue(dot.val, activeMetricDef.unit)}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Підписи місяців по осі X */}
+                  {chartGeometry.plotted.map((p) => (
+                    <text
+                      key={p.pt.periodMonth}
+                      x={p.x}
+                      y={chartGeometry.height - 12}
+                      textAnchor="middle"
+                      onClick={() =>
+                        onOpenMonth(p.pt.periodMonth, targetStoreIdForClick)
+                      }
+                      className="cursor-pointer fill-muted-foreground text-[11px] font-medium hover:fill-foreground"
+                    >
+                      {formatShortMonthUk(p.pt.periodMonth)}
+                    </text>
+                  ))}
+                </svg>
+              </div>
+            )}
+
+            {historyPoints.length === 1 ? (
+              <p className="text-center text-[11px] text-muted-foreground">
+                Поки є дані за 1 місяць — щойно додадуться наступні місячні
+                підсумки, тут побудується лінія тренду.
+              </p>
+            ) : null}
+          </section>
+
+          {/* Таблиця історії по місяцях */}
+          <section className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-muted-foreground" />
+              <h3 className="text-base font-semibold text-foreground">
+                Помісячна історія ({tableRowsNewestFirst.length})
+              </h3>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm dark:shadow-black/30">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr>
+                      <th className="min-w-[180px] border-b border-r border-border border-r-border/70 bg-muted/60 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                        Місяць
+                      </th>
+                      <th className="min-w-[125px] border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground">
+                        NPS %
+                      </th>
+                      <th className="min-w-[125px] border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground">
+                        Доля ПЛ %
+                      </th>
+                      <th className="min-w-[125px] border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0">
+                        Проникнення %
+                      </th>
+                      {historyKpiMetrics.map((metric) => (
+                        <th
+                          key={metric.id}
+                          className="min-w-[115px] border-b border-r border-border border-r-border/70 bg-muted/60 px-3 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0"
+                        >
+                          {metric.name}
+                        </th>
+                      ))}
+                      {isStoreOrEmployeeScope ? (
+                        <th className="min-w-[115px] border-b border-border bg-muted/60 px-3 py-2.5 text-right text-xs font-semibold text-muted-foreground">
+                          <span className="inline-flex items-center gap-1">
+                            <Award className="h-3 w-3" />
+                            <span>Мотивації</span>
+                          </span>
+                        </th>
+                      ) : null}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/80">
+                    {tableRowsNewestFirst.map((pt) => {
+                      const responseDenom =
+                        thresholds.responseShareBase === "loyalty_checks"
+                          ? pt.npsData?.loyaltyChecks
+                          : pt.npsData?.totalChecks;
+                      return (
+                        <tr
+                          key={pt.periodMonth}
+                          className="transition-colors hover:bg-accent/45"
+                        >
+                          <td className="border-r border-border/70 px-3 py-2.5 align-middle">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenMonth(
+                                    pt.periodMonth,
+                                    targetStoreIdForClick
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+                              >
+                                <span>
+                                  {formatPeriodMonthUk(pt.periodMonth)}
+                                </span>
+                                <ArrowUpRight className="h-3.5 w-3.5 opacity-60" />
+                              </button>
+                              {pt.isMonthlySummary ? (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 gap-0.5 border-emerald-500/35 bg-emerald-500/10 px-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                                >
+                                  <CheckCircle2 className="h-2.5 w-2.5" />
+                                  <span>Підсумок</span>
+                                </Badge>
+                              ) : pt.isCurrentMonth ? (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 gap-0.5 border-amber-500/35 bg-amber-500/10 px-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                                >
+                                  <Clock className="h-2.5 w-2.5" />
+                                  <span>Поточний</span>
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-4 px-1.5 text-[10px] font-normal"
+                                >
+                                  Не закрито
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                              {pt.label} · {formatDateUk(pt.snapshotDate)}
+                            </p>
+                          </td>
+
+                          <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
+                            <div className="flex flex-col items-end gap-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <SmallDelta delta={pt.npsDelta} />
+                                <NpsMetricCell
+                                  percent={pt.npsComputed.effectiveNpsPercent}
+                                  pass={pt.npsComputed.npsPass}
+                                />
+                              </div>
+                              {pt.npsComputed.totalResponses !== null ? (
+                                <span className="text-[10px] tabular-nums text-muted-foreground">
+                                  {pt.npsData?.promotersCount ?? 0} /{" "}
+                                  {pt.npsData?.passivesCount ?? 0} /{" "}
+                                  {pt.npsData?.detractorsCount ?? 0}
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+
+                          <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
+                            <div className="flex flex-col items-end gap-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <SmallDelta delta={pt.loyaltyDelta} />
+                                <NpsMetricCell
+                                  percent={
+                                    pt.npsComputed.effectiveLoyaltySharePercent
+                                  }
+                                  pass={pt.npsComputed.loyaltyPass}
+                                />
+                              </div>
+                              {pt.npsData?.loyaltyChecks !== null &&
+                              pt.npsData?.loyaltyChecks !== undefined &&
+                              pt.npsData?.totalChecks !== null &&
+                              pt.npsData?.totalChecks !== undefined ? (
+                                <span className="text-[10px] tabular-nums text-muted-foreground">
+                                  {pt.npsData.loyaltyChecks} /{" "}
+                                  {pt.npsData.totalChecks}
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+
+                          <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                            <div className="flex flex-col items-end gap-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <SmallDelta delta={pt.responseDelta} />
+                                <NpsMetricCell
+                                  percent={
+                                    pt.npsComputed.effectiveResponseSharePercent
+                                  }
+                                  pass={pt.npsComputed.responsePass}
+                                />
+                              </div>
+                              {pt.npsComputed.totalResponses !== null &&
+                              responseDenom !== null &&
+                              responseDenom !== undefined ? (
+                                <span className="text-[10px] tabular-nums text-muted-foreground">
+                                  {pt.npsComputed.totalResponses} /{" "}
+                                  {responseDenom}
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+
+                          {historyKpiMetrics.map((metric) => {
+                            const val = pt.kpiValues.get(metric.id);
+                            return (
+                              <td
+                                key={metric.id}
+                                className="border-r border-border/70 px-3 py-2.5 text-right font-semibold tabular-nums last:border-r-0"
+                              >
+                                {val !== undefined
+                                  ? formatRatingValue(val, metric.unit)
+                                  : "—"}
+                              </td>
+                            );
+                          })}
+                          {isStoreOrEmployeeScope ? (
+                            <td className="px-3 py-2.5 text-right text-xs tabular-nums">
+                              {pt.motivationsTotal > 0 ? (
+                                <span className="inline-flex items-center rounded-md border border-border bg-muted/40 px-2 py-0.5 font-medium text-foreground">
+                                  {pt.motivationsAchieved} / {pt.motivationsTotal}{" "}
+                                  викон.
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

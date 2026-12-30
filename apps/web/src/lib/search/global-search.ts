@@ -1,8 +1,10 @@
 import {
   PROMO_STATUS_LABELS,
+  RATING_MOTIVATION_STATUS_LABELS,
   USER_ROLE_LABELS,
   extractPhoneDigits,
   formatPercent,
+  formatPeriodMonthUk,
   formatPromoPeriod,
   formatUahGrn,
   getInstructionFileFormatLabel,
@@ -10,6 +12,7 @@ import {
   getPromoStatus,
   type GlobalSearchResultItem,
   type NavigationCustomization,
+  type RatingMotivationStatus,
   type UserProfile,
 } from "@ses-helper/shared";
 import { getResolvedNavTitle, isNavEntryHidden } from "@/config/navigation";
@@ -960,6 +963,123 @@ async function searchDocuments(
   return sortAndLimit(scored, 8);
 }
 
+/* ============================================================================
+ * Провайдер 9: Рейтинги магазину (показники, зрізи та мотивації згідно з RLS)
+ * ============================================================================ */
+async function searchStoreRatings(
+  ctx: SearchContext
+): Promise<GlobalSearchResultItem[]> {
+  if (!ctx.isAdmin && isNavEntryHidden("info-ratings", ctx.customization)) {
+    return [];
+  }
+
+  const [{ data: metrics }, { data: snapshots }, { data: motivations }] =
+    await Promise.all([
+      ctx.supabase
+        .from("rating_metrics")
+        .select("id, name, unit, is_active")
+        .order("sort_order", { ascending: true }),
+      ctx.supabase
+        .from("rating_snapshots")
+        .select("id, store_id, period_month, label, is_monthly_summary")
+        .order("period_month", { ascending: false })
+        .order("snapshot_date", { ascending: false })
+        .limit(40),
+      ctx.supabase
+        .from("rating_motivations")
+        .select("id, snapshot_id, title, progress_text, reward_text, status")
+        .order("created_at", { ascending: false })
+        .limit(60),
+    ]);
+
+  const groupLabel = getResolvedNavTitle(
+    "info-ratings",
+    ctx.customization,
+    "Рейтинги магазину"
+  );
+  const sectionHidden = isNavEntryHidden("info-ratings", ctx.customization);
+
+  const snapshotById = new Map(
+    (snapshots ?? []).map((snap) => [snap.id, snap])
+  );
+
+  const scored: ScoredSearchItem[] = [];
+
+  for (const metric of metrics ?? []) {
+    const haystack = `${groupLabel} kpi рейтинг показник ${metric.name} ${metric.unit}`;
+    if (!matchesAllTokens(haystack, ctx.tokens)) {
+      continue;
+    }
+
+    scored.push({
+      score: scoreMatch(metric.name, `${groupLabel} ${metric.unit}`, ctx.tokens),
+      item: {
+        id: `rating-metric-${metric.id}`,
+        category: "ratings",
+        groupLabel,
+        title: metric.name,
+        subtitle: "Показник KPI магазину та працівників",
+        meta: metric.unit || undefined,
+        href: "/info/ratings",
+        isHidden: sectionHidden || !metric.is_active,
+      },
+    });
+  }
+
+  for (const mot of motivations ?? []) {
+    const snap = snapshotById.get(mot.snapshot_id);
+    const monthLabel = snap ? formatPeriodMonthUk(snap.period_month) : "";
+    const statusLabel =
+      RATING_MOTIVATION_STATUS_LABELS[mot.status as RatingMotivationStatus] ??
+      mot.status;
+    const secondary = [
+      groupLabel,
+      "мотивація бонус результат",
+      mot.progress_text,
+      mot.reward_text,
+      statusLabel,
+      monthLabel,
+      snap?.label ?? "",
+    ].join(" ");
+
+    if (!matchesAllTokens(`${mot.title} ${secondary}`, ctx.tokens)) {
+      continue;
+    }
+
+    const subtitleParts = [
+      mot.progress_text || null,
+      mot.reward_text || null,
+      monthLabel || null,
+    ].filter(Boolean);
+
+    const hrefParams = new URLSearchParams();
+    if (snap) {
+      hrefParams.set("store", snap.store_id);
+      hrefParams.set("month", snap.period_month);
+      hrefParams.set("snapshot", snap.id);
+    }
+
+    scored.push({
+      score: scoreMatch(mot.title, secondary, ctx.tokens) + 12,
+      item: {
+        id: `rating-mot-${mot.id}`,
+        category: "ratings",
+        groupLabel,
+        title: mot.title,
+        subtitle: subtitleParts.join(" · ") || undefined,
+        meta: statusLabel,
+        href:
+          hrefParams.toString().length > 0
+            ? `/info/ratings?${hrefParams.toString()}`
+            : "/info/ratings",
+        isHidden: sectionHidden,
+      },
+    });
+  }
+
+  return sortAndLimit(scored, 6);
+}
+
 /**
  * Реєстр активних провайдерів глобального пошуку.
  * Для нових розділів бази знань достатньо додати ще один провайдер у цей масив.
@@ -973,6 +1093,7 @@ const SEARCH_PROVIDERS: readonly SearchProviderFn[] = [
   searchPromoTable,
   searchInstructions,
   searchDocuments,
+  searchStoreRatings,
   searchUsers,
 ];
 

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Smartphone,
   Table2,
+  Trophy,
   Users,
   Wrench,
   X,
@@ -63,6 +64,7 @@ const CATEGORY_ICON: Record<GlobalSearchCategory, LucideIcon> = {
   promo_table: Table2,
   instructions: BookOpen,
   documents: FileText,
+  ratings: Trophy,
   users: Users,
 };
 

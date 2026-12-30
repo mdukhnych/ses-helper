@@ -1,0 +1,2490 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import {
+  NPS_RESPONSE_SHARE_BASE_OPTIONS,
+  RATING_METRIC_SCOPES,
+  RATING_MOTIVATION_STATUSES,
+  STORE_RATINGS_VISIBILITY_LABELS,
+  STORE_RATINGS_VISIBILITY_OPTIONS,
+  parseStoreRatingsSettings,
+  type NetworkNpsRowKind,
+  type NpsThresholds,
+  type RatingMetricScope,
+  type RatingMotivationStatus,
+  type StoreRatingsVisibility,
+} from "@ses-helper/shared";
+import { requireActiveUser, requireAdmin } from "@/lib/supabase/auth";
+import { createClient } from "@/lib/supabase/server";
+
+export interface RatingsActionState {
+  status: "idle" | "success" | "error";
+  message: string | null;
+  createdId?: string;
+}
+
+const RATINGS_PATH = "/info/ratings";
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PERIOD_MONTH_PATTERN = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
+const ISO_DATE_PATTERN = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+function revalidateRatingsPath() {
+  revalidatePath(RATINGS_PATH);
+}
+
+/**
+ * Дозволяє редагувати дані зрізу або `admin` (будь-який зріз),
+ * або активному `store` (лише власний зріз і лише власні працівники).
+ */
+async function requireRatingsEditorForSnapshot(snapshotId: string): Promise<
+  | {
+      ok: true;
+      user: Awaited<ReturnType<typeof requireActiveUser>>;
+      supabase: Awaited<ReturnType<typeof createClient>>;
+      storeId: string;
+      allowedEmployeeIds: Set<string> | null;
+    }
+  | { ok: false; error: RatingsActionState }
+> {
+  const user = await requireActiveUser();
+  if (user.role !== "admin" && user.role !== "store") {
+    return {
+      ok: false,
+      error: {
+        status: "error",
+        message: "Недостатньо прав для редагування рейтингів.",
+      },
+    };
+  }
+  if (!UUID_PATTERN.test(snapshotId)) {
+    return {
+      ok: false,
+      error: { status: "error", message: "Некоректний ідентифікатор зрізу." },
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: snap, error: snapError } = await supabase
+    .from("rating_snapshots")
+    .select("id, store_id")
+    .eq("id", snapshotId)
+    .maybeSingle();
+
+  if (snapError || !snap) {
+    return {
+      ok: false,
+      error: { status: "error", message: "Зріз не знайдено." },
+    };
+  }
+
+  if (user.role === "store" && snap.store_id !== user.id) {
+    return {
+      ok: false,
+      error: {
+        status: "error",
+        message: "Магазин може редагувати дані лише свого магазину.",
+      },
+    };
+  }
+
+  let allowedEmployeeIds: Set<string> | null = null;
+  if (user.role === "store") {
+    const { data: empRows } = await supabase
+      .from("employee_profiles")
+      .select("profile_id")
+      .eq("store_id", user.id);
+    allowedEmployeeIds = new Set((empRows ?? []).map((e) => e.profile_id));
+  }
+
+  return {
+    ok: true,
+    user,
+    supabase,
+    storeId: snap.store_id,
+    allowedEmployeeIds,
+  };
+}
+
+/* ============================================================================
+ * 1. Налаштування видимості колег / мережі (тільки admin)
+ * ============================================================================ */
+
+export async function updateRatingsVisibilityAction(
+  visibility: StoreRatingsVisibility
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  if (!STORE_RATINGS_VISIBILITY_OPTIONS.includes(visibility)) {
+    return { status: "error", message: "Некоректний режим видимості." };
+  }
+
+  const supabase = await createClient();
+  const { data: existingRow } = await supabase
+    .from("app_page_settings")
+    .select("settings")
+    .eq("page_key", "store_ratings")
+    .maybeSingle();
+
+  const currentSettings = parseStoreRatingsSettings(existingRow?.settings);
+
+  const { error } = await supabase.from("app_page_settings").upsert(
+    {
+      page_key: "store_ratings",
+      settings: {
+        colleagueVisibility: visibility,
+        npsThresholds: {
+          minNpsPercent: currentSettings.npsThresholds.minNpsPercent,
+          minLoyaltySharePercent:
+            currentSettings.npsThresholds.minLoyaltySharePercent,
+          minResponseSharePercent:
+            currentSettings.npsThresholds.minResponseSharePercent,
+          responseShareBase: currentSettings.npsThresholds.responseShareBase,
+        },
+        storeReportAliases: currentSettings.storeReportAliases,
+      },
+      updated_by: admin.id,
+    },
+    { onConflict: "page_key" }
+  );
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося зберегти налаштування: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Режим видимості змінено: ${STORE_RATINGS_VISIBILITY_LABELS[visibility]}.`,
+  };
+}
+
+export async function updateNpsThresholdsAction(
+  payload: NpsThresholds
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const minNpsPercent = Number(payload.minNpsPercent);
+  const minLoyaltySharePercent = Number(payload.minLoyaltySharePercent);
+  const minResponseSharePercent = Number(payload.minResponseSharePercent);
+
+  if (
+    !Number.isFinite(minNpsPercent) ||
+    minNpsPercent < -100 ||
+    minNpsPercent > 100
+  ) {
+    return {
+      status: "error",
+      message: "Мінімальний поріг NPS має бути в межах від -100 до 100%.",
+    };
+  }
+  if (
+    !Number.isFinite(minLoyaltySharePercent) ||
+    minLoyaltySharePercent < 0 ||
+    minLoyaltySharePercent > 100
+  ) {
+    return {
+      status: "error",
+      message: "Мінімальний поріг долі ПЛ має бути в межах 0–100%.",
+    };
+  }
+  if (
+    !Number.isFinite(minResponseSharePercent) ||
+    minResponseSharePercent < 0 ||
+    minResponseSharePercent > 100
+  ) {
+    return {
+      status: "error",
+      message: "Мінімальний поріг долі відгуків має бути в межах 0–100%.",
+    };
+  }
+
+  const responseShareBase = NPS_RESPONSE_SHARE_BASE_OPTIONS.includes(
+    payload.responseShareBase
+  )
+    ? payload.responseShareBase
+    : "loyalty_checks";
+
+  const supabase = await createClient();
+  const { data: existingRow } = await supabase
+    .from("app_page_settings")
+    .select("settings")
+    .eq("page_key", "store_ratings")
+    .maybeSingle();
+
+  const currentSettings = parseStoreRatingsSettings(existingRow?.settings);
+
+  const { error } = await supabase.from("app_page_settings").upsert(
+    {
+      page_key: "store_ratings",
+      settings: {
+        colleagueVisibility: currentSettings.colleagueVisibility,
+        npsThresholds: {
+          minNpsPercent: Math.round(minNpsPercent * 100) / 100,
+          minLoyaltySharePercent:
+            Math.round(minLoyaltySharePercent * 100) / 100,
+          minResponseSharePercent:
+            Math.round(minResponseSharePercent * 100) / 100,
+          responseShareBase,
+        },
+        storeReportAliases: currentSettings.storeReportAliases,
+      },
+      updated_by: admin.id,
+    },
+    { onConflict: "page_key" }
+  );
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося зберегти пороги NPS: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Пороги NPS оновлено (NPS ≥ ${minNpsPercent}%, ПЛ ≥ ${minLoyaltySharePercent}%, Відгуки ≥ ${minResponseSharePercent}%).`,
+  };
+}
+
+/* ============================================================================
+ * 2. Довідник KPI-показників (тільки admin)
+ * ============================================================================ */
+
+export interface MetricPayload {
+  id?: string;
+  name: string;
+  unit: string;
+  scope: RatingMetricScope;
+  hasTarget: boolean;
+  higherIsBetter: boolean;
+  isActive?: boolean;
+}
+
+export async function createRatingMetricAction(
+  payload: MetricPayload
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  const name = String(payload.name ?? "").trim().slice(0, 100);
+  if (!name) {
+    return { status: "error", message: "Вкажіть назву показника." };
+  }
+
+  const unit = String(payload.unit ?? "").trim().slice(0, 20);
+  const scope: RatingMetricScope = RATING_METRIC_SCOPES.includes(payload.scope)
+    ? payload.scope
+    : "both";
+
+  const supabase = await createClient();
+  const { data: existing } = await supabase
+    .from("rating_metrics")
+    .select("sort_order")
+    .order("sort_order", { ascending: false })
+    .limit(1);
+
+  const nextSortOrder =
+    existing && existing.length > 0 ? existing[0].sort_order + 1 : 0;
+
+  const { data, error } = await supabase
+    .from("rating_metrics")
+    .insert({
+      name,
+      unit,
+      scope,
+      has_target: Boolean(payload.hasTarget),
+      higher_is_better: payload.higherIsBetter !== false,
+      sort_order: nextSortOrder,
+      is_active: payload.isActive !== false,
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      return { status: "error", message: `Показник «${name}» уже існує.` };
+    }
+    return {
+      status: "error",
+      message: `Не вдалося створити показник: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Показник «${name}» додано.`,
+    createdId: data?.id,
+  };
+}
+
+export async function updateRatingMetricAction(
+  payload: MetricPayload
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  if (!payload.id || !UUID_PATTERN.test(payload.id)) {
+    return { status: "error", message: "Некоректний ідентифікатор показника." };
+  }
+
+  const name = String(payload.name ?? "").trim().slice(0, 100);
+  if (!name) {
+    return { status: "error", message: "Вкажіть назву показника." };
+  }
+
+  const unit = String(payload.unit ?? "").trim().slice(0, 20);
+  const scope: RatingMetricScope = RATING_METRIC_SCOPES.includes(payload.scope)
+    ? payload.scope
+    : "both";
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("rating_metrics")
+    .update({
+      name,
+      unit,
+      scope,
+      has_target: Boolean(payload.hasTarget),
+      higher_is_better: payload.higherIsBetter !== false,
+      is_active: payload.isActive !== false,
+    })
+    .eq("id", payload.id);
+
+  if (error) {
+    if (error.code === "23505") {
+      return { status: "error", message: `Показник «${name}» уже існує.` };
+    }
+    return {
+      status: "error",
+      message: `Не вдалося оновити показник: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: `Показник «${name}» оновлено.` };
+}
+
+export async function moveRatingMetricAction(
+  metricId: string,
+  direction: "up" | "down"
+): Promise<RatingsActionState> {
+  await requireAdmin();
+  if (!UUID_PATTERN.test(metricId)) {
+    return { status: "error", message: "Некоректний ідентифікатор показника." };
+  }
+
+  const supabase = await createClient();
+  const { data: rows, error } = await supabase
+    .from("rating_metrics")
+    .select("id, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+
+  if (error || !rows) {
+    return { status: "error", message: "Не вдалося завантажити показники." };
+  }
+
+  const idx = rows.findIndex((r) => r.id === metricId);
+  const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+  if (idx < 0 || swapIdx < 0 || swapIdx >= rows.length) {
+    return { status: "success", message: null };
+  }
+
+  const reordered = [...rows];
+  const [moved] = reordered.splice(idx, 1);
+  reordered.splice(swapIdx, 0, moved);
+
+  await Promise.all(
+    reordered.map((row, index) =>
+      supabase
+        .from("rating_metrics")
+        .update({ sort_order: index })
+        .eq("id", row.id)
+    )
+  );
+
+  revalidateRatingsPath();
+  return { status: "success", message: "Порядок показників оновлено." };
+}
+
+export async function deleteRatingMetricAction(
+  metricId: string
+): Promise<RatingsActionState> {
+  await requireAdmin();
+  if (!UUID_PATTERN.test(metricId)) {
+    return { status: "error", message: "Некоректний ідентифікатор показника." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("rating_metrics")
+    .delete()
+    .eq("id", metricId);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити показник: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: "Показник видалено." };
+}
+
+/* ============================================================================
+ * 3. Зрізи показників (тижневі / довільні дати + підсумок місяця, тільки admin)
+ * ============================================================================ */
+
+export interface SnapshotPayload {
+  id?: string;
+  storeId: string;
+  periodMonth: string;
+  snapshotDate: string;
+  label: string;
+  isMonthlySummary: boolean;
+  notes: string;
+  copyFromPrevious?: boolean;
+}
+
+export async function createRatingSnapshotAction(
+  payload: SnapshotPayload
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  if (!UUID_PATTERN.test(payload.storeId)) {
+    return { status: "error", message: "Оберіть магазин." };
+  }
+  const periodMonth = String(payload.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
+  }
+  const snapshotDate = String(payload.snapshotDate ?? "").trim();
+  if (!ISO_DATE_PATTERN.test(snapshotDate)) {
+    return { status: "error", message: "Вкажіть коректну дату зрізу." };
+  }
+  const label = String(payload.label ?? "").trim().slice(0, 120);
+  if (!label) {
+    return { status: "error", message: "Вкажіть назву зрізу." };
+  }
+  const notes = String(payload.notes ?? "").trim().slice(0, 1000);
+
+  const supabase = await createClient();
+
+  if (payload.isMonthlySummary) {
+    await supabase
+      .from("rating_snapshots")
+      .update({ is_monthly_summary: false, updated_by: admin.id })
+      .eq("store_id", payload.storeId)
+      .eq("period_month", periodMonth)
+      .eq("is_monthly_summary", true);
+  }
+
+  // Знаходимо попередній зріз цього магазину ДО вставки, якщо потрібне копіювання
+  let prevSnapshotId: string | null = null;
+  if (payload.copyFromPrevious) {
+    const { data: prevRows } = await supabase
+      .from("rating_snapshots")
+      .select("id")
+      .eq("store_id", payload.storeId)
+      .order("period_month", { ascending: false })
+      .order("snapshot_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1);
+    prevSnapshotId = prevRows?.[0]?.id ?? null;
+  }
+
+  const { data: created, error } = await supabase
+    .from("rating_snapshots")
+    .insert({
+      store_id: payload.storeId,
+      period_month: periodMonth,
+      snapshot_date: snapshotDate,
+      label,
+      is_monthly_summary: Boolean(payload.isMonthlySummary),
+      notes,
+      created_by: admin.id,
+      updated_by: admin.id,
+    })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    return {
+      status: "error",
+      message: `Не вдалося створити зріз: ${error?.message ?? "помилка БД"}`,
+    };
+  }
+
+  if (prevSnapshotId) {
+    const [{ data: prevValues }, { data: prevMotivations }, { data: prevNps }] =
+      await Promise.all([
+        supabase
+          .from("rating_values")
+          .select("metric_id, employee_id, actual_value, target_value, comment")
+          .eq("snapshot_id", prevSnapshotId),
+        supabase
+          .from("rating_motivations")
+          .select(
+            "employee_id, title, progress_text, reward_text, status, comment, sort_order"
+          )
+          .eq("snapshot_id", prevSnapshotId),
+        supabase
+          .from("rating_nps_entries")
+          .select(
+            "employee_id, total_checks, loyalty_checks, promoters_count, passives_count, detractors_count, nps_percent, loyalty_share_percent, response_share_percent, comment"
+          )
+          .eq("snapshot_id", prevSnapshotId),
+      ]);
+
+    if (prevValues && prevValues.length > 0) {
+      await supabase.from("rating_values").insert(
+        prevValues.map((row) => ({
+          snapshot_id: created.id,
+          metric_id: row.metric_id,
+          employee_id: row.employee_id,
+          actual_value: row.actual_value,
+          target_value: row.target_value,
+          comment: row.comment,
+          created_by: admin.id,
+          updated_by: admin.id,
+        }))
+      );
+    }
+
+    if (prevMotivations && prevMotivations.length > 0) {
+      await supabase.from("rating_motivations").insert(
+        prevMotivations.map((row) => ({
+          snapshot_id: created.id,
+          employee_id: row.employee_id,
+          title: row.title,
+          progress_text: row.progress_text,
+          reward_text: row.reward_text,
+          status: row.status,
+          comment: row.comment,
+          sort_order: row.sort_order,
+          created_by: admin.id,
+          updated_by: admin.id,
+        }))
+      );
+    }
+
+    if (prevNps && prevNps.length > 0) {
+      await supabase.from("rating_nps_entries").insert(
+        prevNps.map((row) => ({
+          snapshot_id: created.id,
+          employee_id: row.employee_id,
+          total_checks: row.total_checks,
+          loyalty_checks: row.loyalty_checks,
+          promoters_count: row.promoters_count,
+          passives_count: row.passives_count,
+          detractors_count: row.detractors_count,
+          nps_percent: row.nps_percent,
+          loyalty_share_percent: row.loyalty_share_percent,
+          response_share_percent: row.response_share_percent,
+          comment: row.comment,
+          created_by: admin.id,
+          updated_by: admin.id,
+        }))
+      );
+    }
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Зріз «${label}» створено.`,
+    createdId: created.id,
+  };
+}
+
+export async function updateRatingSnapshotAction(
+  payload: SnapshotPayload
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  if (!payload.id || !UUID_PATTERN.test(payload.id)) {
+    return { status: "error", message: "Некоректний ідентифікатор зрізу." };
+  }
+  const periodMonth = String(payload.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
+  }
+  const snapshotDate = String(payload.snapshotDate ?? "").trim();
+  if (!ISO_DATE_PATTERN.test(snapshotDate)) {
+    return { status: "error", message: "Вкажіть коректну дату зрізу." };
+  }
+  const label = String(payload.label ?? "").trim().slice(0, 120);
+  if (!label) {
+    return { status: "error", message: "Вкажіть назву зрізу." };
+  }
+  const notes = String(payload.notes ?? "").trim().slice(0, 1000);
+
+  const supabase = await createClient();
+  const { data: current } = await supabase
+    .from("rating_snapshots")
+    .select("id, store_id")
+    .eq("id", payload.id)
+    .maybeSingle();
+
+  if (!current) {
+    return { status: "error", message: "Зріз не знайдено." };
+  }
+
+  if (payload.isMonthlySummary) {
+    await supabase
+      .from("rating_snapshots")
+      .update({ is_monthly_summary: false, updated_by: admin.id })
+      .eq("store_id", current.store_id)
+      .eq("period_month", periodMonth)
+      .eq("is_monthly_summary", true)
+      .neq("id", payload.id);
+  }
+
+  const { error } = await supabase
+    .from("rating_snapshots")
+    .update({
+      period_month: periodMonth,
+      snapshot_date: snapshotDate,
+      label,
+      is_monthly_summary: Boolean(payload.isMonthlySummary),
+      notes,
+      updated_by: admin.id,
+    })
+    .eq("id", payload.id);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося оновити зріз: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: `Зріз «${label}» оновлено.` };
+}
+
+export async function deleteRatingSnapshotAction(
+  snapshotId: string
+): Promise<RatingsActionState> {
+  await requireAdmin();
+  if (!UUID_PATTERN.test(snapshotId)) {
+    return { status: "error", message: "Некоректний ідентифікатор зрізу." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("rating_snapshots")
+    .delete()
+    .eq("id", snapshotId);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити зріз: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: "Зріз видалено." };
+}
+
+/* ============================================================================
+ * 3Б. Спільні мережеві зрізи (створення/оновлення/видалення одразу для всіх магазинів)
+ * ============================================================================ */
+
+export interface NetworkSlicePayload {
+  originalPeriodMonth?: string;
+  originalSnapshotDate?: string;
+  periodMonth: string;
+  snapshotDate: string;
+  label: string;
+  isMonthlySummary: boolean;
+  notes: string;
+  copyFromPrevious?: boolean;
+}
+
+export async function createNetworkSliceAction(
+  payload: NetworkSlicePayload
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const periodMonth = String(payload.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
+  }
+  const snapshotDate = String(payload.snapshotDate ?? "").trim();
+  if (!ISO_DATE_PATTERN.test(snapshotDate)) {
+    return { status: "error", message: "Вкажіть коректну дату зрізу." };
+  }
+  const label = String(payload.label ?? "").trim().slice(0, 120);
+  if (!label) {
+    return { status: "error", message: "Вкажіть назву зрізу." };
+  }
+  const notes = String(payload.notes ?? "").trim().slice(0, 1000);
+
+  const supabase = await createClient();
+
+  const [{ data: storeRows, error: storeErr }, { data: existingOnDate }] =
+    await Promise.all([
+      supabase.from("store_profiles").select("profile_id"),
+      supabase
+        .from("rating_snapshots")
+        .select("id")
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", snapshotDate)
+        .limit(1),
+    ]);
+
+  if (storeErr) {
+    return {
+      status: "error",
+      message: `Не вдалося завантажити список магазинів: ${storeErr.message}`,
+    };
+  }
+
+  const storeIds = (storeRows ?? []).map((s) => s.profile_id);
+  if (storeIds.length === 0) {
+    return {
+      status: "error",
+      message:
+        "У системі ще немає жодного магазину. Додайте магазин у розділі «Користувачі».",
+    };
+  }
+
+  if (existingOnDate && existingOnDate.length > 0) {
+    return {
+      status: "error",
+      message:
+        "Зріз за цю дату в обраному місяці вже існує. Оберіть іншу дату або відредагуйте наявний зріз.",
+    };
+  }
+
+  if (payload.isMonthlySummary) {
+    await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .update({ is_monthly_summary: false, updated_by: admin.id })
+        .eq("period_month", periodMonth)
+        .eq("is_monthly_summary", true),
+      supabase
+        .from("rating_network_nps_entries")
+        .update({ is_monthly_summary: false, updated_by: admin.id })
+        .eq("period_month", periodMonth)
+        .eq("is_monthly_summary", true),
+    ]);
+  }
+
+  // Запам'ятовуємо попередні зрізи по магазинах ДО створення нових (для копіювання)
+  const prevSnapshotByStore = new Map<string, string>();
+  if (payload.copyFromPrevious) {
+    const { data: prevSnaps } = await supabase
+      .from("rating_snapshots")
+      .select("id, store_id")
+      .in("store_id", storeIds)
+      .order("period_month", { ascending: false })
+      .order("snapshot_date", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    for (const row of prevSnaps ?? []) {
+      if (!prevSnapshotByStore.has(row.store_id)) {
+        prevSnapshotByStore.set(row.store_id, row.id);
+      }
+    }
+  }
+
+  const { data: createdSnaps, error: insertErr } = await supabase
+    .from("rating_snapshots")
+    .insert(
+      storeIds.map((storeId) => ({
+        store_id: storeId,
+        period_month: periodMonth,
+        snapshot_date: snapshotDate,
+        label,
+        is_monthly_summary: Boolean(payload.isMonthlySummary),
+        notes,
+        created_by: admin.id,
+        updated_by: admin.id,
+      }))
+    )
+    .select("id, store_id");
+
+  if (insertErr || !createdSnaps) {
+    return {
+      status: "error",
+      message: `Не вдалося створити зріз: ${insertErr?.message ?? "помилка БД"}`,
+    };
+  }
+
+  if (payload.copyFromPrevious && prevSnapshotByStore.size > 0) {
+    const prevIds = Array.from(prevSnapshotByStore.values());
+    const newSnapIdByPrevId = new Map<string, string>();
+    for (const created of createdSnaps) {
+      const prevId = prevSnapshotByStore.get(created.store_id);
+      if (prevId) newSnapIdByPrevId.set(prevId, created.id);
+    }
+
+    const [{ data: prevValues }, { data: prevMotivations }, { data: prevNps }] =
+      await Promise.all([
+        supabase
+          .from("rating_values")
+          .select(
+            "snapshot_id, metric_id, employee_id, actual_value, target_value, comment"
+          )
+          .in("snapshot_id", prevIds),
+        supabase
+          .from("rating_motivations")
+          .select(
+            "snapshot_id, employee_id, title, progress_text, reward_text, status, comment, sort_order"
+          )
+          .in("snapshot_id", prevIds),
+        supabase
+          .from("rating_nps_entries")
+          .select(
+            "snapshot_id, employee_id, total_checks, loyalty_checks, promoters_count, passives_count, detractors_count, nps_percent, loyalty_share_percent, response_share_percent, comment"
+          )
+          .in("snapshot_id", prevIds),
+      ]);
+
+    const copyTasks: Promise<unknown>[] = [];
+
+    if (prevValues && prevValues.length > 0) {
+      const rows = prevValues
+        .map((row) => {
+          const targetId = newSnapIdByPrevId.get(row.snapshot_id);
+          if (!targetId) return null;
+          return {
+            snapshot_id: targetId,
+            metric_id: row.metric_id,
+            employee_id: row.employee_id,
+            actual_value: row.actual_value,
+            target_value: row.target_value,
+            comment: row.comment,
+            created_by: admin.id,
+            updated_by: admin.id,
+          };
+        })
+        .filter((r): r is NonNullable<typeof r> => r !== null);
+      if (rows.length > 0) {
+        copyTasks.push(
+          Promise.resolve(supabase.from("rating_values").insert(rows))
+        );
+      }
+    }
+
+    if (prevMotivations && prevMotivations.length > 0) {
+      const rows = prevMotivations
+        .map((row) => {
+          const targetId = newSnapIdByPrevId.get(row.snapshot_id);
+          if (!targetId) return null;
+          return {
+            snapshot_id: targetId,
+            employee_id: row.employee_id,
+            title: row.title,
+            progress_text: row.progress_text,
+            reward_text: row.reward_text,
+            status: row.status,
+            comment: row.comment,
+            sort_order: row.sort_order,
+            created_by: admin.id,
+            updated_by: admin.id,
+          };
+        })
+        .filter((r): r is NonNullable<typeof r> => r !== null);
+      if (rows.length > 0) {
+        copyTasks.push(
+          Promise.resolve(supabase.from("rating_motivations").insert(rows))
+        );
+      }
+    }
+
+    if (prevNps && prevNps.length > 0) {
+      const rows = prevNps
+        .map((row) => {
+          const targetId = newSnapIdByPrevId.get(row.snapshot_id);
+          if (!targetId) return null;
+          return {
+            snapshot_id: targetId,
+            employee_id: row.employee_id,
+            total_checks: row.total_checks,
+            loyalty_checks: row.loyalty_checks,
+            promoters_count: row.promoters_count,
+            passives_count: row.passives_count,
+            detractors_count: row.detractors_count,
+            nps_percent: row.nps_percent,
+            loyalty_share_percent: row.loyalty_share_percent,
+            response_share_percent: row.response_share_percent,
+            comment: row.comment,
+            created_by: admin.id,
+            updated_by: admin.id,
+          };
+        })
+        .filter((r): r is NonNullable<typeof r> => r !== null);
+      if (rows.length > 0) {
+        copyTasks.push(
+          Promise.resolve(supabase.from("rating_nps_entries").insert(rows))
+        );
+      }
+    }
+
+    if (copyTasks.length > 0) {
+      await Promise.all(copyTasks);
+    }
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Зріз «${label}» створено для всієї мережі (підключених магазинів: ${createdSnaps.length}).`,
+    createdId: `${periodMonth}::${snapshotDate}`,
+  };
+}
+
+export async function updateNetworkSliceAction(
+  payload: NetworkSlicePayload
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const origMonth = String(payload.originalPeriodMonth ?? "").trim();
+  const origDate = String(payload.originalSnapshotDate ?? "").trim();
+  if (
+    !PERIOD_MONTH_PATTERN.test(origMonth) ||
+    !ISO_DATE_PATTERN.test(origDate)
+  ) {
+    return { status: "error", message: "Некоректний вихідний зріз." };
+  }
+
+  const periodMonth = String(payload.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
+  }
+  const snapshotDate = String(payload.snapshotDate ?? "").trim();
+  if (!ISO_DATE_PATTERN.test(snapshotDate)) {
+    return { status: "error", message: "Вкажіть коректну дату зрізу." };
+  }
+  const label = String(payload.label ?? "").trim().slice(0, 120);
+  if (!label) {
+    return { status: "error", message: "Вкажіть назву зрізу." };
+  }
+  const notes = String(payload.notes ?? "").trim().slice(0, 1000);
+
+  const supabase = await createClient();
+  const dateChanged = origMonth !== periodMonth || origDate !== snapshotDate;
+
+  if (dateChanged) {
+    const [{ data: conflictSnap }, { data: conflictNet }] = await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .select("id")
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", snapshotDate)
+        .limit(1),
+      supabase
+        .from("rating_network_nps_entries")
+        .select("id")
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", snapshotDate)
+        .limit(1),
+    ]);
+
+    if (
+      (conflictSnap && conflictSnap.length > 0) ||
+      (conflictNet && conflictNet.length > 0)
+    ) {
+      return {
+        status: "error",
+        message: "На цю дату в обраному місяці вже є інший зріз.",
+      };
+    }
+  }
+
+  if (payload.isMonthlySummary) {
+    await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .update({ is_monthly_summary: false, updated_by: admin.id })
+        .eq("period_month", periodMonth)
+        .eq("is_monthly_summary", true),
+      supabase
+        .from("rating_network_nps_entries")
+        .update({ is_monthly_summary: false, updated_by: admin.id })
+        .eq("period_month", periodMonth)
+        .eq("is_monthly_summary", true),
+    ]);
+  }
+
+  const [{ error: snapErr }, { error: netErr }] = await Promise.all([
+    supabase
+      .from("rating_snapshots")
+      .update({
+        period_month: periodMonth,
+        snapshot_date: snapshotDate,
+        label,
+        is_monthly_summary: Boolean(payload.isMonthlySummary),
+        notes,
+        updated_by: admin.id,
+      })
+      .eq("period_month", origMonth)
+      .eq("snapshot_date", origDate),
+    supabase
+      .from("rating_network_nps_entries")
+      .update({
+        period_month: periodMonth,
+        snapshot_date: snapshotDate,
+        label,
+        is_monthly_summary: Boolean(payload.isMonthlySummary),
+        updated_by: admin.id,
+      })
+      .eq("period_month", origMonth)
+      .eq("snapshot_date", origDate),
+  ]);
+
+  if (snapErr || netErr) {
+    return {
+      status: "error",
+      message: `Не вдалося оновити зріз: ${snapErr?.message ?? netErr?.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Зріз «${label}» оновлено по всій мережі.`,
+    createdId: `${periodMonth}::${snapshotDate}`,
+  };
+}
+
+export async function deleteNetworkSliceAction(
+  periodMonth: string,
+  snapshotDate: string
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  if (
+    !PERIOD_MONTH_PATTERN.test(periodMonth) ||
+    !ISO_DATE_PATTERN.test(snapshotDate)
+  ) {
+    return { status: "error", message: "Некоректний період або дата зрізу." };
+  }
+
+  const supabase = await createClient();
+  const [{ error: snapErr }, { error: netErr }] = await Promise.all([
+    supabase
+      .from("rating_snapshots")
+      .delete()
+      .eq("period_month", periodMonth)
+      .eq("snapshot_date", snapshotDate),
+    supabase
+      .from("rating_network_nps_entries")
+      .delete()
+      .eq("period_month", periodMonth)
+      .eq("snapshot_date", snapshotDate),
+  ]);
+
+  if (snapErr || netErr) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити зріз: ${snapErr?.message ?? netErr?.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: "Зріз видалено по всій мережі." };
+}
+
+/**
+ * Закриває місяць: фіксує обраний зріз як «Підсумок місяця» в обох таблицях
+ * і видаляє всі інші проміжні (тижневі) зрізи цього місяця.
+ */
+export async function closeRatingMonthAction(
+  periodMonth: string,
+  summarySnapshotDate: string
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  if (
+    !PERIOD_MONTH_PATTERN.test(periodMonth) ||
+    !ISO_DATE_PATTERN.test(summarySnapshotDate)
+  ) {
+    return {
+      status: "error",
+      message: "Некоректний місяць або дата підсумкового зрізу.",
+    };
+  }
+
+  const supabase = await createClient();
+
+  // Рахуємо скільки проміжних дат буде очищено (для зрозумілого повідомлення)
+  const [{ data: monthSnaps }, { data: monthNet }] = await Promise.all([
+    supabase
+      .from("rating_snapshots")
+      .select("snapshot_date, label")
+      .eq("period_month", periodMonth),
+    supabase
+      .from("rating_network_nps_entries")
+      .select("snapshot_date, label")
+      .eq("period_month", periodMonth),
+  ]);
+
+  const allDates = new Set<string>();
+  let summaryLabel = "";
+  for (const row of monthSnaps ?? []) {
+    allDates.add(row.snapshot_date);
+    if (row.snapshot_date === summarySnapshotDate && !summaryLabel) {
+      summaryLabel = row.label;
+    }
+  }
+  for (const row of monthNet ?? []) {
+    allDates.add(row.snapshot_date);
+    if (row.snapshot_date === summarySnapshotDate && !summaryLabel) {
+      summaryLabel = row.label;
+    }
+  }
+
+  if (!allDates.has(summarySnapshotDate)) {
+    return {
+      status: "error",
+      message: "Обраний зріз для закриття місяця не знайдено.",
+    };
+  }
+
+  const removedDatesCount = Math.max(0, allDates.size - 1);
+
+  // 1. Видаляємо всі проміжні зрізи цього місяця, крім підсумкової дати
+  const [{ error: delSnapErr }, { error: delNetErr }] = await Promise.all([
+    supabase
+      .from("rating_snapshots")
+      .delete()
+      .eq("period_month", periodMonth)
+      .neq("snapshot_date", summarySnapshotDate),
+    supabase
+      .from("rating_network_nps_entries")
+      .delete()
+      .eq("period_month", periodMonth)
+      .neq("snapshot_date", summarySnapshotDate),
+  ]);
+
+  if (delSnapErr || delNetErr) {
+    return {
+      status: "error",
+      message: `Не вдалося очистити проміжні зрізи: ${delSnapErr?.message ?? delNetErr?.message}`,
+    };
+  }
+
+  // 2. Позначаємо залишений зріз як «Підсумок місяця»
+  const [{ error: updSnapErr }, { error: updNetErr }] = await Promise.all([
+    supabase
+      .from("rating_snapshots")
+      .update({ is_monthly_summary: true, updated_by: admin.id })
+      .eq("period_month", periodMonth)
+      .eq("snapshot_date", summarySnapshotDate),
+    supabase
+      .from("rating_network_nps_entries")
+      .update({ is_monthly_summary: true, updated_by: admin.id })
+      .eq("period_month", periodMonth)
+      .eq("snapshot_date", summarySnapshotDate),
+  ]);
+
+  if (updSnapErr || updNetErr) {
+    return {
+      status: "error",
+      message: `Не вдалося зафіксувати підсумок місяця: ${updSnapErr?.message ?? updNetErr?.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message:
+      removedDatesCount > 0
+        ? `Місяць закрито: підсумком зафіксовано «${summaryLabel || summarySnapshotDate}», видалено проміжних зрізів: ${removedDatesCount}.`
+        : `Місяць закрито: «${summaryLabel || summarySnapshotDate}» зафіксовано як підсумок місяця.`,
+  };
+}
+
+/* ============================================================================
+ * 4. Пакетне збереження значень показників у зрізі (тільки admin)
+ * ============================================================================ */
+
+export interface RatingValueEntryInput {
+  metricId: string;
+  employeeId: string | null;
+  actualValue: number | null;
+  targetValue: number | null;
+  comment?: string;
+}
+
+export async function saveSnapshotValuesAction(input: {
+  snapshotId: string;
+  entries: RatingValueEntryInput[];
+}): Promise<RatingsActionState> {
+  const access = await requireRatingsEditorForSnapshot(input.snapshotId);
+  if (!access.ok) return access.error;
+  const { user, supabase, allowedEmployeeIds } = access;
+
+  const { data: existingRows, error: fetchError } = await supabase
+    .from("rating_values")
+    .select("id, metric_id, employee_id")
+    .eq("snapshot_id", input.snapshotId);
+
+  if (fetchError) {
+    return {
+      status: "error",
+      message: `Не вдалося зчитати поточні значення: ${fetchError.message}`,
+    };
+  }
+
+  const existingByKey = new Map<string, string>();
+  for (const row of existingRows ?? []) {
+    existingByKey.set(`${row.metric_id}::${row.employee_id ?? "store"}`, row.id);
+  }
+
+  const toDeleteIds: string[] = [];
+  const toInsert: Array<{
+    snapshot_id: string;
+    metric_id: string;
+    employee_id: string | null;
+    actual_value: number;
+    target_value: number | null;
+    comment: string;
+    created_by: string;
+    updated_by: string;
+  }> = [];
+  const toUpdate: Array<{
+    id: string;
+    actual_value: number;
+    target_value: number | null;
+    comment: string;
+    updated_by: string;
+  }> = [];
+
+  for (const entry of input.entries) {
+    if (!UUID_PATTERN.test(entry.metricId)) continue;
+    if (entry.employeeId !== null && !UUID_PATTERN.test(entry.employeeId)) {
+      continue;
+    }
+    if (
+      allowedEmployeeIds !== null &&
+      entry.employeeId !== null &&
+      !allowedEmployeeIds.has(entry.employeeId)
+    ) {
+      continue;
+    }
+
+    const key = `${entry.metricId}::${entry.employeeId ?? "store"}`;
+    const existingId = existingByKey.get(key);
+
+    if (entry.actualValue === null || !Number.isFinite(entry.actualValue)) {
+      if (existingId) {
+        toDeleteIds.push(existingId);
+      }
+      continue;
+    }
+
+    const cleanActual = Math.round(entry.actualValue * 100) / 100;
+    const cleanTarget =
+      entry.targetValue !== null && Number.isFinite(entry.targetValue)
+        ? Math.round(entry.targetValue * 100) / 100
+        : null;
+    const cleanComment = String(entry.comment ?? "").trim().slice(0, 300);
+
+    if (existingId) {
+      toUpdate.push({
+        id: existingId,
+        actual_value: cleanActual,
+        target_value: cleanTarget,
+        comment: cleanComment,
+        updated_by: user.id,
+      });
+    } else {
+      toInsert.push({
+        snapshot_id: input.snapshotId,
+        metric_id: entry.metricId,
+        employee_id: entry.employeeId,
+        actual_value: cleanActual,
+        target_value: cleanTarget,
+        comment: cleanComment,
+        created_by: user.id,
+        updated_by: user.id,
+      });
+    }
+  }
+
+  if (toDeleteIds.length > 0) {
+    const { error } = await supabase
+      .from("rating_values")
+      .delete()
+      .in("id", toDeleteIds);
+    if (error) {
+      return {
+        status: "error",
+        message: `Помилка очищення значень: ${error.message}`,
+      };
+    }
+  }
+
+  if (toInsert.length > 0) {
+    const { error } = await supabase.from("rating_values").insert(toInsert);
+    if (error) {
+      return {
+        status: "error",
+        message: `Помилка збереження нових значень: ${error.message}`,
+      };
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    const results = await Promise.all(
+      toUpdate.map((row) =>
+        supabase
+          .from("rating_values")
+          .update({
+            actual_value: row.actual_value,
+            target_value: row.target_value,
+            comment: row.comment,
+            updated_by: row.updated_by,
+          })
+          .eq("id", row.id)
+      )
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return {
+        status: "error",
+        message: `Помилка оновлення значень: ${failed.error.message}`,
+      };
+    }
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: "Показники успішно збережено.",
+  };
+}
+
+/* ============================================================================
+ * 5. Результати мотивацій (admin або store для свого магазину)
+ * ============================================================================ */
+
+export interface MotivationPayload {
+  id?: string;
+  snapshotId: string;
+  employeeId: string | null;
+  title: string;
+  progressText: string;
+  rewardText: string;
+  status: RatingMotivationStatus;
+  comment: string;
+}
+
+export async function createRatingMotivationAction(
+  payload: MotivationPayload
+): Promise<RatingsActionState> {
+  const access = await requireRatingsEditorForSnapshot(payload.snapshotId);
+  if (!access.ok) return access.error;
+  const { user, supabase, allowedEmployeeIds } = access;
+
+  if (payload.employeeId !== null && !UUID_PATTERN.test(payload.employeeId)) {
+    return { status: "error", message: "Некоректний працівник." };
+  }
+  if (
+    allowedEmployeeIds !== null &&
+    payload.employeeId !== null &&
+    !allowedEmployeeIds.has(payload.employeeId)
+  ) {
+    return {
+      status: "error",
+      message: "Обраний працівник не належить до вашого магазину.",
+    };
+  }
+  const title = String(payload.title ?? "").trim().slice(0, 160);
+  if (!title) {
+    return { status: "error", message: "Вкажіть назву мотивації." };
+  }
+  const status: RatingMotivationStatus = RATING_MOTIVATION_STATUSES.includes(
+    payload.status
+  )
+    ? payload.status
+    : "in_progress";
+
+  const { data: last } = await supabase
+    .from("rating_motivations")
+    .select("sort_order")
+    .eq("snapshot_id", payload.snapshotId)
+    .order("sort_order", { ascending: false })
+    .limit(1);
+
+  const nextSortOrder = last && last.length > 0 ? last[0].sort_order + 1 : 0;
+
+  const { error } = await supabase.from("rating_motivations").insert({
+    snapshot_id: payload.snapshotId,
+    employee_id: payload.employeeId,
+    title,
+    progress_text: String(payload.progressText ?? "").trim().slice(0, 200),
+    reward_text: String(payload.rewardText ?? "").trim().slice(0, 240),
+    status,
+    comment: String(payload.comment ?? "").trim().slice(0, 500),
+    sort_order: nextSortOrder,
+    created_by: user.id,
+    updated_by: user.id,
+  });
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося додати мотивацію: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: `Мотивацію «${title}» додано.` };
+}
+
+export async function updateRatingMotivationAction(
+  payload: MotivationPayload
+): Promise<RatingsActionState> {
+  if (!payload.id || !UUID_PATTERN.test(payload.id)) {
+    return { status: "error", message: "Некоректний ідентифікатор мотивації." };
+  }
+  if (payload.employeeId !== null && !UUID_PATTERN.test(payload.employeeId)) {
+    return { status: "error", message: "Некоректний працівник." };
+  }
+
+  const supabaseProbe = await createClient();
+  const { data: existingMot } = await supabaseProbe
+    .from("rating_motivations")
+    .select("id, snapshot_id")
+    .eq("id", payload.id)
+    .maybeSingle();
+
+  if (!existingMot) {
+    return { status: "error", message: "Мотивацію не знайдено." };
+  }
+
+  const access = await requireRatingsEditorForSnapshot(existingMot.snapshot_id);
+  if (!access.ok) return access.error;
+  const { user, supabase, allowedEmployeeIds } = access;
+
+  if (
+    allowedEmployeeIds !== null &&
+    payload.employeeId !== null &&
+    !allowedEmployeeIds.has(payload.employeeId)
+  ) {
+    return {
+      status: "error",
+      message: "Обраний працівник не належить до вашого магазину.",
+    };
+  }
+
+  const title = String(payload.title ?? "").trim().slice(0, 160);
+  if (!title) {
+    return { status: "error", message: "Вкажіть назву мотивації." };
+  }
+  const status: RatingMotivationStatus = RATING_MOTIVATION_STATUSES.includes(
+    payload.status
+  )
+    ? payload.status
+    : "in_progress";
+
+  const { error } = await supabase
+    .from("rating_motivations")
+    .update({
+      employee_id: payload.employeeId,
+      title,
+      progress_text: String(payload.progressText ?? "").trim().slice(0, 200),
+      reward_text: String(payload.rewardText ?? "").trim().slice(0, 240),
+      status,
+      comment: String(payload.comment ?? "").trim().slice(0, 500),
+      updated_by: user.id,
+    })
+    .eq("id", payload.id);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося оновити мотивацію: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: `Мотивацію «${title}» оновлено.` };
+}
+
+export async function deleteRatingMotivationAction(
+  motivationId: string
+): Promise<RatingsActionState> {
+  if (!UUID_PATTERN.test(motivationId)) {
+    return { status: "error", message: "Некоректний ідентифікатор мотивації." };
+  }
+
+  const supabaseProbe = await createClient();
+  const { data: existingMot } = await supabaseProbe
+    .from("rating_motivations")
+    .select("id, snapshot_id")
+    .eq("id", motivationId)
+    .maybeSingle();
+
+  if (!existingMot) {
+    return { status: "error", message: "Мотивацію не знайдено." };
+  }
+
+  const access = await requireRatingsEditorForSnapshot(existingMot.snapshot_id);
+  if (!access.ok) return access.error;
+
+  const { error } = await access.supabase
+    .from("rating_motivations")
+    .delete()
+    .eq("id", motivationId);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити мотивацію: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: "Мотивацію видалено." };
+}
+
+/* ============================================================================
+ * 6. Імпорт показників і мотивацій із таблиці (Excel / CSV, admin або store)
+ * ============================================================================ */
+
+export interface ImportMotivationInput {
+  employeeId: string | null;
+  title: string;
+  progressText: string;
+  rewardText: string;
+  status: RatingMotivationStatus;
+  comment?: string;
+}
+
+export async function importRatingsFromTableAction(input: {
+  snapshotId: string;
+  replaceExistingValues?: boolean;
+  values: Array<{
+    metricId: string;
+    employeeId: string | null;
+    actualValue: number;
+    targetValue: number | null;
+    comment?: string;
+  }>;
+  replaceExistingMotivations?: boolean;
+  motivations: ImportMotivationInput[];
+}): Promise<RatingsActionState> {
+  const access = await requireRatingsEditorForSnapshot(input.snapshotId);
+  if (!access.ok) return access.error;
+  const { user, supabase, allowedEmployeeIds } = access;
+
+  let importedValuesCount = 0;
+  let importedMotivationsCount = 0;
+
+  if (input.values.length > 0) {
+    if (input.replaceExistingValues) {
+      await supabase
+        .from("rating_values")
+        .delete()
+        .eq("snapshot_id", input.snapshotId);
+    }
+
+    const deduped = new Map<string, RatingValueEntryInput>();
+    for (const v of input.values) {
+      if (!UUID_PATTERN.test(v.metricId)) continue;
+      if (v.employeeId !== null && !UUID_PATTERN.test(v.employeeId)) continue;
+      if (
+        allowedEmployeeIds !== null &&
+        v.employeeId !== null &&
+        !allowedEmployeeIds.has(v.employeeId)
+      ) {
+        continue;
+      }
+      if (!Number.isFinite(v.actualValue)) continue;
+      deduped.set(`${v.metricId}::${v.employeeId ?? "store"}`, v);
+    }
+
+    const validEntries = Array.from(deduped.values());
+    if (validEntries.length > 0) {
+      const saveRes = await saveSnapshotValuesAction({
+        snapshotId: input.snapshotId,
+        entries: validEntries,
+      });
+      if (saveRes.status === "error") {
+        return saveRes;
+      }
+      importedValuesCount = validEntries.length;
+    }
+  }
+
+  if (input.motivations.length > 0) {
+    if (input.replaceExistingMotivations) {
+      await supabase
+        .from("rating_motivations")
+        .delete()
+        .eq("snapshot_id", input.snapshotId);
+    }
+
+    const rowsToInsert = input.motivations
+      .filter(
+        (m) =>
+          m.title.trim().length > 0 &&
+          (m.employeeId === null ||
+            (UUID_PATTERN.test(m.employeeId) &&
+              (allowedEmployeeIds === null ||
+                allowedEmployeeIds.has(m.employeeId))))
+      )
+      .map((m, idx) => ({
+        snapshot_id: input.snapshotId,
+        employee_id: m.employeeId,
+        title: m.title.trim().slice(0, 160),
+        progress_text: String(m.progressText ?? "").trim().slice(0, 200),
+        reward_text: String(m.rewardText ?? "").trim().slice(0, 240),
+        status: RATING_MOTIVATION_STATUSES.includes(m.status)
+          ? m.status
+          : "in_progress",
+        comment: String(m.comment ?? "").trim().slice(0, 500),
+        sort_order: idx,
+        created_by: user.id,
+        updated_by: user.id,
+      }));
+
+    if (rowsToInsert.length > 0) {
+      const { error } = await supabase
+        .from("rating_motivations")
+        .insert(rowsToInsert);
+      if (error) {
+        return {
+          status: "error",
+          message: `Не вдалося імпортувати мотивації: ${error.message}`,
+        };
+      }
+      importedMotivationsCount = rowsToInsert.length;
+    }
+  }
+
+  if (importedValuesCount === 0 && importedMotivationsCount === 0) {
+    return {
+      status: "error",
+      message: "Не знайдено жодного коректного рядка для імпорту.",
+    };
+  }
+
+  revalidateRatingsPath();
+  const parts: string[] = [];
+  if (importedValuesCount > 0) {
+    parts.push(`показників: ${importedValuesCount}`);
+  }
+  if (importedMotivationsCount > 0) {
+    parts.push(`мотивацій: ${importedMotivationsCount}`);
+  }
+
+  return {
+    status: "success",
+    message: `Імпорт завершено (${parts.join(", ")}).`,
+  };
+}
+
+/* ============================================================================
+ * 7. Деталізований NPS та програма лояльності (admin: все; store: лише працівники)
+ * ============================================================================ */
+
+export interface NpsEntryInput {
+  employeeId: string | null;
+  totalChecks: number | null;
+  loyaltyChecks: number | null;
+  promotersCount: number | null;
+  passivesCount: number | null;
+  detractorsCount: number | null;
+  npsPercent: number | null;
+  loyaltySharePercent: number | null;
+  responseSharePercent: number | null;
+  comment?: string;
+}
+
+function sanitizeNonNegativeInt(val: number | null): number | null {
+  if (val === null || !Number.isFinite(val)) return null;
+  const rounded = Math.round(val);
+  return rounded >= 0 ? rounded : null;
+}
+
+function sanitizePercent(
+  val: number | null,
+  allowNegative = false
+): number | null {
+  if (val === null || !Number.isFinite(val)) return null;
+  const rounded = Math.round(val * 100) / 100;
+  if (!allowNegative && rounded < 0) return null;
+  return Math.min(1000, Math.max(allowNegative ? -100 : 0, rounded));
+}
+
+export async function saveSnapshotNpsAction(input: {
+  snapshotId: string;
+  entries: NpsEntryInput[];
+  replaceExisting?: boolean;
+}): Promise<RatingsActionState> {
+  const access = await requireRatingsEditorForSnapshot(input.snapshotId);
+  if (!access.ok) return access.error;
+  const { user, supabase, allowedEmployeeIds } = access;
+  const isStoreEditor = user.role === "store";
+
+  if (input.replaceExisting) {
+    const clearQuery = supabase
+      .from("rating_nps_entries")
+      .delete()
+      .eq("snapshot_id", input.snapshotId);
+    // Варіант 1: профіль магазину не може очищати офіційний NPS самого магазину (employee_id IS NULL)
+    const { error: clearErr } = isStoreEditor
+      ? await clearQuery.not("employee_id", "is", null)
+      : await clearQuery;
+    if (clearErr) {
+      return {
+        status: "error",
+        message: `Не вдалося очистити попередні дані NPS: ${clearErr.message}`,
+      };
+    }
+  }
+
+  const { data: existingRows, error: fetchError } = await supabase
+    .from("rating_nps_entries")
+    .select("id, employee_id")
+    .eq("snapshot_id", input.snapshotId);
+
+  if (fetchError) {
+    return {
+      status: "error",
+      message: `Не вдалося зчитати дані NPS: ${fetchError.message}`,
+    };
+  }
+
+  const existingByKey = new Map<string, string>();
+  for (const row of existingRows ?? []) {
+    existingByKey.set(row.employee_id ?? "store", row.id);
+  }
+
+  const deduped = new Map<string, NpsEntryInput>();
+  for (const entry of input.entries) {
+    if (entry.employeeId !== null && !UUID_PATTERN.test(entry.employeeId)) {
+      continue;
+    }
+    if (isStoreEditor) {
+      // Профіль магазину редагує лише особистий NPS своїх працівників
+      if (
+        entry.employeeId === null ||
+        !allowedEmployeeIds?.has(entry.employeeId)
+      ) {
+        continue;
+      }
+    }
+    deduped.set(entry.employeeId ?? "store", entry);
+  }
+
+  if (isStoreEditor && deduped.size === 0) {
+    return {
+      status: "error",
+      message:
+        "Профіль магазину може редагувати NPS лише по своїх працівниках.",
+    };
+  }
+
+  const toDeleteIds: string[] = [];
+  const toInsert: Array<{
+    snapshot_id: string;
+    employee_id: string | null;
+    total_checks: number | null;
+    loyalty_checks: number | null;
+    promoters_count: number | null;
+    passives_count: number | null;
+    detractors_count: number | null;
+    nps_percent: number | null;
+    loyalty_share_percent: number | null;
+    response_share_percent: number | null;
+    comment: string;
+    created_by: string;
+    updated_by: string;
+  }> = [];
+  const toUpdate: Array<{
+    id: string;
+    total_checks: number | null;
+    loyalty_checks: number | null;
+    promoters_count: number | null;
+    passives_count: number | null;
+    detractors_count: number | null;
+    nps_percent: number | null;
+    loyalty_share_percent: number | null;
+    response_share_percent: number | null;
+    comment: string;
+    updated_by: string;
+  }> = [];
+
+  for (const [key, entry] of deduped.entries()) {
+    const totalChecks = sanitizeNonNegativeInt(entry.totalChecks);
+    const loyaltyChecks = sanitizeNonNegativeInt(entry.loyaltyChecks);
+    const promotersCount = sanitizeNonNegativeInt(entry.promotersCount);
+    const passivesCount = sanitizeNonNegativeInt(entry.passivesCount);
+    const detractorsCount = sanitizeNonNegativeInt(entry.detractorsCount);
+    const npsPercent = sanitizePercent(entry.npsPercent, true);
+    const loyaltySharePercent = sanitizePercent(entry.loyaltySharePercent, false);
+    const responseSharePercent = sanitizePercent(
+      entry.responseSharePercent,
+      false
+    );
+    const comment = String(entry.comment ?? "").trim().slice(0, 300);
+
+    const hasAnyValue =
+      totalChecks !== null ||
+      loyaltyChecks !== null ||
+      promotersCount !== null ||
+      passivesCount !== null ||
+      detractorsCount !== null ||
+      npsPercent !== null ||
+      loyaltySharePercent !== null ||
+      responseSharePercent !== null;
+
+    const existingId = existingByKey.get(key);
+
+    if (!hasAnyValue) {
+      if (existingId) toDeleteIds.push(existingId);
+      continue;
+    }
+
+    if (existingId) {
+      toUpdate.push({
+        id: existingId,
+        total_checks: totalChecks,
+        loyalty_checks: loyaltyChecks,
+        promoters_count: promotersCount,
+        passives_count: passivesCount,
+        detractors_count: detractorsCount,
+        nps_percent: npsPercent,
+        loyalty_share_percent: loyaltySharePercent,
+        response_share_percent: responseSharePercent,
+        comment,
+        updated_by: user.id,
+      });
+    } else {
+      toInsert.push({
+        snapshot_id: input.snapshotId,
+        employee_id: entry.employeeId,
+        total_checks: totalChecks,
+        loyalty_checks: loyaltyChecks,
+        promoters_count: promotersCount,
+        passives_count: passivesCount,
+        detractors_count: detractorsCount,
+        nps_percent: npsPercent,
+        loyalty_share_percent: loyaltySharePercent,
+        response_share_percent: responseSharePercent,
+        comment,
+        created_by: user.id,
+        updated_by: user.id,
+      });
+    }
+  }
+
+  if (toDeleteIds.length > 0) {
+    const { error } = await supabase
+      .from("rating_nps_entries")
+      .delete()
+      .in("id", toDeleteIds);
+    if (error) {
+      return {
+        status: "error",
+        message: `Помилка очищення NPS: ${error.message}`,
+      };
+    }
+  }
+
+  if (toInsert.length > 0) {
+    const { error } = await supabase
+      .from("rating_nps_entries")
+      .insert(toInsert);
+    if (error) {
+      return {
+        status: "error",
+        message: `Помилка збереження NPS: ${error.message}`,
+      };
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    const results = await Promise.all(
+      toUpdate.map((row) =>
+        supabase
+          .from("rating_nps_entries")
+          .update({
+            total_checks: row.total_checks,
+            loyalty_checks: row.loyalty_checks,
+            promoters_count: row.promoters_count,
+            passives_count: row.passives_count,
+            detractors_count: row.detractors_count,
+            nps_percent: row.nps_percent,
+            loyalty_share_percent: row.loyalty_share_percent,
+            response_share_percent: row.response_share_percent,
+            comment: row.comment,
+            updated_by: row.updated_by,
+          })
+          .eq("id", row.id)
+      )
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return {
+        status: "error",
+        message: `Помилка оновлення NPS: ${failed.error.message}`,
+      };
+    }
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Дані NPS успішно збережено (записів: ${toInsert.length + toUpdate.length}).`,
+  };
+}
+
+/* ============================================================================
+ * 8. Автоімпорт NPS + ПЛ по всій мережі (29 магазинів + регіони + Protoria)
+ * ============================================================================ */
+
+export interface NetworkNpsImportRowInput {
+  rowKind: NetworkNpsRowKind;
+  canonicalKey: string;
+  storeName: string;
+  regionName: string;
+  storeId: string | null;
+  totalChecks: number | null;
+  loyaltyChecks: number | null;
+  promotersCount: number | null;
+  passivesCount: number | null;
+  detractorsCount: number | null;
+  npsPercent: number | null;
+  loyaltySharePercent: number | null;
+  responseSharePercent: number | null;
+  sortOrder: number;
+}
+
+export interface BatchImportNetworkNpsInput {
+  periodMonth: string;
+  snapshotDate: string;
+  label: string;
+  isMonthlySummary: boolean;
+  hasNpsData: boolean;
+  hasLoyaltyData: boolean;
+  rows: NetworkNpsImportRowInput[];
+  aliasUpdates?: Record<string, string | null>;
+}
+
+const NETWORK_ROW_KINDS: readonly NetworkNpsRowKind[] = [
+  "store",
+  "region",
+  "network",
+] as const;
+
+export async function batchImportNetworkNpsAction(
+  input: BatchImportNetworkNpsInput
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const periodMonth = String(input.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
+  }
+  const snapshotDate = String(input.snapshotDate ?? "").trim();
+  if (!ISO_DATE_PATTERN.test(snapshotDate)) {
+    return { status: "error", message: "Вкажіть коректну дату зрізу." };
+  }
+  const fallbackLabel = String(input.label ?? "").trim().slice(0, 120);
+  if (!fallbackLabel) {
+    return { status: "error", message: "Спершу створіть або оберіть зріз." };
+  }
+  if (!input.hasNpsData && !input.hasLoyaltyData) {
+    return {
+      status: "error",
+      message: "Завантажте хоча б один файл (НПС або КЛ / ПЛ).",
+    };
+  }
+  if (!Array.isArray(input.rows) || input.rows.length === 0) {
+    return {
+      status: "error",
+      message: "У файлі не знайдено жодного рядка для імпорту.",
+    };
+  }
+
+  // Дедуплікація та санітизація рядків
+  const dedupedRows = new Map<string, NetworkNpsImportRowInput>();
+  const usedStoreIds = new Set<string>();
+
+  for (let idx = 0; idx < input.rows.length; idx++) {
+    const raw = input.rows[idx];
+    const canonicalKey = String(raw.canonicalKey ?? "").trim().slice(0, 160);
+    const storeName = String(raw.storeName ?? "").trim().slice(0, 200);
+    if (!canonicalKey || !storeName) continue;
+
+    const rowKind: NetworkNpsRowKind = NETWORK_ROW_KINDS.includes(raw.rowKind)
+      ? raw.rowKind
+      : "store";
+
+    const cleanStoreId =
+      rowKind === "store" && raw.storeId && UUID_PATTERN.test(raw.storeId)
+        ? raw.storeId
+        : null;
+
+    if (cleanStoreId) {
+      if (usedStoreIds.has(cleanStoreId)) {
+        return {
+          status: "error",
+          message:
+            "Один і той самий магазин у системі прив'язано до кількох рядків файлу. Перевірте прив'язки.",
+        };
+      }
+      usedStoreIds.add(cleanStoreId);
+    }
+
+    dedupedRows.set(canonicalKey, {
+      rowKind,
+      canonicalKey,
+      storeName,
+      regionName: String(raw.regionName ?? "").trim().slice(0, 120),
+      storeId: cleanStoreId,
+      totalChecks: sanitizeNonNegativeInt(raw.totalChecks),
+      loyaltyChecks: sanitizeNonNegativeInt(raw.loyaltyChecks),
+      promotersCount: sanitizeNonNegativeInt(raw.promotersCount),
+      passivesCount: sanitizeNonNegativeInt(raw.passivesCount),
+      detractorsCount: sanitizeNonNegativeInt(raw.detractorsCount),
+      npsPercent: sanitizePercent(raw.npsPercent, true),
+      loyaltySharePercent: sanitizePercent(raw.loyaltySharePercent, false),
+      responseSharePercent: sanitizePercent(raw.responseSharePercent, false),
+      sortOrder: Number.isFinite(raw.sortOrder) ? Math.round(raw.sortOrder) : idx,
+    });
+  }
+
+  const sanitizedRows = Array.from(dedupedRows.values());
+  if (sanitizedRows.length === 0) {
+    return {
+      status: "error",
+      message: "Не знайдено коректних рядків для імпорту.",
+    };
+  }
+
+  const supabase = await createClient();
+
+  // Беремо актуальні назву та статус «Підсумок місяця» з наявного зрізу в БД (якщо вже створений)
+  const { data: sliceSample } = await supabase
+    .from("rating_snapshots")
+    .select("label, is_monthly_summary")
+    .eq("period_month", periodMonth)
+    .eq("snapshot_date", snapshotDate)
+    .limit(1)
+    .maybeSingle();
+
+  const label = sliceSample?.label || fallbackLabel;
+  const isMonthlySummary = sliceSample
+    ? Boolean(sliceSample.is_monthly_summary)
+    : Boolean(input.isMonthlySummary);
+
+  // 1. Зберігаємо ручні прив'язки магазинів (storeReportAliases), якщо вони змінилися
+  if (input.aliasUpdates && Object.keys(input.aliasUpdates).length > 0) {
+    const { data: settingsRow } = await supabase
+      .from("app_page_settings")
+      .select("settings")
+      .eq("page_key", "store_ratings")
+      .maybeSingle();
+
+    const currentSettings = parseStoreRatingsSettings(settingsRow?.settings);
+    const nextAliases: Record<string, string> = {
+      ...currentSettings.storeReportAliases,
+    };
+
+    for (const [key, val] of Object.entries(input.aliasUpdates)) {
+      const cleanKey = key.trim();
+      if (!cleanKey) continue;
+      if (val && UUID_PATTERN.test(val)) {
+        nextAliases[cleanKey] = val;
+      } else {
+        delete nextAliases[cleanKey];
+      }
+    }
+
+    await supabase.from("app_page_settings").upsert(
+      {
+        page_key: "store_ratings",
+        settings: {
+          colleagueVisibility: currentSettings.colleagueVisibility,
+          npsThresholds: {
+            minNpsPercent: currentSettings.npsThresholds.minNpsPercent,
+            minLoyaltySharePercent:
+              currentSettings.npsThresholds.minLoyaltySharePercent,
+            minResponseSharePercent:
+              currentSettings.npsThresholds.minResponseSharePercent,
+            responseShareBase: currentSettings.npsThresholds.responseShareBase,
+          },
+          storeReportAliases: nextAliases,
+        },
+        updated_by: admin.id,
+      },
+      { onConflict: "page_key" }
+    );
+  }
+
+  // 2. Оновлюємо зведену таблицю мережі `rating_network_nps_entries` (з м'яким merge для 1 файлу)
+  if (isMonthlySummary) {
+    await supabase
+      .from("rating_network_nps_entries")
+      .update({ is_monthly_summary: false, updated_by: admin.id })
+      .eq("period_month", periodMonth)
+      .neq("snapshot_date", snapshotDate)
+      .eq("is_monthly_summary", true);
+  }
+
+  const { data: existingNetworkRows, error: fetchNetError } = await supabase
+    .from("rating_network_nps_entries")
+    .select("*")
+    .eq("period_month", periodMonth)
+    .eq("snapshot_date", snapshotDate);
+
+  if (fetchNetError) {
+    return {
+      status: "error",
+      message: `Не вдалося зчитати поточні дані мережі: ${fetchNetError.message}`,
+    };
+  }
+
+  const existingNetByKey = new Map(
+    (existingNetworkRows ?? []).map((row) => [row.canonical_key, row])
+  );
+
+  const networkUpsertPayload = sanitizedRows.map((row) => {
+    const prev = existingNetByKey.get(row.canonicalKey);
+    const hasExplicitUnbind =
+      input.aliasUpdates !== undefined &&
+      Object.prototype.hasOwnProperty.call(
+        input.aliasUpdates,
+        row.canonicalKey
+      ) &&
+      input.aliasUpdates[row.canonicalKey] === null;
+
+    const mergedStoreId = hasExplicitUnbind
+      ? null
+      : (row.storeId ?? prev?.store_id ?? null);
+
+    const mergedTotalChecks = input.hasLoyaltyData
+      ? (row.totalChecks ?? prev?.total_checks ?? null)
+      : (row.totalChecks ?? prev?.total_checks ?? null);
+
+    const mergedLoyaltyChecks =
+      row.loyaltyChecks !== null
+        ? row.loyaltyChecks
+        : (prev?.loyalty_checks ?? null);
+
+    const mergedPromoters = input.hasNpsData
+      ? row.promotersCount
+      : (prev?.promoters_count ?? null);
+    const mergedPassives = input.hasNpsData
+      ? row.passivesCount
+      : (prev?.passives_count ?? null);
+    const mergedDetractors = input.hasNpsData
+      ? row.detractorsCount
+      : (prev?.detractors_count ?? null);
+
+    const mergedNpsPercent = input.hasNpsData
+      ? row.npsPercent
+      : (prev?.nps_percent !== undefined && prev?.nps_percent !== null
+          ? Number(prev.nps_percent)
+          : null);
+    const mergedLoyaltySharePercent = input.hasLoyaltyData
+      ? row.loyaltySharePercent
+      : (prev?.loyalty_share_percent !== undefined &&
+          prev?.loyalty_share_percent !== null
+          ? Number(prev.loyalty_share_percent)
+          : null);
+    const mergedResponseSharePercent = input.hasNpsData
+      ? row.responseSharePercent
+      : (prev?.response_share_percent !== undefined &&
+          prev?.response_share_percent !== null
+          ? Number(prev.response_share_percent)
+          : null);
+
+    return {
+      period_month: periodMonth,
+      snapshot_date: snapshotDate,
+      label,
+      is_monthly_summary: isMonthlySummary,
+      row_kind: row.rowKind,
+      canonical_key: row.canonicalKey,
+      store_name: row.storeName,
+      region_name: row.regionName || prev?.region_name || "",
+      store_id: mergedStoreId,
+      total_checks: mergedTotalChecks,
+      loyalty_checks: mergedLoyaltyChecks,
+      promoters_count: mergedPromoters,
+      passives_count: mergedPassives,
+      detractors_count: mergedDetractors,
+      nps_percent: mergedNpsPercent,
+      loyalty_share_percent: mergedLoyaltySharePercent,
+      response_share_percent: mergedResponseSharePercent,
+      sort_order: row.sortOrder,
+      created_by: prev?.created_by ?? admin.id,
+      updated_by: admin.id,
+    };
+  });
+
+  const { error: upsertNetError } = await supabase
+    .from("rating_network_nps_entries")
+    .upsert(networkUpsertPayload, {
+      onConflict: "period_month,snapshot_date,canonical_key",
+    });
+
+  if (upsertNetError) {
+    return {
+      status: "error",
+      message: `Помилка збереження мережевого звіту: ${upsertNetError.message}`,
+    };
+  }
+
+  // 3. Оновлюємо поточний зріз і синхронізуємо зрізи для інших прив'язаних магазинів із `store_profiles`
+  const matchedStoreRows = sanitizedRows.filter(
+    (row): row is NetworkNpsImportRowInput & { storeId: string } =>
+      row.rowKind === "store" && row.storeId !== null
+  );
+
+  let syncedStoresCount = 0;
+  let createdSnapshotsCount = 0;
+
+  if (matchedStoreRows.length > 0) {
+    const matchedStoreIds = matchedStoreRows.map((r) => r.storeId);
+    const { data: existingSnapshots } = await supabase
+      .from("rating_snapshots")
+      .select("id, store_id, snapshot_date, is_monthly_summary")
+      .in("store_id", matchedStoreIds)
+      .eq("period_month", periodMonth);
+
+    const snapshotByStoreAndDate = new Map<string, string>();
+    for (const snap of existingSnapshots ?? []) {
+      snapshotByStoreAndDate.set(
+        `${snap.store_id}::${snap.snapshot_date}`,
+        snap.id
+      );
+    }
+
+    for (const row of matchedStoreRows) {
+      let snapshotId: string;
+      const existingId =
+        snapshotByStoreAndDate.get(`${row.storeId}::${snapshotDate}`) ?? null;
+
+      if (isMonthlySummary) {
+        const clearQuery = supabase
+          .from("rating_snapshots")
+          .update({ is_monthly_summary: false, updated_by: admin.id })
+          .eq("store_id", row.storeId)
+          .eq("period_month", periodMonth)
+          .eq("is_monthly_summary", true);
+        if (existingId) {
+          await clearQuery.neq("id", existingId);
+        } else {
+          await clearQuery;
+        }
+      }
+
+      if (existingId) {
+        await supabase
+          .from("rating_snapshots")
+          .update({
+            label,
+            is_monthly_summary: isMonthlySummary,
+            updated_by: admin.id,
+          })
+          .eq("id", existingId);
+        snapshotId = existingId;
+      } else {
+        const { data: createdSnap, error: createSnapError } = await supabase
+          .from("rating_snapshots")
+          .insert({
+            store_id: row.storeId,
+            period_month: periodMonth,
+            snapshot_date: snapshotDate,
+            label,
+            is_monthly_summary: isMonthlySummary,
+            notes: "",
+            created_by: admin.id,
+            updated_by: admin.id,
+          })
+          .select("id")
+          .single();
+
+        if (createSnapError || !createdSnap) {
+          return {
+            status: "error",
+            message: `Не вдалося створити зріз для магазину «${row.storeName}»: ${createSnapError?.message ?? "помилка БД"}`,
+          };
+        }
+        snapshotId = createdSnap.id;
+        createdSnapshotsCount += 1;
+      }
+
+      // М'який merge store-level NPS-запису (employee_id IS NULL)
+      const { data: existingNps } = await supabase
+        .from("rating_nps_entries")
+        .select("*")
+        .eq("snapshot_id", snapshotId)
+        .is("employee_id", null)
+        .maybeSingle();
+
+      const nextTotalChecks = input.hasLoyaltyData
+        ? (row.totalChecks ?? existingNps?.total_checks ?? null)
+        : (row.totalChecks ?? existingNps?.total_checks ?? null);
+
+      const nextLoyaltyChecks =
+        row.loyaltyChecks !== null
+          ? row.loyaltyChecks
+          : (existingNps?.loyalty_checks ?? null);
+
+      const nextPromoters = input.hasNpsData
+        ? row.promotersCount
+        : (existingNps?.promoters_count ?? null);
+      const nextPassives = input.hasNpsData
+        ? row.passivesCount
+        : (existingNps?.passives_count ?? null);
+      const nextDetractors = input.hasNpsData
+        ? row.detractorsCount
+        : (existingNps?.detractors_count ?? null);
+
+      const nextNpsPercent = input.hasNpsData
+        ? row.npsPercent
+        : (existingNps?.nps_percent !== undefined &&
+            existingNps?.nps_percent !== null
+            ? Number(existingNps.nps_percent)
+            : null);
+      const nextLoyaltySharePercent = input.hasLoyaltyData
+        ? row.loyaltySharePercent
+        : (existingNps?.loyalty_share_percent !== undefined &&
+            existingNps?.loyalty_share_percent !== null
+            ? Number(existingNps.loyalty_share_percent)
+            : null);
+      const nextResponseSharePercent = input.hasNpsData
+        ? row.responseSharePercent
+        : (existingNps?.response_share_percent !== undefined &&
+            existingNps?.response_share_percent !== null
+            ? Number(existingNps.response_share_percent)
+            : null);
+
+      if (existingNps) {
+        const { error: updateErr } = await supabase
+          .from("rating_nps_entries")
+          .update({
+            total_checks: nextTotalChecks,
+            loyalty_checks: nextLoyaltyChecks,
+            promoters_count: nextPromoters,
+            passives_count: nextPassives,
+            detractors_count: nextDetractors,
+            nps_percent: nextNpsPercent,
+            loyalty_share_percent: nextLoyaltySharePercent,
+            response_share_percent: nextResponseSharePercent,
+            updated_by: admin.id,
+          })
+          .eq("id", existingNps.id);
+
+        if (updateErr) {
+          return {
+            status: "error",
+            message: `Не вдалося оновити NPS для «${row.storeName}»: ${updateErr.message}`,
+          };
+        }
+      } else {
+        const { error: insertErr } = await supabase
+          .from("rating_nps_entries")
+          .insert({
+            snapshot_id: snapshotId,
+            employee_id: null,
+            total_checks: nextTotalChecks,
+            loyalty_checks: nextLoyaltyChecks,
+            promoters_count: nextPromoters,
+            passives_count: nextPassives,
+            detractors_count: nextDetractors,
+            nps_percent: nextNpsPercent,
+            loyalty_share_percent: nextLoyaltySharePercent,
+            response_share_percent: nextResponseSharePercent,
+            comment: "",
+            created_by: admin.id,
+            updated_by: admin.id,
+          });
+
+        if (insertErr) {
+          return {
+            status: "error",
+            message: `Не вдалося зберегти NPS для «${row.storeName}»: ${insertErr.message}`,
+          };
+        }
+      }
+
+      syncedStoresCount += 1;
+    }
+  }
+
+  const storesInReport = sanitizedRows.filter(
+    (r) => r.rowKind === "store"
+  ).length;
+  const regionsInReport = sanitizedRows.filter(
+    (r) => r.rowKind === "region"
+  ).length;
+
+  revalidateRatingsPath();
+  const details: string[] = [`магазинів у рейтингу мережі: ${storesInReport}`];
+  if (regionsInReport > 0) {
+    details.push(`регіонів: ${regionsInReport}`);
+  }
+  if (syncedStoresCount > 0) {
+    details.push(
+      `оновлено підключених магазинів: ${syncedStoresCount}${
+        createdSnapshotsCount > 0
+          ? ` (створено нових зрізів: ${createdSnapshotsCount})`
+          : ""
+      }`
+    );
+  }
+
+  return {
+    status: "success",
+    message: `Автоімпорт «${label}» завершено (${details.join(", ")}).`,
+  };
+}
+
+export async function deleteNetworkNpsSliceAction(
+  periodMonth: string,
+  snapshotDate: string
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  if (
+    !PERIOD_MONTH_PATTERN.test(periodMonth) ||
+    !ISO_DATE_PATTERN.test(snapshotDate)
+  ) {
+    return {
+      status: "error",
+      message: "Некоректний період або дата мережевого зрізу.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("rating_network_nps_entries")
+    .delete()
+    .eq("period_month", periodMonth)
+    .eq("snapshot_date", snapshotDate);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити мережевий зріз: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: "Імпортований мережевий зріз видалено.",
+  };
+}

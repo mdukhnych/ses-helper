@@ -763,6 +763,456 @@ export type Database = {
           },
         ]
       }
+      rating_metrics: {
+        Row: {
+          created_at: string
+          has_target: boolean
+          higher_is_better: boolean
+          id: string
+          is_active: boolean
+          name: string
+          scope: string
+          sort_order: number
+          unit: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          has_target?: boolean
+          higher_is_better?: boolean
+          id?: string
+          is_active?: boolean
+          name: string
+          scope?: string
+          sort_order?: number
+          unit?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          has_target?: boolean
+          higher_is_better?: boolean
+          id?: string
+          is_active?: boolean
+          name?: string
+          scope?: string
+          sort_order?: number
+          unit?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      rating_motivations: {
+        Row: {
+          comment: string
+          created_at: string
+          created_by: string | null
+          employee_id: string | null
+          id: string
+          progress_text: string
+          reward_text: string
+          snapshot_id: string
+          sort_order: number
+          status: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          progress_text?: string
+          reward_text?: string
+          snapshot_id: string
+          sort_order?: number
+          status?: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          progress_text?: string
+          reward_text?: string
+          snapshot_id?: string
+          sort_order?: number
+          status?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_motivations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_motivations_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_motivations_snapshot_id_fkey"
+            columns: ["snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "rating_snapshots"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_motivations_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_network_nps_entries: {
+        Row: {
+          canonical_key: string
+          created_at: string
+          created_by: string | null
+          detractors_count: number | null
+          id: string
+          is_monthly_summary: boolean
+          label: string
+          loyalty_checks: number | null
+          loyalty_share_percent: number | null
+          nps_percent: number | null
+          passives_count: number | null
+          period_month: string
+          promoters_count: number | null
+          region_name: string
+          response_share_percent: number | null
+          row_kind: string
+          snapshot_date: string
+          sort_order: number
+          store_id: string | null
+          store_name: string
+          total_checks: number | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          canonical_key: string
+          created_at?: string
+          created_by?: string | null
+          detractors_count?: number | null
+          id?: string
+          is_monthly_summary?: boolean
+          label?: string
+          loyalty_checks?: number | null
+          loyalty_share_percent?: number | null
+          nps_percent?: number | null
+          passives_count?: number | null
+          period_month: string
+          promoters_count?: number | null
+          region_name?: string
+          response_share_percent?: number | null
+          row_kind?: string
+          snapshot_date: string
+          sort_order?: number
+          store_id?: string | null
+          store_name: string
+          total_checks?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          canonical_key?: string
+          created_at?: string
+          created_by?: string | null
+          detractors_count?: number | null
+          id?: string
+          is_monthly_summary?: boolean
+          label?: string
+          loyalty_checks?: number | null
+          loyalty_share_percent?: number | null
+          nps_percent?: number | null
+          passives_count?: number | null
+          period_month?: string
+          promoters_count?: number | null
+          region_name?: string
+          response_share_percent?: number | null
+          row_kind?: string
+          snapshot_date?: string
+          sort_order?: number
+          store_id?: string | null
+          store_name?: string
+          total_checks?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_network_nps_entries_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_network_nps_entries_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_network_nps_entries_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_nps_entries: {
+        Row: {
+          comment: string
+          created_at: string
+          created_by: string | null
+          detractors_count: number | null
+          employee_id: string | null
+          id: string
+          loyalty_checks: number | null
+          loyalty_share_percent: number | null
+          nps_percent: number | null
+          passives_count: number | null
+          promoters_count: number | null
+          response_share_percent: number | null
+          snapshot_id: string
+          total_checks: number | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          detractors_count?: number | null
+          employee_id?: string | null
+          id?: string
+          loyalty_checks?: number | null
+          loyalty_share_percent?: number | null
+          nps_percent?: number | null
+          passives_count?: number | null
+          promoters_count?: number | null
+          response_share_percent?: number | null
+          snapshot_id: string
+          total_checks?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          detractors_count?: number | null
+          employee_id?: string | null
+          id?: string
+          loyalty_checks?: number | null
+          loyalty_share_percent?: number | null
+          nps_percent?: number | null
+          passives_count?: number | null
+          promoters_count?: number | null
+          response_share_percent?: number | null
+          snapshot_id?: string
+          total_checks?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_nps_entries_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_nps_entries_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_nps_entries_snapshot_id_fkey"
+            columns: ["snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "rating_snapshots"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_nps_entries_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_snapshots: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          is_monthly_summary: boolean
+          label: string
+          notes: string
+          period_month: string
+          snapshot_date: string
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_monthly_summary?: boolean
+          label: string
+          notes?: string
+          period_month: string
+          snapshot_date: string
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_monthly_summary?: boolean
+          label?: string
+          notes?: string
+          period_month?: string
+          snapshot_date?: string
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_snapshots_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_snapshots_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_snapshots_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_values: {
+        Row: {
+          actual_value: number
+          comment: string
+          created_at: string
+          created_by: string | null
+          employee_id: string | null
+          id: string
+          metric_id: string
+          snapshot_id: string
+          target_value: number | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actual_value: number
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          metric_id: string
+          snapshot_id: string
+          target_value?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          actual_value?: number
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          metric_id?: string
+          snapshot_id?: string
+          target_value?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_values_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_values_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_values_metric_id_fkey"
+            columns: ["metric_id"]
+            isOneToOne: false
+            referencedRelation: "rating_metrics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_values_snapshot_id_fkey"
+            columns: ["snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "rating_snapshots"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_values_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       setup_package_tasks: {
         Row: {
           created_at: string
