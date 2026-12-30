@@ -403,6 +403,113 @@ export type Database = {
           },
         ]
       }
+      promo_table_rows: {
+        Row: {
+          cells: NonNullable<Json>
+          created_at: string
+          id: string
+          row_color: string
+          row_index: number
+          search_text: string
+          sheet_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          cells?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          row_color?: string
+          row_index: number
+          search_text?: string
+          sheet_id: string
+          updated_at?: string
+        }
+        Update: {
+          cells?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          row_color?: string
+          row_index?: number
+          search_text?: string
+          sheet_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promo_table_rows_sheet_id_fkey"
+            columns: ["sheet_id"]
+            isOneToOne: false
+            referencedRelation: "promo_table_sheets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      promo_table_sheets: {
+        Row: {
+          column_styles: NonNullable<Json>
+          columns: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          row_count: number
+          sort_order: number
+          source_file_id: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          column_styles?: NonNullable<Json>
+          columns?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          row_count?: number
+          sort_order?: number
+          source_file_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          column_styles?: NonNullable<Json>
+          columns?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          row_count?: number
+          sort_order?: number
+          source_file_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promo_table_sheets_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promo_table_sheets_source_file_id_fkey"
+            columns: ["source_file_id"]
+            isOneToOne: false
+            referencedRelation: "stored_files"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promo_table_sheets_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       promos: {
         Row: {
           category_id: string | null
@@ -993,4 +1100,3 @@ export const Constants = {
     Enums: {},
   },
 } as const
-

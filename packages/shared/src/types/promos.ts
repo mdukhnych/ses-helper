@@ -227,3 +227,119 @@ export function formatDaysUk(days: number): string {
   }
   return `${abs} днів`;
 }
+
+export type PromoTableColor =
+  | 'none'
+  | 'lime'
+  | 'blue'
+  | 'red'
+  | 'green'
+  | 'sky'
+  | 'slate'
+  | 'emerald'
+  | 'pink'
+  | 'amber'
+  | 'violet';
+
+export const PROMO_TABLE_COLORS: readonly PromoTableColor[] = [
+  'none',
+  'lime',
+  'blue',
+  'red',
+  'green',
+  'sky',
+  'slate',
+  'emerald',
+  'pink',
+  'amber',
+  'violet',
+] as const;
+
+export const PROMO_TABLE_COLOR_LABELS: Record<PromoTableColor, string> = {
+  none: 'Без кольору',
+  lime: 'Салатовий',
+  blue: 'Синій',
+  red: 'Червоний',
+  green: 'Зелений',
+  sky: 'Блакитний',
+  slate: 'Сірий',
+  emerald: 'Смарагдовий',
+  pink: 'Рожевий',
+  amber: 'Жовтий',
+  violet: 'Фіолетовий',
+};
+
+export function normalizePromoTableColor(value: unknown): PromoTableColor {
+  if (typeof value !== 'string') {
+    return 'none';
+  }
+  const normalized = value.trim().toLowerCase();
+  if ((PROMO_TABLE_COLORS as readonly string[]).includes(normalized)) {
+    return normalized as PromoTableColor;
+  }
+  return 'none';
+}
+
+export interface PromoTableColumnStyle {
+  headerColor: PromoTableColor;
+  bodyColor: PromoTableColor;
+}
+
+export function normalizePromoTableColumnStyles(
+  raw: unknown,
+  columnCount: number
+): PromoTableColumnStyle[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const result: PromoTableColumnStyle[] = [];
+  for (let i = 0; i < columnCount; i += 1) {
+    const entry = list[i];
+    if (entry && typeof entry === 'object') {
+      const rec = entry as Record<string, unknown>;
+      result.push({
+        headerColor: normalizePromoTableColor(rec.headerColor),
+        bodyColor: normalizePromoTableColor(rec.bodyColor),
+      });
+    } else {
+      result.push({ headerColor: 'none', bodyColor: 'none' });
+    }
+  }
+  return result;
+}
+
+/**
+ * Аркуш загальної таблиці акцій (`/info/promos/table`).
+ */
+export interface PromoTableSheet {
+  id: string;
+  name: string;
+  columns: string[];
+  columnStyles: PromoTableColumnStyle[];
+  rowCount: number;
+  sourceFile: StoredFileMeta | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Рядок аркуша загальної таблиці акцій.
+ */
+export interface PromoTableRow {
+  id: string;
+  sheetId: string;
+  rowIndex: number;
+  cells: string[];
+  rowColor: PromoTableColor;
+}
+
+/**
+ * Розпізнана чернетка таблиці (після AI Vision зі скріншота або імпорту Excel/CSV).
+ */
+export interface ParsedPromoTableDraft {
+  suggestedTitle?: string;
+  columns: string[];
+  columnStyles?: PromoTableColumnStyle[];
+  rows: string[][];
+  rowColors?: PromoTableColor[];
+  notes?: string;
+}

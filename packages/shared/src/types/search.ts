@@ -9,6 +9,7 @@ export type GlobalSearchCategory =
   | "setup"
   | "ekta"
   | "promos"
+  | "promo_table"
   | "users";
 
 export interface GlobalSearchResultItem {

@@ -681,6 +681,84 @@ async function searchPromos(
   return sortAndLimit(scored, 8);
 }
 
+/* ============================================================================
+ * Провайдер 6: Таблиця акцій (рядки всіх аркушів)
+ * ============================================================================ */
+async function searchPromoTable(
+  ctx: SearchContext
+): Promise<GlobalSearchResultItem[]> {
+  if (!ctx.isAdmin && isNavEntryHidden("info-promos", ctx.customization)) {
+    return [];
+  }
+
+  let query = ctx.supabase
+    .from("promo_table_rows")
+    .select("id, sheet_id, cells, search_text, sheet:promo_table_sheets(id, name)");
+
+  for (const token of ctx.tokens.slice(0, 4)) {
+    const safeToken = escapeIlikePattern(token);
+    query = query.ilike("search_text", `%${safeToken}%`);
+  }
+
+  const { data: rows } = await query
+    .order("row_index", { ascending: true })
+    .limit(8);
+
+  if (!rows || rows.length === 0) {
+    return [];
+  }
+
+  const promosLabel = getResolvedNavTitle(
+    "info-promos",
+    ctx.customization,
+    "Акції та промо"
+  );
+  const sectionHidden = isNavEntryHidden("info-promos", ctx.customization);
+
+  type PromoTableSearchRow = {
+    id: string;
+    sheet_id: string;
+    cells: unknown;
+    search_text: string;
+    sheet:
+      | { id: string; name: string }
+      | Array<{ id: string; name: string }>
+      | null;
+  };
+
+  const results: GlobalSearchResultItem[] = [];
+
+  for (const rawRow of rows as unknown as PromoTableSearchRow[]) {
+    const sheet = Array.isArray(rawRow.sheet) ? rawRow.sheet[0] : rawRow.sheet;
+    if (!sheet) continue;
+
+    const cells = Array.isArray(rawRow.cells)
+      ? rawRow.cells.map((cell) => String(cell ?? "").trim()).filter(Boolean)
+      : [];
+
+    const title = cells[0] || rawRow.search_text.slice(0, 80);
+    const meta = cells.length > 1 ? cells[cells.length - 1] : undefined;
+    const middleCells =
+      cells.length > 2 ? cells.slice(1, -1).join(" · ") : undefined;
+    const subtitle = middleCells
+      ? `${sheet.name} · ${middleCells}`
+      : sheet.name;
+
+    results.push({
+      id: `promo-table-${rawRow.id}`,
+      category: "promo_table",
+      groupLabel: `${promosLabel} · Таблиця акцій`,
+      title,
+      subtitle,
+      meta,
+      href: `/info/promos/table?sheet=${encodeURIComponent(rawRow.sheet_id)}&q=${encodeURIComponent(ctx.rawQuery)}`,
+      isHidden: sectionHidden,
+    });
+  }
+
+  return results;
+}
+
 /**
  * Реєстр активних провайдерів глобального пошуку.
  * Для нових розділів бази знань достатньо додати ще один провайдер у цей масив.
@@ -691,6 +769,7 @@ const SEARCH_PROVIDERS: readonly SearchProviderFn[] = [
   searchWarrantyPriceLists,
   searchSmartphoneSetup,
   searchPromos,
+  searchPromoTable,
   searchUsers,
 ];
 

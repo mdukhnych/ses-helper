@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowUpDown,
@@ -20,6 +21,7 @@ import {
   RectangleHorizontal,
   RectangleVertical,
   Search,
+  Table2,
   Tag,
   Trash2,
   X,
@@ -91,6 +93,7 @@ interface PromosViewProps {
   todayIso: string;
   isAdmin: boolean;
   allowPdfExport: boolean;
+  hasPromoTable: boolean;
   pageTitle: string;
   isSectionHidden?: boolean;
 }
@@ -795,6 +798,7 @@ export function PromosView({
   todayIso,
   isAdmin,
   allowPdfExport,
+  hasPromoTable,
   pageTitle,
   isSectionHidden = false,
 }: PromosViewProps) {
@@ -1231,8 +1235,24 @@ export function PromosView({
           ) : null}
         </div>
 
-        {allowPdfExport || isAdmin ? (
+        {isAdmin || hasPromoTable || allowPdfExport ? (
           <div className="flex max-w-full flex-wrap items-center gap-2">
+            {isAdmin || hasPromoTable ? (
+              <Button
+                asChild
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-card"
+                title="Відкрити загальну таблицю акцій з пошуком по моделях"
+              >
+                <Link href="/info/promos/table">
+                  <Table2 className="h-3.5 w-3.5" />
+                  <span>Таблиця акцій</span>
+                </Link>
+              </Button>
+            ) : null}
+
             {allowPdfExport ? (
               <Button
                 type="button"

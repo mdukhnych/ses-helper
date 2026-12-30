@@ -65,23 +65,31 @@ async function PromosContent() {
 
   const supabase = await createClient();
 
-  const [{ data: categoryRows }, { data: promoRows }, { data: promoFileRows }] =
-    await Promise.all([
-      supabase
-        .from("promo_categories")
-        .select("*")
-        .order("sort_order", { ascending: true })
-        .order("name", { ascending: true }),
-      supabase
-        .from("promos")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("promo_files")
-        .select("*, stored_file:stored_files(*)")
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: true }),
-    ]);
+  const [
+    { data: categoryRows },
+    { data: promoRows },
+    { data: promoFileRows },
+    { count: filledPromoTableSheetsCount },
+  ] = await Promise.all([
+    supabase
+      .from("promo_categories")
+      .select("*")
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+    supabase
+      .from("promos")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("promo_files")
+      .select("*, stored_file:stored_files(*)")
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("promo_table_sheets")
+      .select("id", { count: "exact", head: true })
+      .gt("row_count", 0),
+  ]);
 
   const categories: PromoCategory[] = (categoryRows ?? []).map((row) => ({
     id: row.id,
@@ -123,6 +131,7 @@ async function PromosContent() {
   }));
 
   const todayIso = getKyivTodayIsoDate();
+  const hasPromoTable = (filledPromoTableSheetsCount ?? 0) > 0;
 
   return (
     <PromosView
@@ -131,6 +140,7 @@ async function PromosContent() {
       todayIso={todayIso}
       isAdmin={user.role === "admin"}
       allowPdfExport={canGeneratePdf(user.role)}
+      hasPromoTable={hasPromoTable}
       pageTitle={pageTitle}
       isSectionHidden={isSectionHidden}
     />

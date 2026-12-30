@@ -360,6 +360,19 @@ export function getBreadcrumbs(
     ];
   }
 
+  if (pathname === "/info/promos/table" || pathname.startsWith("/info/promos/table/")) {
+    return [
+      {
+        label: getResolvedNavTitle("info", customization, "Інформація"),
+      },
+      {
+        label: getResolvedNavTitle("info-promos", customization, "Акції та промо"),
+        href: "/info/promos",
+      },
+      { label: "Таблиця акцій" },
+    ];
+  }
+
   for (const group of NAV_GROUPS) {
     const isKbGroup = group.id === KNOWLEDGE_BASE_GROUP_ID;
 

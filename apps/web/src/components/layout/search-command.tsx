@@ -58,6 +58,7 @@ const CATEGORY_ICON: Record<GlobalSearchCategory, LucideIcon> = {
   setup: Smartphone,
   ekta: Wrench,
   promos: Megaphone,
+  promo_table: Table2,
   users: Users,
 };
 
