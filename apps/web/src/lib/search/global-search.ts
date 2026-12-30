@@ -5,6 +5,7 @@ import {
   formatPercent,
   formatPromoPeriod,
   formatUahGrn,
+  getInstructionFileFormatLabel,
   getKyivTodayIsoDate,
   getPromoStatus,
   type GlobalSearchResultItem,
@@ -759,6 +760,109 @@ async function searchPromoTable(
   return results;
 }
 
+/* ============================================================================
+ * Провайдер 7: Інструкції (назва, категорія, нотатка, назва файлу)
+ * ============================================================================ */
+async function searchInstructions(
+  ctx: SearchContext
+): Promise<GlobalSearchResultItem[]> {
+  if (
+    !ctx.isAdmin &&
+    isNavEntryHidden("info-instructions", ctx.customization)
+  ) {
+    return [];
+  }
+
+  const [{ data: instructions }, { data: categories }] = await Promise.all([
+    ctx.supabase
+      .from("instructions")
+      .select(
+        "id, title, category_id, notes, is_active, file:stored_files(original_name, mime_type)"
+      )
+      .order("title", { ascending: true }),
+    ctx.supabase.from("instruction_categories").select("id, name"),
+  ]);
+
+  if (!instructions || instructions.length === 0) {
+    return [];
+  }
+
+  const categoryNameById = new Map<string, string>(
+    (categories ?? []).map((cat) => [cat.id, cat.name])
+  );
+
+  const groupLabel = getResolvedNavTitle(
+    "info-instructions",
+    ctx.customization,
+    "Інструкції"
+  );
+  const sectionHidden = isNavEntryHidden(
+    "info-instructions",
+    ctx.customization
+  );
+
+  type InstructionSearchRow = {
+    id: string;
+    title: string;
+    category_id: string | null;
+    notes: string;
+    is_active: boolean;
+    file:
+      | { original_name: string; mime_type: string }
+      | Array<{ original_name: string; mime_type: string }>
+      | null;
+  };
+
+  const scored: ScoredSearchItem[] = [];
+
+  for (const row of instructions as unknown as InstructionSearchRow[]) {
+    const file = Array.isArray(row.file) ? row.file[0] : row.file;
+    const categoryName = row.category_id
+      ? (categoryNameById.get(row.category_id) ?? "")
+      : "";
+    const fileName = file?.original_name ?? "";
+    const formatLabel = file
+      ? getInstructionFileFormatLabel(file.mime_type, file.original_name)
+      : undefined;
+
+    const secondary = [
+      groupLabel,
+      categoryName,
+      row.notes,
+      fileName,
+      formatLabel ?? "",
+    ].join(" ");
+
+    if (!matchesAllTokens(`${row.title} ${secondary}`, ctx.tokens)) {
+      continue;
+    }
+
+    const snippet = extractSnippet(row.notes, ctx.tokens);
+    const subtitleParts = [
+      categoryName || null,
+      snippet || fileName || null,
+    ].filter(Boolean);
+
+    scored.push({
+      score:
+        scoreMatch(row.title, secondary, ctx.tokens) +
+        (row.is_active ? 5 : 0),
+      item: {
+        id: `instruction-${row.id}`,
+        category: "instructions",
+        groupLabel,
+        title: row.title,
+        subtitle: subtitleParts.join(" · ") || undefined,
+        meta: formatLabel,
+        href: `/info/instructions?item=${encodeURIComponent(row.id)}`,
+        isHidden: sectionHidden || !row.is_active,
+      },
+    });
+  }
+
+  return sortAndLimit(scored, 8);
+}
+
 /**
  * Реєстр активних провайдерів глобального пошуку.
  * Для нових розділів бази знань достатньо додати ще один провайдер у цей масив.
@@ -770,6 +874,7 @@ const SEARCH_PROVIDERS: readonly SearchProviderFn[] = [
   searchSmartphoneSetup,
   searchPromos,
   searchPromoTable,
+  searchInstructions,
   searchUsers,
 ];
 

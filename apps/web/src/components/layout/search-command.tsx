@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  BookOpen,
   CornerDownLeft,
   Loader2,
   Megaphone,
@@ -59,6 +60,7 @@ const CATEGORY_ICON: Record<GlobalSearchCategory, LucideIcon> = {
   ekta: Wrench,
   promos: Megaphone,
   promo_table: Table2,
+  instructions: BookOpen,
   users: Users,
 };
 

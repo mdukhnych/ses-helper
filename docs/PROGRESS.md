@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2026-12-30
-> **Поточний етап:** `v0.9.0` — «Таблиця акцій» (`/info/promos/table`) із кількома аркушами, серверним AI-розпізнаванням скріншотів (Gemini Vision), склеюванням кількох скріншотів по висоті/ширині, Excel-сіткою з `rowSpan` та адаптивними кольорами колонок і рядків
+> **Поточний етап:** `v0.10.0` — Підпункт «Інформація» → «Інструкції» (`/info/instructions`) з таблицею файлів, довідником категорій, пакетним завантаженням і глобальним пошуком
 
 ---
 
@@ -10,15 +10,28 @@
 | Модуль | Статус | Короткий опис |
 | :--- | :--- | :--- |
 | Корінь монорепозиторію | Готово | `npm workspaces`, `.gitignore`, `.editorconfig`, `git` (`main`) |
-| `supabase/migrations/` | Готово (Users + Services + Setup + EKTA + Promos + Promo Tables + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `ekta_service_groups`, `ekta_services`, `promo_categories`, `promos`, `promo_files`, `promo_table_sheets` (+ `column_styles`), `promo_table_rows` (+ `row_color`), `app_page_settings`, `stored_files`, приватний бакет `knowledge-files` (+ Excel/CSV), `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
-| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `EktaService`, `EktaServiceGroup`, `EktaPdfOptions`, `PromoCategory`, `PromoItem`, `PromoStatus`, `PromoSortMode`, `PromoPdfOptions`, `PromoTableSheet`, `PromoTableRow`, `PromoTableColor`, `PromoTableColumnStyle`, `ParsedPromoTableDraft`, `canGeneratePdf`, `NavigationCustomization`, `GlobalSearchResultItem`, `StoredFileMeta`, формули, валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, токени Light/Dark |
-| `apps/web` | Готово (Auth + Users + Services + Info/Promos + Promo Table AI + Global Search + Mobile Web) | Next.js 16 App Router, `(auth)` і `(app)` з комплексною мобільною адаптацією, керування розділами «Бази знань» (`ManageNavigationDialog`), глобальний пошук `GET /api/search` + `Ctrl+K` (включно з акціями та таблицею акцій), єдиний `AppSelect`, `/services/warranty` (+ `/[id]/price-list`), `/services/setup`, `/services/ekta`, `/info/promos` (+ `/info/promos/table` з AI-парсером `POST /api/promos/parse-table-image` на `@google/genai`), `/api/files/[id]` (+ `FilePreviewModal` із Excel/CSV-переглядачем і лівою панеллю налаштувань PDF для `admin`/`store`), `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon` |
+| `supabase/migrations/` | Готово (Users + Services + Setup + EKTA + Promos + Promo Tables + Instructions + Files) | Проєкт `ses-helper` (`eu-central-1`), таблиці `profiles`, `store_profiles`, `employee_profiles`, `positions`, `orders`, `warranty_protections`, `warranty_price_lists`, `warranty_price_list_rows`, `setup_packages`, `setup_tasks`, `setup_package_tasks`, `ekta_service_groups`, `ekta_services`, `promo_categories`, `promos`, `promo_files`, `promo_table_sheets` (+ `column_styles`), `promo_table_rows` (+ `row_color`), `instruction_categories`, `instructions`, `app_page_settings`, `stored_files`, приватний бакет `knowledge-files` (+ Excel/CSV), `private` RLS-хелпери, Security Advisors: 0 попереджень по таблицях/RLS/Storage |
+| `packages/shared` | Готово | Типи `StoreDetails`, `EmployeeDetails`, `OrderSummary`, `WarrantyProtection`, `WarrantyPriceListMeta`, `WarrantyPriceListRow`, `WarrantyViewSettings`, `WarrantyBookletSettings`, `SetupPackage`, `SetupTask`, `SmartphoneSetupSettings`, `SetupPdfOptions`, `EktaService`, `EktaServiceGroup`, `EktaPdfOptions`, `PromoCategory`, `PromoItem`, `PromoStatus`, `PromoSortMode`, `PromoPdfOptions`, `PromoTableSheet`, `PromoTableRow`, `PromoTableColor`, `PromoTableColumnStyle`, `ParsedPromoTableDraft`, `InstructionCategory`, `InstructionItem`, `InstructionFileKind`, `canGeneratePdf`, `NavigationCustomization`, `GlobalSearchResultItem`, `StoredFileMeta`, формули, валідатори файлів, автогенеровані типи `Database`, `StorageProvider`, токени Light/Dark |
+| `apps/web` | Готово (Auth + Users + Services + Info/Promos + Promo Table AI + Instructions + Global Search + Mobile Web) | Next.js 16 App Router, `(auth)` і `(app)` з комплексною мобільною адаптацією, керування розділами «Бази знань» (`ManageNavigationDialog`), глобальний пошук `GET /api/search` + `Ctrl+K` (включно з акціями, таблицею акцій та інструкціями), єдиний `AppSelect`, `/services/warranty` (+ `/[id]/price-list`), `/services/setup`, `/services/ekta`, `/info/promos` (+ `/info/promos/table` з AI-парсером `POST /api/promos/parse-table-image` на `@google/genai`), `/info/instructions`, `/api/files/[id]` (+ `FilePreviewModal` із Excel/CSV-переглядачем і лівою панеллю налаштувань PDF для `admin`/`store`), `/settings`, `/admin/users`, `/store/employees`, сайдбар `inset`+`icon` |
 | `apps/mobile` | Каркас + `.env` | Expo SDK 58 (CNG / `expo-dev-client`), NativeWind v4 (синхронізовано світлі токени), підключено локальний `.env` до проєкту Supabase (екран входу адаптуємо на етапі Android) |
 | Документація (`AGENTS.md`, `docs/`) | Актуально | Повна документація, ADR-001..ADR-010, конвенції безпеки та чекліст коміту |
 
 ---
 
 ## Журнал виконаних етапів
+
+### 2026-12-30 — Підпункт «Інформація» → «Інструкції» (`/info/instructions`, `v0.10.0`)
+- **БД та RLS (`supabase/migrations/20261230000002_add_instructions.sql`):**
+  - створено таблиці `public.instruction_categories` (довідник із 6 стартовими категоріями) та `public.instructions` (`title`, `category_id`, `notes`, `file_id` → `stored_files`, `is_active`, аудит), індекси на всіх FK і `lower(title)`, тригери `set_updated_at`, RLS-політики (`TO authenticated`, `anon` відкликано);
+  - оновлено `private.can_read_stored_file()`, щоб файли прихованих (`is_active = false`) інструкцій не читалися не-адмінами; Security & Performance Advisors: 0 попереджень.
+- **Спільні типи (`@ses-helper/shared`):**
+  - перегенеровано `database.ts`, створено `packages/shared/src/types/instructions.ts` (`InstructionCategory`, `InstructionItem`, `InstructionSortField`, `InstructionSortDirection`, `InstructionFileKind`, `getInstructionFileCategory`, `getInstructionFileFormatLabel`), додано `"instructions"` у `search.ts` і `buildInstructionFileStorageKey()` у `storage.ts`.
+- **Сторінка `/info/instructions` (`page.tsx`, `actions.ts`, `instructions-view.tsx`, `instruction-form-dialog.tsx`, `manage-instruction-categories-dialog.tsx`):**
+  - додано підпункт **«Інструкції»** (`id: "info-instructions"`) у розділі **«Інформація»** (`navigation.ts`, підтримує перейменування й приховування адміном);
+  - реалізовано сортовану таблицю з вертикальними розділювачами колонок (**Назва (+ коротка примітка) | Категорія | Файл | Оновлено | Дії**) для десктопа та адаптивні картки для мобільних; сортування за замовчуванням за алфавітом (`А → Я`), перемикання кліком по заголовках колонок;
+  - пошук із підсвіткою `<mark>` та фільтр за категорією (`AppSelect`), вбудований перегляд файлів у `FilePreviewModal` (PDF, зображення, Excel/CSV) і завантаження;
+  - адмін-функціонал: керування категоріями, додавання 1 файлу або **пакетне завантаження до 15 файлів** за раз (із редагуванням назв і вставкою скріншота `Ctrl+V`), редагування та заміна файлу (зі стиранням старого зі Storage), приховування/показ, видалення й масове очищення відфільтрованих інструкцій «Очистити (N)».
+- **Глобальний пошук (`Ctrl+K`):** додано провайдер `searchInstructions` (`category: "instructions"`) у `global-search.ts` і `search-command.tsx` із deep-link `/info/instructions?item=<id>`.
 
 ### 2026-12-30 — Загальна «Таблиця акцій» (`/info/promos/table`) з AI-парсером скріншотів та Excel-сіткою (`v0.9.0`)
 - **БД та RLS (`20261229000002_add_promo_tables.sql`, `20261230000001_add_promo_table_styles.sql`):**

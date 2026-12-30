@@ -219,6 +219,15 @@ export function buildPromoTableSourceStorageKey(
   return `promo-tables/${safeId}.${ext}`;
 }
 
+export function buildInstructionFileStorageKey(
+  fileName: string,
+  uniqueId: string
+): string {
+  const ext = extractSafePromoFileExtension(fileName) ?? 'bin';
+  const safeId = uniqueId.replace(/[^a-zA-Z0-9_-]/g, '');
+  return `instructions/${safeId}.${ext}`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0 Б';

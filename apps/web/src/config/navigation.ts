@@ -108,6 +108,11 @@ export const NAV_GROUPS: NavGroup[] = [
             title: "Акції та промо",
             href: "/info/promos",
           },
+          {
+            id: "info-instructions",
+            title: "Інструкції",
+            href: "/info/instructions",
+          },
         ],
       },
     ],
