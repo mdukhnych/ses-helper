@@ -228,6 +228,15 @@ export function buildInstructionFileStorageKey(
   return `instructions/${safeId}.${ext}`;
 }
 
+export function buildDocumentFileStorageKey(
+  fileName: string,
+  uniqueId: string
+): string {
+  const ext = extractSafePromoFileExtension(fileName) ?? 'bin';
+  const safeId = uniqueId.replace(/[^a-zA-Z0-9_-]/g, '');
+  return `documents/${safeId}.${ext}`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0 Б';

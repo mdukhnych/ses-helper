@@ -863,6 +863,103 @@ async function searchInstructions(
   return sortAndLimit(scored, 8);
 }
 
+/* ============================================================================
+ * Провайдер 8: Документи та бланки (назва, категорія, нотатка, назва файлу)
+ * ============================================================================ */
+async function searchDocuments(
+  ctx: SearchContext
+): Promise<GlobalSearchResultItem[]> {
+  if (!ctx.isAdmin && isNavEntryHidden("info-documents", ctx.customization)) {
+    return [];
+  }
+
+  const [{ data: documents }, { data: categories }] = await Promise.all([
+    ctx.supabase
+      .from("documents")
+      .select(
+        "id, title, category_id, notes, is_active, file:stored_files(original_name, mime_type)"
+      )
+      .order("title", { ascending: true }),
+    ctx.supabase.from("document_categories").select("id, name"),
+  ]);
+
+  if (!documents || documents.length === 0) {
+    return [];
+  }
+
+  const categoryNameById = new Map<string, string>(
+    (categories ?? []).map((cat) => [cat.id, cat.name])
+  );
+
+  const groupLabel = getResolvedNavTitle(
+    "info-documents",
+    ctx.customization,
+    "Документи та бланки"
+  );
+  const sectionHidden = isNavEntryHidden("info-documents", ctx.customization);
+
+  type DocumentSearchRow = {
+    id: string;
+    title: string;
+    category_id: string | null;
+    notes: string;
+    is_active: boolean;
+    file:
+      | { original_name: string; mime_type: string }
+      | Array<{ original_name: string; mime_type: string }>
+      | null;
+  };
+
+  const scored: ScoredSearchItem[] = [];
+
+  for (const row of documents as unknown as DocumentSearchRow[]) {
+    const file = Array.isArray(row.file) ? row.file[0] : row.file;
+    const categoryName = row.category_id
+      ? (categoryNameById.get(row.category_id) ?? "")
+      : "";
+    const fileName = file?.original_name ?? "";
+    const formatLabel = file
+      ? getInstructionFileFormatLabel(file.mime_type, file.original_name)
+      : undefined;
+
+    const secondary = [
+      groupLabel,
+      categoryName,
+      row.notes,
+      fileName,
+      formatLabel ?? "",
+    ].join(" ");
+
+    if (!matchesAllTokens(`${row.title} ${secondary}`, ctx.tokens)) {
+      continue;
+    }
+
+    const snippet = extractSnippet(row.notes, ctx.tokens);
+    const subtitleParts = [
+      categoryName || null,
+      snippet || fileName || null,
+    ].filter(Boolean);
+
+    scored.push({
+      score:
+        scoreMatch(row.title, secondary, ctx.tokens) +
+        (row.is_active ? 5 : 0),
+      item: {
+        id: `document-${row.id}`,
+        category: "documents",
+        groupLabel,
+        title: row.title,
+        subtitle: subtitleParts.join(" · ") || undefined,
+        meta: formatLabel,
+        href: `/info/documents?item=${encodeURIComponent(row.id)}`,
+        isHidden: sectionHidden || !row.is_active,
+      },
+    });
+  }
+
+  return sortAndLimit(scored, 8);
+}
+
 /**
  * Реєстр активних провайдерів глобального пошуку.
  * Для нових розділів бази знань достатньо додати ще один провайдер у цей масив.
@@ -875,6 +972,7 @@ const SEARCH_PROVIDERS: readonly SearchProviderFn[] = [
   searchPromos,
   searchPromoTable,
   searchInstructions,
+  searchDocuments,
   searchUsers,
 ];
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   BookOpen,
   CornerDownLeft,
+  FileText,
   Loader2,
   Megaphone,
   Search,
@@ -61,6 +62,7 @@ const CATEGORY_ICON: Record<GlobalSearchCategory, LucideIcon> = {
   promos: Megaphone,
   promo_table: Table2,
   instructions: BookOpen,
+  documents: FileText,
   users: Users,
 };
 

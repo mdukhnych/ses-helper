@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { InstructionCategory } from "@ses-helper/shared";
+import type { FileLibraryCategory } from "@ses-helper/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,25 +25,35 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  createInstructionCategoryAction,
-  deleteInstructionCategoryAction,
-  moveInstructionCategoryAction,
-  renameInstructionCategoryAction,
-  type InstructionActionState,
-} from "./actions";
+import type {
+  FileLibraryActionState,
+  FileLibraryActions,
+  FileLibraryLabels,
+} from "./file-library-types";
 
-interface ManageInstructionCategoriesDialogProps {
-  categories: InstructionCategory[];
+interface FileLibraryCategoriesDialogProps {
+  categories: FileLibraryCategory[];
   countByCategoryId: Record<string, number>;
-  onFeedback: (state: InstructionActionState) => void;
+  actions: Pick<
+    FileLibraryActions,
+    "createCategory" | "renameCategory" | "moveCategory" | "deleteCategory"
+  >;
+  labels: Pick<
+    FileLibraryLabels,
+    | "categoriesDialogTitle"
+    | "categoriesDialogDescription"
+    | "categoryNewPlaceholder"
+  >;
+  onFeedback: (state: FileLibraryActionState) => void;
 }
 
-export function ManageInstructionCategoriesDialog({
+export function FileLibraryCategoriesDialog({
   categories,
   countByCategoryId,
+  actions,
+  labels,
   onFeedback,
-}: ManageInstructionCategoriesDialogProps) {
+}: FileLibraryCategoriesDialogProps) {
   const [open, setOpen] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [editingId, setEditingId] = React.useState<string | null>(null);
@@ -70,7 +80,7 @@ export function ManageInstructionCategoriesDialog({
     setLocalError(null);
     setBusyKey("create");
     try {
-      const res = await createInstructionCategoryAction(trimmed);
+      const res = await actions.createCategory(trimmed);
       if (res.status === "error") {
         setLocalError(res.message);
         return;
@@ -88,7 +98,7 @@ export function ManageInstructionCategoriesDialog({
     setLocalError(null);
     setBusyKey(`rename-${categoryId}`);
     try {
-      const res = await renameInstructionCategoryAction(categoryId, trimmed);
+      const res = await actions.renameCategory(categoryId, trimmed);
       if (res.status === "error") {
         setLocalError(res.message);
         return;
@@ -105,7 +115,7 @@ export function ManageInstructionCategoriesDialog({
     setLocalError(null);
     setBusyKey(`move-${categoryId}-${direction}`);
     try {
-      const res = await moveInstructionCategoryAction(categoryId, direction);
+      const res = await actions.moveCategory(categoryId, direction);
       if (res.status === "error") {
         setLocalError(res.message);
       }
@@ -119,7 +129,7 @@ export function ManageInstructionCategoriesDialog({
     setLocalError(null);
     setBusyKey(`delete-${categoryId}`);
     try {
-      const res = await deleteInstructionCategoryAction(categoryId);
+      const res = await actions.deleteCategory(categoryId);
       if (res.status === "error") {
         setLocalError(res.message);
         return;
@@ -148,10 +158,9 @@ export function ManageInstructionCategoriesDialog({
 
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Категорії інструкцій</DialogTitle>
+          <DialogTitle>{labels.categoriesDialogTitle}</DialogTitle>
           <DialogDescription>
-            Керуйте довідником категорій. При видаленні категорії файли
-            інструкцій залишаються (переходять у «Без категорії»).
+            {labels.categoriesDialogDescription}
           </DialogDescription>
         </DialogHeader>
 
@@ -168,7 +177,7 @@ export function ManageInstructionCategoriesDialog({
             <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Нова категорія (напр. Касові операції)"
+              placeholder={labels.categoryNewPlaceholder}
               disabled={busyKey !== null}
               className="h-9 text-sm"
             />

@@ -16,11 +16,11 @@ import {
   MAX_KNOWLEDGE_FILE_SIZE_BYTES,
   PROMO_FILE_INPUT_ACCEPT,
   formatFileSize,
-  getInstructionFileCategory,
-  getInstructionFileFormatLabel,
+  getFileLibraryFileCategory,
+  getFileLibraryFormatLabel,
   resolvePromoFileMimeType,
-  type InstructionCategory,
-  type InstructionItem,
+  type FileLibraryCategory,
+  type FileLibraryItem,
 } from "@ses-helper/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -38,11 +38,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AppSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import {
-  batchCreateInstructionsAction,
-  createInstructionAction,
-  updateInstructionAction,
-} from "./actions";
+import type {
+  FileLibraryActions,
+  FileLibraryLabels,
+} from "./file-library-types";
 
 const MAX_BATCH_FILES = 15;
 
@@ -52,12 +51,31 @@ interface BatchFileDraft {
   title: string;
 }
 
-interface InstructionFormDialogProps {
+interface FileLibraryFormDialogProps {
   mode: "create" | "edit";
-  categories: InstructionCategory[];
-  instruction?: InstructionItem;
+  categories: FileLibraryCategory[];
+  item?: FileLibraryItem;
   defaultCategoryId?: string | null;
   trigger?: React.ReactNode;
+  actions: Pick<
+    FileLibraryActions,
+    "createItem" | "batchCreateItems" | "updateItem"
+  >;
+  labels: Pick<
+    FileLibraryLabels,
+    | "rowIdPrefix"
+    | "addButtonLabel"
+    | "editAriaLabel"
+    | "createDialogTitle"
+    | "editDialogTitle"
+    | "createTabAriaLabel"
+    | "titlePlaceholder"
+    | "categorySelectAriaLabel"
+    | "activeCheckboxLabel"
+    | "missingTitleError"
+    | "missingFileError"
+    | "saveErrorFallback"
+  >;
   onSuccess: (message: string) => void;
 }
 
@@ -75,7 +93,7 @@ function FileTypeIcon({
   mimeType: string;
   fileName: string;
 }) {
-  const kind = getInstructionFileCategory(mimeType, fileName);
+  const kind = getFileLibraryFileCategory(mimeType, fileName);
   if (kind === "spreadsheet") {
     return (
       <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -89,20 +107,26 @@ function FileTypeIcon({
   return <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />;
 }
 
-export function InstructionFormDialog({
+export function FileLibraryFormDialog({
   mode,
   categories,
-  instruction,
+  item,
   defaultCategoryId = null,
   trigger,
+  actions,
+  labels,
   onSuccess,
-}: InstructionFormDialogProps) {
+}: FileLibraryFormDialogProps) {
+  const formId = `${labels.rowIdPrefix}-single-form`;
+  const titleInputId = `${labels.rowIdPrefix}-title`;
+  const notesInputId = `${labels.rowIdPrefix}-notes`;
+
   const [open, setOpen] = React.useState(false);
   const [createTab, setCreateTab] = React.useState<"single" | "batch">(
     "single"
   );
 
-  // Поля для 1 інструкції / редагування
+  // Поля для 1 файлу / редагування
   const [title, setTitle] = React.useState("");
   const [categoryId, setCategoryId] = React.useState<string>("none");
   const [notes, setNotes] = React.useState("");
@@ -135,18 +159,18 @@ export function InstructionFormDialog({
     setSingleFile(null);
     setBatchFiles([]);
 
-    if (mode === "edit" && instruction) {
-      setTitle(instruction.title);
-      setCategoryId(instruction.categoryId ?? "none");
-      setNotes(instruction.notes);
-      setIsActive(instruction.isActive);
+    if (mode === "edit" && item) {
+      setTitle(item.title);
+      setCategoryId(item.categoryId ?? "none");
+      setNotes(item.notes);
+      setIsActive(item.isActive);
     } else {
       setTitle("");
       setCategoryId(defaultCategoryId ?? "none");
       setNotes("");
       setIsActive(true);
     }
-  }, [mode, instruction, defaultCategoryId]);
+  }, [mode, item, defaultCategoryId]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
@@ -231,9 +255,9 @@ export function InstructionFormDialog({
       if (!items) return;
 
       const pastedFiles: File[] = [];
-      for (const item of Array.from(items)) {
-        if (item.type.startsWith("image/")) {
-          const blob = item.getAsFile();
+      for (const entry of Array.from(items)) {
+        if (entry.type.startsWith("image/")) {
+          const blob = entry.getAsFile();
           if (blob) {
             const ext =
               blob.type === "image/jpeg"
@@ -273,19 +297,19 @@ export function InstructionFormDialog({
 
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setErrorMessage("Вкажіть назву інструкції.");
+      setErrorMessage(labels.missingTitleError);
       return;
     }
     if (mode === "create" && !singleFile) {
-      setErrorMessage("Оберіть файл інструкції.");
+      setErrorMessage(labels.missingFileError);
       return;
     }
 
     setIsSubmitting(true);
     try {
       const formData = new FormData();
-      if (mode === "edit" && instruction) {
-        formData.append("id", instruction.id);
+      if (mode === "edit" && item) {
+        formData.append("id", item.id);
       }
       formData.append("title", trimmedTitle);
       formData.append("categoryId", categoryId === "none" ? "" : categoryId);
@@ -297,11 +321,11 @@ export function InstructionFormDialog({
 
       const result =
         mode === "edit"
-          ? await updateInstructionAction(formData)
-          : await createInstructionAction(formData);
+          ? await actions.updateItem(formData)
+          : await actions.createItem(formData);
 
       if (result.status === "error") {
-        setErrorMessage(result.message ?? "Не вдалося зберегти інструкцію.");
+        setErrorMessage(result.message ?? labels.saveErrorFallback);
         return;
       }
 
@@ -336,7 +360,7 @@ export function InstructionFormDialog({
         formData.append("files", entry.file);
       });
 
-      const result = await batchCreateInstructionsAction(formData);
+      const result = await actions.batchCreateItems(formData);
       if (result.status === "error") {
         setErrorMessage(result.message ?? "Не вдалося завантажити файли.");
         return;
@@ -356,7 +380,7 @@ export function InstructionFormDialog({
           (mode === "create" ? (
             <Button type="button" size="sm">
               <Plus className="h-3.5 w-3.5" />
-              <span>Додати інструкцію</span>
+              <span>{labels.addButtonLabel}</span>
             </Button>
           ) : (
             <Button
@@ -364,8 +388,8 @@ export function InstructionFormDialog({
               size="icon"
               variant="ghost"
               className="h-8 w-8"
-              aria-label="Редагувати інструкцію"
-              title="Редагувати інструкцію"
+              aria-label={labels.editAriaLabel}
+              title={labels.editAriaLabel}
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
@@ -376,8 +400,8 @@ export function InstructionFormDialog({
         <DialogHeader className="shrink-0 border-b border-border px-4 py-3.5 sm:px-6">
           <DialogTitle>
             {mode === "create"
-              ? "Додати інструкції"
-              : "Редагувати інструкцію"}
+              ? labels.createDialogTitle
+              : labels.editDialogTitle}
           </DialogTitle>
           <DialogDescription>
             {mode === "create"
@@ -390,7 +414,7 @@ export function InstructionFormDialog({
           {mode === "create" ? (
             <div
               role="tablist"
-              aria-label="Режим додавання інструкцій"
+              aria-label={labels.createTabAriaLabel}
               className="grid grid-cols-2 gap-0.5 rounded-lg border border-border bg-muted/50 p-0.5"
             >
               <button
@@ -442,17 +466,17 @@ export function InstructionFormDialog({
 
           {mode === "edit" || createTab === "single" ? (
             <form
-              id="instruction-single-form"
+              id={formId}
               onSubmit={handleSubmitSingle}
               className="space-y-3.5"
             >
               <div className="space-y-1.5">
-                <Label htmlFor="instruction-title">Назва</Label>
+                <Label htmlFor={titleInputId}>Назва</Label>
                 <Input
-                  id="instruction-title"
+                  id={titleInputId}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Наприклад: Інструкція оформлення Trade-In"
+                  placeholder={labels.titlePlaceholder}
                   required
                 />
               </div>
@@ -460,7 +484,7 @@ export function InstructionFormDialog({
               <div className="space-y-1.5">
                 <Label>Категорія</Label>
                 <AppSelect
-                  ariaLabel="Категорія інструкції"
+                  ariaLabel={labels.categorySelectAriaLabel}
                   value={categoryId}
                   onValueChange={setCategoryId}
                   className="w-full"
@@ -469,14 +493,14 @@ export function InstructionFormDialog({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="instruction-notes">
+                <Label htmlFor={notesInputId}>
                   Коротка примітка{" "}
                   <span className="font-normal text-muted-foreground">
                     (необов&apos;язково)
                   </span>
                 </Label>
                 <Input
-                  id="instruction-notes"
+                  id={notesInputId}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Коротке пояснення під назвою в таблиці..."
@@ -552,13 +576,13 @@ export function InstructionFormDialog({
                     </div>
                   ) : (
                     <div className="flex flex-col items-center justify-center gap-1.5 py-2 text-center">
-                      {mode === "edit" && instruction ? (
+                      {mode === "edit" && item ? (
                         <p className="text-xs text-muted-foreground">
                           Поточний файл:{" "}
                           <strong className="font-medium text-foreground">
-                            {instruction.file.originalName}
+                            {item.file.originalName}
                           </strong>{" "}
-                          ({formatFileSize(instruction.file.sizeBytes)})
+                          ({formatFileSize(item.file.sizeBytes)})
                         </p>
                       ) : (
                         <p className="text-xs text-muted-foreground">
@@ -593,7 +617,7 @@ export function InstructionFormDialog({
                   onChange={(e) => setIsActive(e.target.checked)}
                   className="h-3.5 w-3.5 rounded border-input accent-primary"
                 />
-                <span>Показувати працівникам і магазинам (активна)</span>
+                <span>{labels.activeCheckboxLabel}</span>
               </label>
             </form>
           ) : (
@@ -691,10 +715,10 @@ export function InstructionFormDialog({
                             value={entry.title}
                             onChange={(e) =>
                               setBatchFiles((prev) =>
-                                prev.map((item) =>
-                                  item.id === entry.id
-                                    ? { ...item, title: e.target.value }
-                                    : item
+                                prev.map((draft) =>
+                                  draft.id === entry.id
+                                    ? { ...draft, title: e.target.value }
+                                    : draft
                                 )
                               )
                             }
@@ -706,7 +730,7 @@ export function InstructionFormDialog({
                               variant="secondary"
                               className="h-4 px-1 text-[10px]"
                             >
-                              {getInstructionFileFormatLabel(
+                              {getFileLibraryFormatLabel(
                                 entry.file.type,
                                 entry.file.name
                               )}
@@ -724,7 +748,7 @@ export function InstructionFormDialog({
                           className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
                           onClick={() =>
                             setBatchFiles((prev) =>
-                              prev.filter((item) => item.id !== entry.id)
+                              prev.filter((draft) => draft.id !== entry.id)
                             )
                           }
                           aria-label={`Видалити ${entry.file.name}`}
@@ -761,11 +785,7 @@ export function InstructionFormDialog({
           </Button>
 
           {mode === "edit" || createTab === "single" ? (
-            <Button
-              type="submit"
-              form="instruction-single-form"
-              disabled={isSubmitting}
-            >
+            <Button type="submit" form={formId} disabled={isSubmitting}>
               {isSubmitting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : null}

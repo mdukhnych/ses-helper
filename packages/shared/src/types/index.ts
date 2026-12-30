@@ -1,4 +1,5 @@
 export * from './auth';
+export * from './file-library';
 export * from './instructions';
 export * from './navigation';
 export * from './promos';

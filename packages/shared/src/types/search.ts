@@ -11,6 +11,7 @@ export type GlobalSearchCategory =
   | "promos"
   | "promo_table"
   | "instructions"
+  | "documents"
   | "users";
 
 export interface GlobalSearchResultItem {
