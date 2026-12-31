@@ -763,6 +763,84 @@ export type Database = {
           },
         ]
       }
+      rating_employee_plan_allocations: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          employee_id: string
+          employment_rate: number
+          id: string
+          manual_plan_amount: number | null
+          notes: string
+          period_month: string
+          salary_tier: string | null
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+          working_days: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          employee_id: string
+          employment_rate?: number
+          id?: string
+          manual_plan_amount?: number | null
+          notes?: string
+          period_month: string
+          salary_tier?: string | null
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+          working_days?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string
+          employment_rate?: number
+          id?: string
+          manual_plan_amount?: number | null
+          notes?: string
+          period_month?: string
+          salary_tier?: string | null
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          working_days?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_employee_plan_allocations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_employee_plan_allocations_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_employee_plan_allocations_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_employee_plan_allocations_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rating_metrics: {
         Row: {
           created_at: string
@@ -802,6 +880,49 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      rating_monthly_plan_shares: {
+        Row: {
+          category_shares: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          period_month: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          category_shares?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          period_month: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          category_shares?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          period_month?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_monthly_plan_shares_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_monthly_plan_shares_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       rating_motivations: {
         Row: {
@@ -1069,6 +1190,113 @@ export type Database = {
           },
         ]
       }
+      rating_plan_actuals: {
+        Row: {
+          actual_amount: number
+          bopis_amount: number
+          category_id: string
+          created_at: string
+          created_by: string | null
+          employee_id: string | null
+          id: string
+          snapshot_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actual_amount?: number
+          bopis_amount?: number
+          category_id: string
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          snapshot_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          actual_amount?: number
+          bopis_amount?: number
+          category_id?: string
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          snapshot_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_plan_actuals_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "rating_plan_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_plan_actuals_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_plan_actuals_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_plan_actuals_snapshot_id_fkey"
+            columns: ["snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "rating_snapshots"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_plan_actuals_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_plan_categories: {
+        Row: {
+          created_at: string
+          default_share_percent: number
+          id: string
+          is_active: boolean
+          name: string
+          sort_order: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          default_share_percent?: number
+          id?: string
+          is_active?: boolean
+          name: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          default_share_percent?: number
+          id?: string
+          is_active?: boolean
+          name?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       rating_snapshots: {
         Row: {
           created_at: string
@@ -1082,6 +1310,7 @@ export type Database = {
           store_id: string
           updated_at: string
           updated_by: string | null
+          worked_days: number | null
         }
         ComputedFields: never
         Insert: {
@@ -1096,6 +1325,7 @@ export type Database = {
           store_id: string
           updated_at?: string
           updated_by?: string | null
+          worked_days?: number | null
         }
         Update: {
           created_at?: string
@@ -1109,6 +1339,7 @@ export type Database = {
           store_id?: string
           updated_at?: string
           updated_by?: string | null
+          worked_days?: number | null
         }
         Relationships: [
           {
@@ -1127,6 +1358,71 @@ export type Database = {
           },
           {
             foreignKeyName: "rating_snapshots_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_store_plans: {
+        Row: {
+          category_shares: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          days_in_month: number | null
+          id: string
+          notes: string
+          period_month: string
+          store_id: string
+          total_plan_amount: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          category_shares?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          days_in_month?: number | null
+          id?: string
+          notes?: string
+          period_month: string
+          store_id: string
+          total_plan_amount?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          category_shares?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          days_in_month?: number | null
+          id?: string
+          notes?: string
+          period_month?: string
+          store_id?: string
+          total_plan_amount?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_store_plans_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_store_plans_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_store_plans_updated_by_fkey"
             columns: ["updated_by"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -1738,3 +2034,4 @@ export const Constants = {
     Enums: {},
   },
 } as const
+

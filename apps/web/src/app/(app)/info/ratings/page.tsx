@@ -2,18 +2,27 @@ import * as React from "react";
 import type { Metadata } from "next";
 import {
   formatEmployeeFullName,
+  parseStorePlanCategoryShares,
   parseStoreRatingsSettings,
   type NetworkNpsRowKind,
+  type RatingEmployeePlanAllocation,
   type RatingEmployeeRef,
   type RatingMetric,
   type RatingMetricScope,
+  type RatingMonthlyPlanShares,
   type RatingMotivation,
   type RatingMotivationStatus,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
+  type RatingPlanActual,
+  type RatingPlanCategory,
   type RatingSnapshot,
+  type RatingStorePlan,
   type RatingStoreRef,
   type RatingValue,
+  type SalaryTier,
+  type StorePlanMonthWeightAggregate,
+  type StoreSnapshotActualsAggregate,
 } from "@ses-helper/shared";
 import { PageSkeleton } from "@/components/ui/page-loader";
 import { getResolvedNavTitle, isNavEntryHidden } from "@/config/navigation";
@@ -83,6 +92,11 @@ async function RatingsContent() {
     { data: motivationRows },
     { data: npsRows },
     { data: networkNpsRows },
+    { data: planCategoryRows },
+    { data: monthlyPlanShareRows },
+    { data: storePlanRows },
+    { data: empPlanAllocRows },
+    { data: planActualRows },
   ] = await Promise.all([
     supabase
       .from("app_page_settings")
@@ -113,6 +127,18 @@ async function RatingsContent() {
       .order("period_month", { ascending: false })
       .order("snapshot_date", { ascending: false })
       .order("sort_order", { ascending: true }),
+    supabase
+      .from("rating_plan_categories")
+      .select("*")
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+    supabase
+      .from("rating_monthly_plan_shares")
+      .select("*")
+      .order("period_month", { ascending: false }),
+    supabase.from("rating_store_plans").select("*"),
+    supabase.from("rating_employee_plan_allocations").select("*"),
+    supabase.from("rating_plan_actuals").select("*"),
   ]);
 
   const settings = parseStoreRatingsSettings(settingsRow?.settings);
@@ -137,6 +163,7 @@ async function RatingsContent() {
     snapshotDate: row.snapshot_date,
     label: row.label,
     isMonthlySummary: row.is_monthly_summary,
+    workedDays: row.worked_days ?? null,
     notes: row.notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -219,6 +246,67 @@ async function RatingsContent() {
         ? Number(row.response_share_percent)
         : null,
     sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const planCategories: RatingPlanCategory[] = (planCategoryRows ?? []).map(
+    (row) => ({
+      id: row.id,
+      name: row.name,
+      defaultSharePercent: Number(row.default_share_percent),
+      sortOrder: row.sort_order,
+      isActive: row.is_active,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })
+  );
+
+  const monthlyPlanShares: RatingMonthlyPlanShares[] = (
+    monthlyPlanShareRows ?? []
+  ).map((row) => ({
+    periodMonth: row.period_month,
+    categoryShares: parseStorePlanCategoryShares(row.category_shares),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const storePlans: RatingStorePlan[] = (storePlanRows ?? []).map((row) => ({
+    id: row.id,
+    storeId: row.store_id,
+    periodMonth: row.period_month,
+    totalPlanAmount: Number(row.total_plan_amount),
+    categoryShares: parseStorePlanCategoryShares(row.category_shares),
+    daysInMonth: row.days_in_month ?? null,
+    notes: row.notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const employeePlanAllocations: RatingEmployeePlanAllocation[] = (
+    empPlanAllocRows ?? []
+  ).map((row) => ({
+    id: row.id,
+    storeId: row.store_id,
+    periodMonth: row.period_month,
+    employeeId: row.employee_id,
+    employmentRate: Number(row.employment_rate),
+    workingDays: Number(row.working_days),
+    manualPlanAmount:
+      row.manual_plan_amount !== null ? Number(row.manual_plan_amount) : null,
+    salaryTier: (row.salary_tier as SalaryTier | null) ?? null,
+    notes: row.notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const planActuals: RatingPlanActual[] = (planActualRows ?? []).map((row) => ({
+    id: row.id,
+    snapshotId: row.snapshot_id,
+    employeeId: row.employee_id,
+    categoryId: row.category_id,
+    actualAmount: Number(row.actual_amount),
+    bopisAmount: Number(row.bopis_amount ?? 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }));
@@ -325,6 +413,10 @@ async function RatingsContent() {
             ...npsEntries
               .map((entry) => entry.employeeId)
               .filter((id): id is string => Boolean(id)),
+            ...planActuals
+              .map((entry) => entry.employeeId)
+              .filter((id): id is string => Boolean(id)),
+            ...employeePlanAllocations.map((a) => a.employeeId),
           ])
         ).filter((id) => !employeesMap.has(id));
 
@@ -403,6 +495,104 @@ async function RatingsContent() {
     a.displayName.localeCompare(b.displayName, "uk")
   );
 
+  // Знеособлені підсумки по ownStoreId для працівника в режимі видимості `none`
+  // (щоб його особистий план і сума факту магазину рахувались на 100% точно без витоку даних колег)
+  const storeWeightAggregates: StorePlanMonthWeightAggregate[] = [];
+  const storeActualsAggregates: StoreSnapshotActualsAggregate[] = [];
+
+  if (
+    user.role === "employee" &&
+    ownStoreId !== null &&
+    settings.colleagueVisibility === "none"
+  ) {
+    try {
+      const adminClient = createAdminClient();
+      const ownSnapshotIds = snapshots
+        .filter((s) => s.storeId === ownStoreId)
+        .map((s) => s.id);
+
+      const [{ data: allStoreAllocs }, { data: allStoreEmpActuals }] =
+        await Promise.all([
+          adminClient
+            .from("rating_employee_plan_allocations")
+            .select(
+              "period_month, employment_rate, working_days, manual_plan_amount"
+            )
+            .eq("store_id", ownStoreId),
+          ownSnapshotIds.length > 0
+            ? adminClient
+                .from("rating_plan_actuals")
+                .select("snapshot_id, category_id, actual_amount, bopis_amount")
+                .in("snapshot_id", ownSnapshotIds)
+                .not("employee_id", "is", null)
+            : Promise.resolve({ data: [] as Array<{
+                snapshot_id: string;
+                category_id: string;
+                actual_amount: number;
+                bopis_amount: number;
+              }> }),
+        ]);
+
+      const weightByMonth = new Map<
+        string,
+        { totalAutoWeight: number; totalManualPlanAmount: number }
+      >();
+      for (const row of allStoreAllocs ?? []) {
+        const entry = weightByMonth.get(row.period_month) ?? {
+          totalAutoWeight: 0,
+          totalManualPlanAmount: 0,
+        };
+        const manual =
+          row.manual_plan_amount !== null ? Number(row.manual_plan_amount) : null;
+        if (manual !== null && Number.isFinite(manual) && manual >= 0) {
+          entry.totalManualPlanAmount += Math.round(manual);
+        } else {
+          const rate = Math.max(0, Math.min(2, Number(row.employment_rate) || 0));
+          const days = Math.max(0, Math.min(31, Number(row.working_days) || 0));
+          entry.totalAutoWeight += Math.round(days * rate * 100) / 100;
+        }
+        weightByMonth.set(row.period_month, entry);
+      }
+
+      for (const [periodMonth, agg] of weightByMonth.entries()) {
+        storeWeightAggregates.push({
+          storeId: ownStoreId,
+          periodMonth,
+          totalAutoWeight: Math.round(agg.totalAutoWeight * 100) / 100,
+          totalManualPlanAmount: Math.round(agg.totalManualPlanAmount),
+        });
+      }
+
+      const actualsBySnapCat = new Map<
+        string,
+        { snapshotId: string; categoryId: string; ut: number; bopis: number }
+      >();
+      for (const row of allStoreEmpActuals ?? []) {
+        const key = `${row.snapshot_id}::${row.category_id}`;
+        const prev = actualsBySnapCat.get(key) ?? {
+          snapshotId: row.snapshot_id,
+          categoryId: row.category_id,
+          ut: 0,
+          bopis: 0,
+        };
+        prev.ut += Math.max(0, Number(row.actual_amount) || 0);
+        prev.bopis += Math.max(0, Number(row.bopis_amount) || 0);
+        actualsBySnapCat.set(key, prev);
+      }
+
+      for (const agg of actualsBySnapCat.values()) {
+        storeActualsAggregates.push({
+          snapshotId: agg.snapshotId,
+          categoryId: agg.categoryId,
+          utAmount: Math.round(agg.ut * 100) / 100,
+          bopisAmount: Math.round(agg.bopis * 100) / 100,
+        });
+      }
+    } catch {
+      // Якщо SUPABASE_SECRET_KEY не налаштовано — працюємо з даними, дозволеними RLS
+    }
+  }
+
   return (
     <RatingsView
       currentUserId={user.id}
@@ -419,6 +609,13 @@ async function RatingsContent() {
       motivations={motivations}
       npsEntries={npsEntries}
       networkNpsEntries={networkNpsEntries}
+      planCategories={planCategories}
+      monthlyPlanShares={monthlyPlanShares}
+      storePlans={storePlans}
+      employeePlanAllocations={employeePlanAllocations}
+      planActuals={planActuals}
+      storeWeightAggregates={storeWeightAggregates}
+      storeActualsAggregates={storeActualsAggregates}
     />
   );
 }

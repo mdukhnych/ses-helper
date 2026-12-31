@@ -5,17 +5,58 @@ import {
   NPS_RESPONSE_SHARE_BASE_OPTIONS,
   RATING_METRIC_SCOPES,
   RATING_MOTIVATION_STATUSES,
+  SALARY_TIERS,
   STORE_RATINGS_VISIBILITY_LABELS,
   STORE_RATINGS_VISIBILITY_OPTIONS,
+  formatPeriodMonthUk,
   parseStoreRatingsSettings,
+  type Json,
   type NetworkNpsRowKind,
   type NpsThresholds,
   type RatingMetricScope,
   type RatingMotivationStatus,
+  type SalaryConfig,
+  type SalaryTier,
+  type StoreRatingsSettings,
   type StoreRatingsVisibility,
 } from "@ses-helper/shared";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireActiveUser, requireAdmin } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
+
+function serializeStoreRatingsSettings(
+  s: StoreRatingsSettings
+): NonNullable<Json> {
+  return {
+    colleagueVisibility: s.colleagueVisibility,
+    npsThresholds: {
+      minNpsPercent: s.npsThresholds.minNpsPercent,
+      minLoyaltySharePercent: s.npsThresholds.minLoyaltySharePercent,
+      minResponseSharePercent: s.npsThresholds.minResponseSharePercent,
+      responseShareBase: s.npsThresholds.responseShareBase,
+    },
+    storeReportAliases: s.storeReportAliases,
+    salaryConfig: {
+      baseSalaries: {
+        dm: s.salaryConfig.baseSalaries.dm,
+        senior: s.salaryConfig.baseSalaries.senior,
+        seller: s.salaryConfig.baseSalaries.seller,
+      },
+      dmCategoryRates: s.salaryConfig.dmCategoryRates,
+      sellerCategoryRates: s.salaryConfig.sellerCategoryRates,
+      sellerBopisMultiplierPercent: s.salaryConfig.sellerBopisMultiplierPercent,
+      dmBopisMultiplierPercent: s.salaryConfig.dmBopisMultiplierPercent,
+      taxPercent: s.salaryConfig.taxPercent,
+      kpiMultiplier: {
+        maxCapPercent: s.salaryConfig.kpiMultiplier.maxCapPercent,
+        midFloorPercent: s.salaryConfig.kpiMultiplier.midFloorPercent,
+        lowFloorPercent: s.salaryConfig.kpiMultiplier.lowFloorPercent,
+        midTierMultiplier: s.salaryConfig.kpiMultiplier.midTierMultiplier,
+        lowTierMultiplier: s.salaryConfig.kpiMultiplier.lowTierMultiplier,
+      },
+    },
+  };
+}
 
 export interface RatingsActionState {
   status: "idle" | "success" | "error";
@@ -131,18 +172,10 @@ export async function updateRatingsVisibilityAction(
   const { error } = await supabase.from("app_page_settings").upsert(
     {
       page_key: "store_ratings",
-      settings: {
+      settings: serializeStoreRatingsSettings({
+        ...currentSettings,
         colleagueVisibility: visibility,
-        npsThresholds: {
-          minNpsPercent: currentSettings.npsThresholds.minNpsPercent,
-          minLoyaltySharePercent:
-            currentSettings.npsThresholds.minLoyaltySharePercent,
-          minResponseSharePercent:
-            currentSettings.npsThresholds.minResponseSharePercent,
-          responseShareBase: currentSettings.npsThresholds.responseShareBase,
-        },
-        storeReportAliases: currentSettings.storeReportAliases,
-      },
+      }),
       updated_by: admin.id,
     },
     { onConflict: "page_key" }
@@ -220,8 +253,8 @@ export async function updateNpsThresholdsAction(
   const { error } = await supabase.from("app_page_settings").upsert(
     {
       page_key: "store_ratings",
-      settings: {
-        colleagueVisibility: currentSettings.colleagueVisibility,
+      settings: serializeStoreRatingsSettings({
+        ...currentSettings,
         npsThresholds: {
           minNpsPercent: Math.round(minNpsPercent * 100) / 100,
           minLoyaltySharePercent:
@@ -230,8 +263,7 @@ export async function updateNpsThresholdsAction(
             Math.round(minResponseSharePercent * 100) / 100,
           responseShareBase,
         },
-        storeReportAliases: currentSettings.storeReportAliases,
-      },
+      }),
       updated_by: admin.id,
     },
     { onConflict: "page_key" }
@@ -248,6 +280,128 @@ export async function updateNpsThresholdsAction(
   return {
     status: "success",
     message: `Пороги NPS оновлено (NPS ≥ ${minNpsPercent}%, ПЛ ≥ ${minLoyaltySharePercent}%, Відгуки ≥ ${minResponseSharePercent}%).`,
+  };
+}
+
+export async function updateSalaryConfigAction(
+  payload: SalaryConfig
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const validateRate = (val: unknown, label: string, max = 100): number | null => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0 || n > max) return null;
+    void label;
+    return Math.round(n * 1000) / 1000;
+  };
+
+  const dmBase = Number(payload?.baseSalaries?.dm);
+  const seniorBase = Number(payload?.baseSalaries?.senior);
+  const sellerBase = Number(payload?.baseSalaries?.seller);
+  if (
+    !Number.isFinite(dmBase) || dmBase < 0 || dmBase > 500000 ||
+    !Number.isFinite(seniorBase) || seniorBase < 0 || seniorBase > 500000 ||
+    !Number.isFinite(sellerBase) || sellerBase < 0 || sellerBase > 500000
+  ) {
+    return {
+      status: "error",
+      message: "Ставки ЗП мають бути невід'ємними числами (до 500 000 грн).",
+    };
+  }
+
+  const sellerBopis = validateRate(payload?.sellerBopisMultiplierPercent, "Бопіс продавців", 200);
+  const dmBopis = validateRate(payload?.dmBopisMultiplierPercent, "Бопіс ДМ", 200);
+  const taxPercent = validateRate(payload?.taxPercent, "Податок", 60);
+  if (sellerBopis === null || dmBopis === null || taxPercent === null) {
+    return {
+      status: "error",
+      message: "Некоректні відсотки Бопіс (0–200%) або податку (0–60%).",
+    };
+  }
+
+  const maxCap = Number(payload?.kpiMultiplier?.maxCapPercent);
+  const midFloor = Number(payload?.kpiMultiplier?.midFloorPercent);
+  const lowFloor = Number(payload?.kpiMultiplier?.lowFloorPercent);
+  const midMult = Number(payload?.kpiMultiplier?.midTierMultiplier);
+  const lowMult = Number(payload?.kpiMultiplier?.lowTierMultiplier);
+  if (
+    !Number.isFinite(maxCap) || maxCap < 100 || maxCap > 300 ||
+    !Number.isFinite(midFloor) || midFloor < 0 || midFloor > maxCap ||
+    !Number.isFinite(lowFloor) || lowFloor < 0 || lowFloor > midFloor ||
+    !Number.isFinite(midMult) || midMult < 0 || midMult > 3 ||
+    !Number.isFinite(lowMult) || lowMult < 0 || lowMult > 3
+  ) {
+    return {
+      status: "error",
+      message: "Перевірте межі шкали коефіцієнта виконання плану K.",
+    };
+  }
+
+  const cleanRateMap = (raw: Record<string, number> | undefined) => {
+    const out: Record<string, number> = {};
+    if (!raw || typeof raw !== "object") return out;
+    for (const [catId, val] of Object.entries(raw)) {
+      if (!UUID_PATTERN.test(catId)) continue;
+      const n = Number(val);
+      if (Number.isFinite(n) && n >= 0 && n <= 100) {
+        out[catId] = Math.round(n * 1000) / 1000;
+      }
+    }
+    return out;
+  };
+
+  const nextSalaryConfig: SalaryConfig = {
+    baseSalaries: {
+      dm: Math.round(dmBase),
+      senior: Math.round(seniorBase),
+      seller: Math.round(sellerBase),
+    },
+    dmCategoryRates: cleanRateMap(payload.dmCategoryRates),
+    sellerCategoryRates: cleanRateMap(payload.sellerCategoryRates),
+    sellerBopisMultiplierPercent: Math.round(sellerBopis * 100) / 100,
+    dmBopisMultiplierPercent: Math.round(dmBopis * 100) / 100,
+    taxPercent: Math.round(taxPercent * 100) / 100,
+    kpiMultiplier: {
+      maxCapPercent: Math.round(maxCap * 100) / 100,
+      midFloorPercent: Math.round(midFloor * 100) / 100,
+      lowFloorPercent: Math.round(lowFloor * 100) / 100,
+      midTierMultiplier: Math.round(midMult * 100) / 100,
+      lowTierMultiplier: Math.round(lowMult * 100) / 100,
+    },
+  };
+
+  const supabase = await createClient();
+  const { data: existingRow } = await supabase
+    .from("app_page_settings")
+    .select("settings")
+    .eq("page_key", "store_ratings")
+    .maybeSingle();
+
+  const currentSettings = parseStoreRatingsSettings(existingRow?.settings);
+
+  const { error } = await supabase.from("app_page_settings").upsert(
+    {
+      page_key: "store_ratings",
+      settings: serializeStoreRatingsSettings({
+        ...currentSettings,
+        salaryConfig: nextSalaryConfig,
+      }),
+      updated_by: admin.id,
+    },
+    { onConflict: "page_key" }
+  );
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося зберегти налаштування ЗП: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: "Налаштування ставок, бонусів та Бопіс для розрахунку ЗП збережено.",
   };
 }
 
@@ -2112,18 +2266,10 @@ export async function batchImportNetworkNpsAction(
     await supabase.from("app_page_settings").upsert(
       {
         page_key: "store_ratings",
-        settings: {
-          colleagueVisibility: currentSettings.colleagueVisibility,
-          npsThresholds: {
-            minNpsPercent: currentSettings.npsThresholds.minNpsPercent,
-            minLoyaltySharePercent:
-              currentSettings.npsThresholds.minLoyaltySharePercent,
-            minResponseSharePercent:
-              currentSettings.npsThresholds.minResponseSharePercent,
-            responseShareBase: currentSettings.npsThresholds.responseShareBase,
-          },
+        settings: serializeStoreRatingsSettings({
+          ...currentSettings,
           storeReportAliases: nextAliases,
-        },
+        }),
         updated_by: admin.id,
       },
       { onConflict: "page_key" }
@@ -2486,5 +2632,931 @@ export async function deleteNetworkNpsSliceAction(
   return {
     status: "success",
     message: "Імпортований мережевий зріз видалено.",
+  };
+}
+
+/* ============================================================================
+ * 9. Модуль «Виконання плану»: категорії, плани магазинів, розподіл по днях і факт
+ * ============================================================================ */
+
+export interface PlanCategoryPayload {
+  id?: string;
+  name: string;
+  defaultSharePercent: number;
+  isActive?: boolean;
+}
+
+export async function createPlanCategoryAction(
+  payload: PlanCategoryPayload
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  const name = String(payload.name ?? "").trim().slice(0, 80);
+  if (!name) {
+    return { status: "error", message: "Вкажіть назву категорії плану." };
+  }
+  const share = Number(payload.defaultSharePercent);
+  if (!Number.isFinite(share) || share < 0 || share > 100) {
+    return {
+      status: "error",
+      message: "Частка категорії має бути в межах від 0 до 100%.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: last } = await supabase
+    .from("rating_plan_categories")
+    .select("sort_order")
+    .order("sort_order", { ascending: false })
+    .limit(1);
+
+  const nextSortOrder = last && last.length > 0 ? last[0].sort_order + 1 : 0;
+
+  const { data, error } = await supabase
+    .from("rating_plan_categories")
+    .insert({
+      name,
+      default_share_percent: Math.round(share * 100) / 100,
+      sort_order: nextSortOrder,
+      is_active: payload.isActive !== false,
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      return { status: "error", message: `Категорія «${name}» уже існує.` };
+    }
+    return {
+      status: "error",
+      message: `Не вдалося створити категорію: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Категорію плану «${name}» додано.`,
+    createdId: data?.id,
+  };
+}
+
+export async function updatePlanCategoryAction(
+  payload: PlanCategoryPayload
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  if (!payload.id || !UUID_PATTERN.test(payload.id)) {
+    return { status: "error", message: "Некоректний ідентифікатор категорії." };
+  }
+  const name = String(payload.name ?? "").trim().slice(0, 80);
+  if (!name) {
+    return { status: "error", message: "Вкажіть назву категорії плану." };
+  }
+  const share = Number(payload.defaultSharePercent);
+  if (!Number.isFinite(share) || share < 0 || share > 100) {
+    return {
+      status: "error",
+      message: "Частка категорії має бути в межах від 0 до 100%.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("rating_plan_categories")
+    .update({
+      name,
+      default_share_percent: Math.round(share * 100) / 100,
+      is_active: payload.isActive !== false,
+    })
+    .eq("id", payload.id);
+
+  if (error) {
+    if (error.code === "23505") {
+      return { status: "error", message: `Категорія «${name}» уже існує.` };
+    }
+    return {
+      status: "error",
+      message: `Не вдалося оновити категорію: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: `Категорію «${name}» оновлено.` };
+}
+
+export async function saveAllPlanCategorySharesAction(
+  items: Array<{ id: string; defaultSharePercent: number }>
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return { status: "error", message: "Немає категорій для збереження." };
+  }
+
+  const cleaned: Array<{ id: string; share: number }> = [];
+  for (const item of items) {
+    if (!UUID_PATTERN.test(item.id)) continue;
+    const share = Number(item.defaultSharePercent);
+    if (!Number.isFinite(share) || share < 0 || share > 100) {
+      return {
+        status: "error",
+        message: "Кожна частка має бути числом від 0 до 100%.",
+      };
+    }
+    cleaned.push({ id: item.id, share: Math.round(share * 100) / 100 });
+  }
+
+  const supabase = await createClient();
+  const results = await Promise.all(
+    cleaned.map((item) =>
+      supabase
+        .from("rating_plan_categories")
+        .update({ default_share_percent: item.share })
+        .eq("id", item.id)
+    )
+  );
+
+  const failed = results.find((r) => r.error);
+  if (failed?.error) {
+    return {
+      status: "error",
+      message: `Не вдалося оновити частки: ${failed.error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: "Стартові частки категорій плану за замовчуванням оновлено.",
+  };
+}
+
+export async function saveMonthlyPlanSharesAction(
+  periodMonth: string,
+  categoryShares: Record<string, number>
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний звітний місяць." };
+  }
+
+  const cleaned: Record<string, number> = {};
+  for (const [catId, rawVal] of Object.entries(categoryShares ?? {})) {
+    if (!UUID_PATTERN.test(catId)) continue;
+    const num = Number(rawVal);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      return {
+        status: "error",
+        message: "Кожна частка має бути числом від 0 до 100%.",
+      };
+    }
+    cleaned[catId] = Math.round(num * 100) / 100;
+  }
+
+  if (Object.keys(cleaned).length === 0) {
+    return {
+      status: "error",
+      message: "Немає активних категорій для збереження часток.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("rating_monthly_plan_shares").upsert(
+    {
+      period_month: periodMonth,
+      category_shares: cleaned,
+      created_by: admin.id,
+      updated_by: admin.id,
+    },
+    { onConflict: "period_month" }
+  );
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося зберегти частки на місяць: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Частки плану на ${formatPeriodMonthUk(periodMonth)} збережено для всіх магазинів.`,
+  };
+}
+
+export async function resetMonthlyPlanSharesAction(
+  periodMonth: string
+): Promise<RatingsActionState> {
+  await requireAdmin();
+
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний звітний місяць." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("rating_monthly_plan_shares")
+    .delete()
+    .eq("period_month", periodMonth);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося скинути частки на місяць: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Частки на ${formatPeriodMonthUk(periodMonth)} скинуто (застосовуватимуться частки попереднього місяця або за замовчуванням).`,
+  };
+}
+
+export async function movePlanCategoryAction(
+  categoryId: string,
+  direction: "up" | "down"
+): Promise<RatingsActionState> {
+  await requireAdmin();
+  if (!UUID_PATTERN.test(categoryId)) {
+    return { status: "error", message: "Некоректний ідентифікатор категорії." };
+  }
+
+  const supabase = await createClient();
+  const { data: rows, error } = await supabase
+    .from("rating_plan_categories")
+    .select("id, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+
+  if (error || !rows) {
+    return { status: "error", message: "Не вдалося завантажити категорії." };
+  }
+
+  const idx = rows.findIndex((r) => r.id === categoryId);
+  const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+  if (idx < 0 || swapIdx < 0 || swapIdx >= rows.length) {
+    return { status: "success", message: null };
+  }
+
+  const reordered = [...rows];
+  const [moved] = reordered.splice(idx, 1);
+  reordered.splice(swapIdx, 0, moved);
+
+  await Promise.all(
+    reordered.map((row, index) =>
+      supabase
+        .from("rating_plan_categories")
+        .update({ sort_order: index })
+        .eq("id", row.id)
+    )
+  );
+
+  revalidateRatingsPath();
+  return { status: "success", message: "Порядок категорій оновлено." };
+}
+
+export async function deletePlanCategoryAction(
+  categoryId: string
+): Promise<RatingsActionState> {
+  await requireAdmin();
+  if (!UUID_PATTERN.test(categoryId)) {
+    return { status: "error", message: "Некоректний ідентифікатор категорії." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("rating_plan_categories")
+    .delete()
+    .eq("id", categoryId);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити категорію: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return { status: "success", message: "Категорію плану видалено." };
+}
+
+export interface StorePlanAndActualInput {
+  storeId: string;
+  /** `null` + `clearPlan: true` видаляє план; `undefined` не змінює існуючий план. */
+  totalPlanAmount?: number | null;
+  clearPlan?: boolean;
+  /** `null` або `{}` скидає до мережевих часток за замовчуванням. */
+  categoryShares?: Record<string, number> | null;
+  notes?: string;
+  /** Опціональний зріз для збереження офіційного факту магазину по категоріях. */
+  snapshotId?: string | null;
+  actualsByCategory?: Record<string, number | null>;
+}
+
+/**
+ * Пакетно зберігає місячні плани магазинів (`rating_store_plans`) та/або
+ * офіційний факт магазинів у зрізі (`rating_plan_actuals`, `employee_id IS NULL`).
+ * Доступно виключно `admin` (підходить і для ручного введення, і для Excel-імпорту).
+ */
+export async function saveStorePlansAndActualsAction(input: {
+  periodMonth: string;
+  snapshotDate?: string;
+  entries: StorePlanAndActualInput[];
+  monthlyCategoryShares?: Record<string, number> | null;
+  aliasUpdates?: Record<string, string | null>;
+}): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const periodMonth = String(input.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
+  }
+
+  const cleanMonthlyShares: Record<string, number> = {};
+  if (
+    input.monthlyCategoryShares &&
+    typeof input.monthlyCategoryShares === "object"
+  ) {
+    for (const [catId, rawShare] of Object.entries(
+      input.monthlyCategoryShares
+    )) {
+      if (!UUID_PATTERN.test(catId)) continue;
+      const num = Number(rawShare);
+      if (Number.isFinite(num) && num >= 0 && num <= 100) {
+        cleanMonthlyShares[catId] = Math.round(num * 100) / 100;
+      }
+    }
+  }
+  const hasMonthlySharesUpdate = Object.keys(cleanMonthlyShares).length > 0;
+
+  if (
+    (!Array.isArray(input.entries) || input.entries.length === 0) &&
+    !hasMonthlySharesUpdate
+  ) {
+    return { status: "error", message: "Немає даних для збереження." };
+  }
+
+  const supabase = await createClient();
+
+  // 0. Оновлюємо помісячні мережеві частки категорій (якщо передано з Excel-імпорту)
+  if (hasMonthlySharesUpdate) {
+    const { error: sharesErr } = await supabase
+      .from("rating_monthly_plan_shares")
+      .upsert(
+        {
+          period_month: periodMonth,
+          category_shares: cleanMonthlyShares,
+          created_by: admin.id,
+          updated_by: admin.id,
+        },
+        { onConflict: "period_month" }
+      );
+    if (sharesErr) {
+      return {
+        status: "error",
+        message: `Не вдалося оновити помісячні частки: ${sharesErr.message}`,
+      };
+    }
+  }
+
+  // 1. Зберігаємо нові прив'язки назв магазинів із Excel (якщо є)
+  if (input.aliasUpdates && Object.keys(input.aliasUpdates).length > 0) {
+    const { data: settingsRow } = await supabase
+      .from("app_page_settings")
+      .select("settings")
+      .eq("page_key", "store_ratings")
+      .maybeSingle();
+
+    const currentSettings = parseStoreRatingsSettings(settingsRow?.settings);
+    const nextAliases: Record<string, string> = {
+      ...currentSettings.storeReportAliases,
+    };
+
+    for (const [key, val] of Object.entries(input.aliasUpdates)) {
+      const cleanKey = key.trim();
+      if (!cleanKey) continue;
+      if (val && UUID_PATTERN.test(val)) {
+        nextAliases[cleanKey] = val;
+      } else {
+        delete nextAliases[cleanKey];
+      }
+    }
+
+    await supabase.from("app_page_settings").upsert(
+      {
+        page_key: "store_ratings",
+        settings: serializeStoreRatingsSettings({
+          ...currentSettings,
+          storeReportAliases: nextAliases,
+        }),
+        updated_by: admin.id,
+      },
+      { onConflict: "page_key" }
+    );
+  }
+
+  // Підтягуємо існуючі зрізи за дату, якщо передано `snapshotDate` без явного `snapshotId`
+  const snapshotByStore = new Map<string, string>();
+  if (input.snapshotDate && ISO_DATE_PATTERN.test(input.snapshotDate)) {
+    const { data: snaps } = await supabase
+      .from("rating_snapshots")
+      .select("id, store_id")
+      .eq("period_month", periodMonth)
+      .eq("snapshot_date", input.snapshotDate);
+    for (const s of snaps ?? []) {
+      snapshotByStore.set(s.store_id, s.id);
+    }
+  }
+
+  let savedPlansCount = 0;
+  let savedActualsCount = 0;
+
+  for (const entry of input.entries) {
+    if (!UUID_PATTERN.test(entry.storeId)) continue;
+
+    // А. Місячний план магазину
+    if (entry.clearPlan) {
+      await supabase
+        .from("rating_store_plans")
+        .delete()
+        .eq("store_id", entry.storeId)
+        .eq("period_month", periodMonth);
+    } else if (
+      entry.totalPlanAmount !== undefined &&
+      entry.totalPlanAmount !== null &&
+      Number.isFinite(entry.totalPlanAmount) &&
+      entry.totalPlanAmount >= 0
+    ) {
+      const cleanAmount = Math.round(entry.totalPlanAmount * 100) / 100;
+      const cleanShares: Record<string, number> = {};
+      if (entry.categoryShares && typeof entry.categoryShares === "object") {
+        for (const [catId, share] of Object.entries(entry.categoryShares)) {
+          if (
+            UUID_PATTERN.test(catId) &&
+            Number.isFinite(share) &&
+            share >= 0 &&
+            share <= 100
+          ) {
+            cleanShares[catId] = Math.round(share * 100) / 100;
+          }
+        }
+      }
+
+      const { data: existingPlan } = await supabase
+        .from("rating_store_plans")
+        .select("id, category_shares, notes, created_by")
+        .eq("store_id", entry.storeId)
+        .eq("period_month", periodMonth)
+        .maybeSingle();
+
+      const { error: planErr } = await supabase
+        .from("rating_store_plans")
+        .upsert(
+          {
+            store_id: entry.storeId,
+            period_month: periodMonth,
+            total_plan_amount: cleanAmount,
+            category_shares:
+              entry.categoryShares === undefined
+                ? (existingPlan?.category_shares ?? {})
+                : cleanShares,
+            notes:
+              entry.notes !== undefined
+                ? String(entry.notes).trim().slice(0, 500)
+                : (existingPlan?.notes ?? ""),
+            created_by: existingPlan?.created_by ?? admin.id,
+            updated_by: admin.id,
+          },
+          { onConflict: "store_id,period_month" }
+        );
+
+      if (planErr) {
+        return {
+          status: "error",
+          message: `Помилка збереження плану магазину: ${planErr.message}`,
+        };
+      }
+      savedPlansCount += 1;
+    }
+
+    // Б. Офіційний факт магазину по категоріях у зрізі (`employee_id IS NULL`)
+    const targetSnapshotId =
+      entry.snapshotId && UUID_PATTERN.test(entry.snapshotId)
+        ? entry.snapshotId
+        : (snapshotByStore.get(entry.storeId) ?? null);
+
+    if (targetSnapshotId && entry.actualsByCategory) {
+      const { data: existingActuals } = await supabase
+        .from("rating_plan_actuals")
+        .select("id, category_id")
+        .eq("snapshot_id", targetSnapshotId)
+        .is("employee_id", null);
+
+      const existingByCat = new Map(
+        (existingActuals ?? []).map((r) => [r.category_id, r.id])
+      );
+
+      for (const [catId, rawVal] of Object.entries(entry.actualsByCategory)) {
+        if (!UUID_PATTERN.test(catId)) continue;
+        const existingId = existingByCat.get(catId);
+
+        if (rawVal === null || !Number.isFinite(rawVal) || rawVal < 0) {
+          if (existingId) {
+            await supabase
+              .from("rating_plan_actuals")
+              .delete()
+              .eq("id", existingId);
+          }
+          continue;
+        }
+
+        const cleanActual = Math.round(rawVal * 100) / 100;
+        if (existingId) {
+          const { error: updErr } = await supabase
+            .from("rating_plan_actuals")
+            .update({ actual_amount: cleanActual, updated_by: admin.id })
+            .eq("id", existingId);
+          if (updErr) {
+            return {
+              status: "error",
+              message: `Помилка оновлення факту: ${updErr.message}`,
+            };
+          }
+        } else {
+          const { error: insErr } = await supabase
+            .from("rating_plan_actuals")
+            .insert({
+              snapshot_id: targetSnapshotId,
+              employee_id: null,
+              category_id: catId,
+              actual_amount: cleanActual,
+              created_by: admin.id,
+              updated_by: admin.id,
+            });
+          if (insErr) {
+            return {
+              status: "error",
+              message: `Помилка збереження факту: ${insErr.message}`,
+            };
+          }
+        }
+        savedActualsCount += 1;
+      }
+    }
+  }
+
+  revalidateRatingsPath();
+  const parts: string[] = [];
+  if (hasMonthlySharesUpdate) {
+    parts.push(`частки на ${formatPeriodMonthUk(periodMonth)}`);
+  }
+  if (savedPlansCount > 0) parts.push(`планів магазинів: ${savedPlansCount}`);
+  if (savedActualsCount > 0)
+    parts.push(`записів факту: ${savedActualsCount}`);
+
+  return {
+    status: "success",
+    message:
+      parts.length > 0
+        ? `Дані плану збережено (${parts.join(", ")}).`
+        : "Зміни плану збережено.",
+  };
+}
+
+export interface EmployeePlanAllocationInput {
+  employeeId: string;
+  employmentRate: number;
+  workingDays: number;
+  manualPlanAmount: number | null;
+  salaryTier?: SalaryTier | null;
+  notes?: string;
+}
+
+/**
+ * Зберігає розподіл місячного плану між працівниками магазину (зайнятість + робочі дні + посада ЗП).
+ * Доступно `admin` (для будь-якого магазину) та `store` (лише для свого магазину і своїх працівників).
+ */
+export async function saveEmployeePlanAllocationsAction(input: {
+  storeId: string;
+  periodMonth: string;
+  allocations: EmployeePlanAllocationInput[];
+}): Promise<RatingsActionState> {
+  const user = await requireActiveUser();
+  if (user.role !== "admin" && user.role !== "store") {
+    return {
+      status: "error",
+      message: "Недостатньо прав для розподілу плану працівників.",
+    };
+  }
+  if (!UUID_PATTERN.test(input.storeId)) {
+    return { status: "error", message: "Некоректний магазин." };
+  }
+  if (user.role === "store" && user.id !== input.storeId) {
+    return {
+      status: "error",
+      message: "Магазин може розподіляти план лише між своїми працівниками.",
+    };
+  }
+  const periodMonth = String(input.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
+  }
+
+  const supabase = await createClient();
+  const { data: storeEmpRows } = await supabase
+    .from("employee_profiles")
+    .select("profile_id")
+    .eq("store_id", input.storeId);
+
+  const validEmpIds = new Set((storeEmpRows ?? []).map((e) => e.profile_id));
+
+  const upsertRows: Array<{
+    store_id: string;
+    period_month: string;
+    employee_id: string;
+    employment_rate: number;
+    working_days: number;
+    manual_plan_amount: number | null;
+    salary_tier: SalaryTier | null;
+    notes: string;
+    created_by: string;
+    updated_by: string;
+  }> = [];
+
+  for (const alloc of input.allocations) {
+    if (!UUID_PATTERN.test(alloc.employeeId)) continue;
+    if (!validEmpIds.has(alloc.employeeId)) continue;
+
+    const rate = Number(alloc.employmentRate);
+    const days = Number(alloc.workingDays);
+    const cleanRate = Number.isFinite(rate)
+      ? Math.min(2, Math.max(0, Math.round(rate * 100) / 100))
+      : 1;
+    const cleanDays = Number.isFinite(days)
+      ? Math.min(31, Math.max(0, Math.round(days * 10) / 10))
+      : 0;
+    const cleanManual =
+      alloc.manualPlanAmount !== null &&
+      Number.isFinite(alloc.manualPlanAmount) &&
+      alloc.manualPlanAmount >= 0
+        ? Math.round(alloc.manualPlanAmount * 100) / 100
+        : null;
+    const cleanTier: SalaryTier | null =
+      alloc.salaryTier && SALARY_TIERS.includes(alloc.salaryTier)
+        ? alloc.salaryTier
+        : null;
+
+    upsertRows.push({
+      store_id: input.storeId,
+      period_month: periodMonth,
+      employee_id: alloc.employeeId,
+      employment_rate: cleanRate,
+      working_days: cleanDays,
+      manual_plan_amount: cleanManual,
+      salary_tier: cleanTier,
+      notes: String(alloc.notes ?? "").trim().slice(0, 300),
+      created_by: user.id,
+      updated_by: user.id,
+    });
+  }
+
+  if (upsertRows.length === 0) {
+    return {
+      status: "error",
+      message: "Не знайдено жодного працівника цього магазину для збереження.",
+    };
+  }
+
+  const { error } = await supabase
+    .from("rating_employee_plan_allocations")
+    .upsert(upsertRows, { onConflict: "store_id,period_month,employee_id" });
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося зберегти розподіл плану: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Розподіл плану по працівниках збережено (${upsertRows.length}).`,
+  };
+}
+
+/**
+ * Оновлює кількість відпрацьованих днів у зрізі (для точного розрахунку денного плану та прогнозу).
+ * Доступно `admin` і `store` (лише для власного зрізу).
+ */
+export async function updateSnapshotWorkedDaysAction(
+  snapshotId: string,
+  workedDays: number | null
+): Promise<RatingsActionState> {
+  const access = await requireRatingsEditorForSnapshot(snapshotId);
+  if (!access.ok) return access.error;
+  const { user, supabase } = access;
+
+  let cleanWorkedDays: number | null = null;
+  if (workedDays !== null) {
+    const n = Math.round(Number(workedDays));
+    if (!Number.isFinite(n) || n < 1 || n > 31) {
+      return {
+        status: "error",
+        message: "Кількість відпрацьованих днів має бути від 1 до 31.",
+      };
+    }
+    cleanWorkedDays = n;
+  }
+
+  const client = user.role === "admin" ? supabase : createAdminClient();
+  const { error } = await client
+    .from("rating_snapshots")
+    .update({ worked_days: cleanWorkedDays, updated_by: user.id })
+    .eq("id", snapshotId);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося оновити відпрацьовані дні: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message:
+      cleanWorkedDays !== null
+        ? `Відпрацьовано днів оновлено: ${cleanWorkedDays}.`
+        : "Відпрацьовані дні скинуто до автоматичного значення з дати зрізу.",
+  };
+}
+
+/**
+ * Зберігає особистий факт продажів працівників (УТ + Бопіс) по категоріях у зрізі.
+ * Доступно `admin` та `store` (лише для свого зрізу і своїх працівників).
+ */
+export async function saveEmployeePlanActualsAction(input: {
+  snapshotId: string;
+  entries: Array<{
+    employeeId: string;
+    categoryId: string;
+    actualAmount: number | null;
+    bopisAmount?: number | null;
+  }>;
+}): Promise<RatingsActionState> {
+  const access = await requireRatingsEditorForSnapshot(input.snapshotId);
+  if (!access.ok) return access.error;
+  const { user, supabase, allowedEmployeeIds } = access;
+
+  const { data: existingRows, error: fetchError } = await supabase
+    .from("rating_plan_actuals")
+    .select("id, employee_id, category_id")
+    .eq("snapshot_id", input.snapshotId)
+    .not("employee_id", "is", null);
+
+  if (fetchError) {
+    return {
+      status: "error",
+      message: `Не вдалося зчитати факт працівників: ${fetchError.message}`,
+    };
+  }
+
+  const existingByKey = new Map<string, string>();
+  for (const row of existingRows ?? []) {
+    if (row.employee_id) {
+      existingByKey.set(`${row.employee_id}::${row.category_id}`, row.id);
+    }
+  }
+
+  const toDeleteIds: string[] = [];
+  const toInsert: Array<{
+    snapshot_id: string;
+    employee_id: string;
+    category_id: string;
+    actual_amount: number;
+    bopis_amount: number;
+    created_by: string;
+    updated_by: string;
+  }> = [];
+  const toUpdate: Array<{
+    id: string;
+    actual_amount: number;
+    bopis_amount: number;
+  }> = [];
+
+  for (const entry of input.entries) {
+    if (
+      !UUID_PATTERN.test(entry.employeeId) ||
+      !UUID_PATTERN.test(entry.categoryId)
+    ) {
+      continue;
+    }
+    if (
+      allowedEmployeeIds !== null &&
+      !allowedEmployeeIds.has(entry.employeeId)
+    ) {
+      continue;
+    }
+
+    const key = `${entry.employeeId}::${entry.categoryId}`;
+    const existingId = existingByKey.get(key);
+
+    const hasUt =
+      entry.actualAmount !== null &&
+      Number.isFinite(entry.actualAmount) &&
+      entry.actualAmount >= 0;
+    const hasBopis =
+      entry.bopisAmount !== undefined &&
+      entry.bopisAmount !== null &&
+      Number.isFinite(entry.bopisAmount) &&
+      entry.bopisAmount >= 0;
+
+    if (!hasUt && !hasBopis) {
+      if (existingId) toDeleteIds.push(existingId);
+      continue;
+    }
+
+    const cleanUt = hasUt
+      ? Math.round(Number(entry.actualAmount) * 100) / 100
+      : 0;
+    const cleanBopis = hasBopis
+      ? Math.round(Number(entry.bopisAmount) * 100) / 100
+      : 0;
+
+    if (existingId) {
+      toUpdate.push({
+        id: existingId,
+        actual_amount: cleanUt,
+        bopis_amount: cleanBopis,
+      });
+    } else {
+      toInsert.push({
+        snapshot_id: input.snapshotId,
+        employee_id: entry.employeeId,
+        category_id: entry.categoryId,
+        actual_amount: cleanUt,
+        bopis_amount: cleanBopis,
+        created_by: user.id,
+        updated_by: user.id,
+      });
+    }
+  }
+
+  if (toDeleteIds.length > 0) {
+    const { error } = await supabase
+      .from("rating_plan_actuals")
+      .delete()
+      .in("id", toDeleteIds);
+    if (error) {
+      return {
+        status: "error",
+        message: `Помилка очищення факту працівників: ${error.message}`,
+      };
+    }
+  }
+
+  if (toInsert.length > 0) {
+    const { error } = await supabase
+      .from("rating_plan_actuals")
+      .insert(toInsert);
+    if (error) {
+      return {
+        status: "error",
+        message: `Помилка збереження факту працівників: ${error.message}`,
+      };
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    const results = await Promise.all(
+      toUpdate.map((row) =>
+        supabase
+          .from("rating_plan_actuals")
+          .update({
+            actual_amount: row.actual_amount,
+            bopis_amount: row.bopis_amount,
+            updated_by: user.id,
+          })
+          .eq("id", row.id)
+      )
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return {
+        status: "error",
+        message: `Помилка оновлення факту працівників: ${failed.error.message}`,
+      };
+    }
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: "Факт продажів працівників (УТ та Бопіс) збережено.",
   };
 }

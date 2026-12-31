@@ -15,7 +15,10 @@ import {
   User,
 } from "lucide-react";
 import {
+  buildEmployeePlanActualsTotalMap,
+  computeEmployeePlanTargets,
   computeNpsMetrics,
+  computeSalesPlanSummary,
   formatDateUk,
   formatPeriodMonthUk,
   formatRatingDelta,
@@ -23,21 +26,32 @@ import {
   getKyivCurrentPeriodMonth,
   pickCanonicalNetworkSliceDate,
   pickDefaultSnapshotForMonth,
+  resolveStoreCategoryShares,
+  resolveStorePlanActualsByCategory,
   type NpsThresholds,
+  type PlanCompletionTone,
+  type RatingEmployeePlanAllocation,
   type RatingEmployeeRef,
   type RatingMetric,
+  type RatingMonthlyPlanShares,
   type RatingMotivation,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
+  type RatingPlanActual,
+  type RatingPlanCategory,
   type RatingSnapshot,
+  type RatingStorePlan,
   type RatingStoreRef,
   type RatingValue,
+  type StorePlanMonthWeightAggregate,
+  type StoreSnapshotActualsAggregate,
   type UserRole,
 } from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
 import { AppSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { NpsMetricCell } from "./nps-summary-cards";
+import { PlanCompletionCell } from "./plan-summary-block";
 
 interface RatingsHistoryViewProps {
   currentUserId: string;
@@ -51,6 +65,13 @@ interface RatingsHistoryViewProps {
   motivations: RatingMotivation[];
   npsEntries: RatingNpsEntry[];
   networkNpsEntries: RatingNetworkNpsEntry[];
+  planCategories: RatingPlanCategory[];
+  monthlyPlanShares: RatingMonthlyPlanShares[];
+  storePlans: RatingStorePlan[];
+  employeePlanAllocations: RatingEmployeePlanAllocation[];
+  planActuals: RatingPlanActual[];
+  storeWeightAggregates?: StorePlanMonthWeightAggregate[];
+  storeActualsAggregates?: StoreSnapshotActualsAggregate[];
   thresholds: NpsThresholds;
   onOpenMonth: (periodMonth: string, storeId?: string | null) => void;
 }
@@ -96,12 +117,17 @@ interface MonthlyHistoryPoint {
     | "responseSharePercent"
   > | null;
   npsComputed: ReturnType<typeof computeNpsMetrics>;
+  planCompletionPercent: number | null;
+  planTotalAmount: number | null;
+  planActualAmount: number | null;
+  planTone: PlanCompletionTone;
   kpiValues: Map<string, number>;
   motivationsTotal: number;
   motivationsAchieved: number;
   npsDelta: number | null;
   loyaltyDelta: number | null;
   responseDelta: number | null;
+  planDelta: number | null;
 }
 
 function SmallDelta({ delta }: { delta: number | null }) {
@@ -138,6 +164,13 @@ export function RatingsHistoryView({
   motivations,
   npsEntries,
   networkNpsEntries,
+  planCategories,
+  monthlyPlanShares,
+  storePlans,
+  employeePlanAllocations,
+  planActuals,
+  storeWeightAggregates = [],
+  storeActualsAggregates = [],
   thresholds,
   onOpenMonth,
 }: RatingsHistoryViewProps) {
@@ -182,6 +215,12 @@ export function RatingsHistoryView({
     const opts: Array<{ value: string; label: string }> = [];
 
     if (isAdmin) {
+      if (employees.some((e) => e.id === currentUserId)) {
+        opts.push({
+          value: `employee:${currentUserId}`,
+          label: "Мій особистий результат",
+        });
+      }
       for (const net of networkEntities.networks) {
         opts.push({
           value: `net:${net.key}`,
@@ -232,6 +271,7 @@ export function RatingsHistoryView({
   }, [
     isAdmin,
     isStore,
+    employees,
     networkEntities,
     stores,
     ownStoreId,
@@ -284,6 +324,53 @@ export function RatingsHistoryView({
     return map;
   }, [motivations]);
 
+  const storePlanByStoreMonth = React.useMemo(() => {
+    const map = new Map<string, RatingStorePlan>();
+    for (const p of storePlans) {
+      map.set(`${p.storeId}::${p.periodMonth}`, p);
+    }
+    return map;
+  }, [storePlans]);
+
+  const allocationsByStoreMonth = React.useMemo(() => {
+    const map = new Map<string, RatingEmployeePlanAllocation[]>();
+    for (const a of employeePlanAllocations) {
+      const key = `${a.storeId}::${a.periodMonth}`;
+      const arr = map.get(key) ?? [];
+      arr.push(a);
+      map.set(key, arr);
+    }
+    return map;
+  }, [employeePlanAllocations]);
+
+  const planActualsBySnapshot = React.useMemo(() => {
+    const map = new Map<string, RatingPlanActual[]>();
+    for (const a of planActuals) {
+      const arr = map.get(a.snapshotId) ?? [];
+      arr.push(a);
+      map.set(a.snapshotId, arr);
+    }
+    return map;
+  }, [planActuals]);
+
+  const storeWeightAggByStoreMonth = React.useMemo(() => {
+    const map = new Map<string, StorePlanMonthWeightAggregate>();
+    for (const agg of storeWeightAggregates) {
+      map.set(`${agg.storeId}::${agg.periodMonth}`, agg);
+    }
+    return map;
+  }, [storeWeightAggregates]);
+
+  const storeActualsAggBySnapshot = React.useMemo(() => {
+    const map = new Map<string, StoreSnapshotActualsAggregate[]>();
+    for (const agg of storeActualsAggregates) {
+      const arr = map.get(agg.snapshotId) ?? [];
+      arr.push(agg);
+      map.set(agg.snapshotId, arr);
+    }
+    return map;
+  }, [storeActualsAggregates]);
+
   const employeeById = React.useMemo(
     () => new Map(employees.map((e) => [e.id, e])),
     [employees]
@@ -294,7 +381,10 @@ export function RatingsHistoryView({
     if (!effectiveScope) return [];
 
     const rawPoints: Array<
-      Omit<MonthlyHistoryPoint, "npsDelta" | "loyaltyDelta" | "responseDelta">
+      Omit<
+        MonthlyHistoryPoint,
+        "npsDelta" | "loyaltyDelta" | "responseDelta" | "planDelta"
+      >
     > = [];
 
     if (effectiveScope.startsWith("net:")) {
@@ -326,6 +416,10 @@ export function RatingsHistoryView({
           isCurrentMonth: month === currentKyivMonth,
           npsData: picked,
           npsComputed: computeNpsMetrics(picked, thresholds),
+          planCompletionPercent: null,
+          planTotalAmount: null,
+          planActualAmount: null,
+          planTone: "none",
           kpiValues: new Map(),
           motivationsTotal: 0,
           motivationsAchieved: 0,
@@ -349,8 +443,12 @@ export function RatingsHistoryView({
         netByMonth.set(entry.periodMonth, arr);
       }
 
+      const planMonths = storePlans
+        .filter((p) => p.storeId === storeId)
+        .map((p) => p.periodMonth);
+
       const months = Array.from(
-        new Set([...snapsByMonth.keys(), ...netByMonth.keys()])
+        new Set([...snapsByMonth.keys(), ...netByMonth.keys(), ...planMonths])
       ).sort((a, b) => a.localeCompare(b));
 
       for (const month of months) {
@@ -384,6 +482,29 @@ export function RatingsHistoryView({
             (m) => m.status === "achieved"
           ).length;
         }
+        const resolvedStoreActuals = pickedSnap
+          ? resolveStorePlanActualsByCategory(
+              planActualsBySnapshot.get(pickedSnap.id) ?? [],
+              planCategories,
+              storeActualsAggBySnapshot.get(pickedSnap.id)
+            )
+          : null;
+        const storeActualsMap =
+          resolvedStoreActuals?.totalByCategory ?? new Map<string, number>();
+
+        const monthStorePlan = storePlanByStoreMonth.get(`${storeId}::${month}`);
+        const resolvedShares = resolveStoreCategoryShares(
+          planCategories,
+          monthStorePlan,
+          monthlyPlanShares,
+          month
+        );
+        const planSummary = computeSalesPlanSummary({
+          totalPlanAmount: monthStorePlan?.totalPlanAmount ?? null,
+          categories: planCategories,
+          categoryShares: resolvedShares.shares,
+          actualsByCategory: storeActualsMap,
+        });
 
         const snapshotDate =
           pickedSnap?.snapshotDate ?? pickedNet?.snapshotDate ?? `${month}-01`;
@@ -403,6 +524,10 @@ export function RatingsHistoryView({
           isCurrentMonth: month === currentKyivMonth,
           npsData,
           npsComputed: computeNpsMetrics(npsData, thresholds),
+          planCompletionPercent: planSummary.totalCompletionPercent,
+          planTotalAmount: planSummary.totalPlanAmount,
+          planActualAmount: planSummary.totalActualAmount,
+          planTone: planSummary.tone,
           kpiValues,
           motivationsTotal,
           motivationsAchieved,
@@ -419,6 +544,10 @@ export function RatingsHistoryView({
         arr.push(snap);
         snapsByMonth.set(snap.periodMonth, arr);
       }
+
+      const storeEmpIds = empStoreId
+        ? employees.filter((e) => e.storeId === empStoreId).map((e) => e.id)
+        : [empId];
 
       const months = Array.from(snapsByMonth.keys()).sort((a, b) =>
         a.localeCompare(b)
@@ -450,9 +579,46 @@ export function RatingsHistoryView({
           (m) => m.status === "achieved"
         ).length;
 
+        const empActualsMap = buildEmployeePlanActualsTotalMap(
+          planActualsBySnapshot.get(pickedSnap.id) ?? [],
+          empId
+        );
+
+        const monthStorePlan = empStoreId
+          ? storePlanByStoreMonth.get(`${empStoreId}::${month}`)
+          : undefined;
+        const resolvedShares = resolveStoreCategoryShares(
+          planCategories,
+          monthStorePlan,
+          monthlyPlanShares,
+          month
+        );
+        const monthAllocations = empStoreId
+          ? (allocationsByStoreMonth.get(`${empStoreId}::${month}`) ?? [])
+          : [];
+        const targets = computeEmployeePlanTargets({
+          storeTotalPlan: monthStorePlan?.totalPlanAmount ?? 0,
+          employeeIds: storeEmpIds,
+          allocations: monthAllocations,
+          storeWeightAggregate: empStoreId
+            ? storeWeightAggByStoreMonth.get(`${empStoreId}::${month}`)
+            : undefined,
+        });
+        const empTarget = targets.get(empId);
+        const planSummary = computeSalesPlanSummary({
+          totalPlanAmount:
+            empTarget && empTarget.targetAmount > 0
+              ? empTarget.targetAmount
+              : null,
+          categories: planCategories,
+          categoryShares: resolvedShares.shares,
+          actualsByCategory: empActualsMap,
+        });
+
         const computed = computeNpsMetrics(empNps, thresholds);
         if (
           !computed.hasAnyData &&
+          !planSummary.hasAnyData &&
           kpiValues.size === 0 &&
           motivationsTotal === 0
         ) {
@@ -467,6 +633,10 @@ export function RatingsHistoryView({
           isCurrentMonth: month === currentKyivMonth,
           npsData: empNps,
           npsComputed: computed,
+          planCompletionPercent: planSummary.totalCompletionPercent,
+          planTotalAmount: planSummary.totalPlanAmount,
+          planActualAmount: planSummary.totalActualAmount,
+          planTone: planSummary.tone,
           kpiValues,
           motivationsTotal,
           motivationsAchieved,
@@ -478,11 +648,13 @@ export function RatingsHistoryView({
     let prevNps: number | null = null;
     let prevLoyalty: number | null = null;
     let prevResponse: number | null = null;
+    let prevPlan: number | null = null;
 
     return rawPoints.map((pt) => {
       const curNps = pt.npsComputed.effectiveNpsPercent;
       const curLoyalty = pt.npsComputed.effectiveLoyaltySharePercent;
       const curResponse = pt.npsComputed.effectiveResponseSharePercent;
+      const curPlan = pt.planCompletionPercent;
 
       const npsDelta =
         curNps !== null && prevNps !== null
@@ -496,16 +668,22 @@ export function RatingsHistoryView({
         curResponse !== null && prevResponse !== null
           ? Math.round((curResponse - prevResponse) * 100) / 100
           : null;
+      const planDelta =
+        curPlan !== null && prevPlan !== null
+          ? Math.round((curPlan - prevPlan) * 100) / 100
+          : null;
 
       if (curNps !== null) prevNps = curNps;
       if (curLoyalty !== null) prevLoyalty = curLoyalty;
       if (curResponse !== null) prevResponse = curResponse;
+      if (curPlan !== null) prevPlan = curPlan;
 
       return {
         ...pt,
         npsDelta,
         loyaltyDelta,
         responseDelta,
+        planDelta,
       };
     });
   }, [
@@ -515,6 +693,15 @@ export function RatingsHistoryView({
     npsBySnapshot,
     valuesBySnapshot,
     motivationsBySnapshot,
+    storePlans,
+    storePlanByStoreMonth,
+    allocationsByStoreMonth,
+    planActualsBySnapshot,
+    storeWeightAggByStoreMonth,
+    storeActualsAggBySnapshot,
+    planCategories,
+    monthlyPlanShares,
+    employees,
     employeeById,
     ownStoreId,
     currentKyivMonth,
@@ -572,6 +759,17 @@ export function RatingsHistoryView({
       },
     ];
 
+    if (isStoreOrEmployeeScope) {
+      list.push({
+        key: "plan",
+        label: "Виконання плану",
+        unit: "%",
+        threshold: 100,
+        higherIsBetter: true,
+        getValue: (pt) => pt.planCompletionPercent,
+      });
+    }
+
     for (const metric of historyKpiMetrics) {
       list.push({
         key: metric.id,
@@ -584,7 +782,7 @@ export function RatingsHistoryView({
     }
 
     return list;
-  }, [thresholds, historyKpiMetrics]);
+  }, [thresholds, isStoreOrEmployeeScope, historyKpiMetrics]);
 
   const activeMetricDef = React.useMemo(() => {
     return (
@@ -989,6 +1187,11 @@ export function RatingsHistoryView({
                       <th className="min-w-[125px] border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0">
                         Проникнення %
                       </th>
+                      {isStoreOrEmployeeScope ? (
+                        <th className="min-w-[140px] border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0">
+                          План %
+                        </th>
+                      ) : null}
                       {historyKpiMetrics.map((metric) => (
                         <th
                           key={metric.id}
@@ -1128,6 +1331,22 @@ export function RatingsHistoryView({
                               ) : null}
                             </div>
                           </td>
+
+                          {isStoreOrEmployeeScope ? (
+                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                              <div className="flex flex-col items-end gap-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <SmallDelta delta={pt.planDelta} />
+                                  <PlanCompletionCell
+                                    percent={pt.planCompletionPercent}
+                                    tone={pt.planTone}
+                                    actualAmount={pt.planActualAmount}
+                                    planAmount={pt.planTotalAmount}
+                                  />
+                                </div>
+                              </div>
+                            </td>
+                          ) : null}
 
                           {historyKpiMetrics.map((metric) => {
                             const val = pt.kpiValues.get(metric.id);

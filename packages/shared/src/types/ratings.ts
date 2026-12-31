@@ -91,17 +91,90 @@ export const DEFAULT_NPS_THRESHOLDS: NpsThresholds = {
   responseShareBase: 'loyalty_checks',
 };
 
+export type SalaryTier = 'dm' | 'senior' | 'seller';
+
+export const SALARY_TIERS: readonly SalaryTier[] = [
+  'dm',
+  'senior',
+  'seller',
+] as const;
+
+export const SALARY_TIER_LABELS: Record<SalaryTier, string> = {
+  dm: 'Директор магазину (ДМ)',
+  senior: 'Старший продавець (С)',
+  seller: 'Продавець (П)',
+};
+
+export const SALARY_TIER_SHORT_LABELS: Record<SalaryTier, string> = {
+  dm: 'ДМ',
+  senior: 'С',
+  seller: 'П',
+};
+
+export interface SalaryKpiMultiplierConfig {
+  /** Верхня стеля виконання, % (за замовч. 110% → макс. коеф. 1,1). */
+  maxCapPercent: number;
+  /** Нижня межа пропорційного діапазону, % (за замовч. 90% → 90..110% = точний %). */
+  midFloorPercent: number;
+  /** Межа середнього ступеня, % (за замовч. 80% → 80..89,99% = midTierMultiplier). */
+  lowFloorPercent: number;
+  /** Коефіцієнт при виконанні від lowFloorPercent до midFloorPercent (за замовч. 0,9). */
+  midTierMultiplier: number;
+  /** Коефіцієнт при виконанні нижче lowFloorPercent (за замовч. 0,8). */
+  lowTierMultiplier: number;
+}
+
+export interface SalaryConfig {
+  /** Фіксовані ставки (брутто, грн) до податків. */
+  baseSalaries: Record<SalaryTier, number>;
+  /** Бонус % від продажів по категоріях для ДМ (ключ = categoryId). */
+  dmCategoryRates: Record<string, number>;
+  /** Бонус % від продажів по категоріях для продавців С/П (ключ = categoryId). */
+  sellerCategoryRates: Record<string, number>;
+  /** Відсоток оплати каналу Бопіс від базової ставки категорії для продавців (за замовч. 50%). */
+  sellerBopisMultiplierPercent: number;
+  /** Відсоток оплати каналу Бопіс від базової ставки категорії для ДМ (за замовч. 100%). */
+  dmBopisMultiplierPercent: number;
+  /** Податкове утримання, % (за замовч. 23%, тобто чистими = × 0,77). */
+  taxPercent: number;
+  /** Шкала коефіцієнта виконання плану K(pct). */
+  kpiMultiplier: SalaryKpiMultiplierConfig;
+}
+
+export const DEFAULT_SALARY_CONFIG: SalaryConfig = {
+  baseSalaries: {
+    dm: 25000,
+    senior: 19000,
+    seller: 14000,
+  },
+  dmCategoryRates: {},
+  sellerCategoryRates: {},
+  sellerBopisMultiplierPercent: 50,
+  dmBopisMultiplierPercent: 100,
+  taxPercent: 23,
+  kpiMultiplier: {
+    maxCapPercent: 110,
+    midFloorPercent: 90,
+    lowFloorPercent: 80,
+    midTierMultiplier: 0.9,
+    lowTierMultiplier: 0.8,
+  },
+};
+
 export interface StoreRatingsSettings {
   colleagueVisibility: StoreRatingsVisibility;
   npsThresholds: NpsThresholds;
   /** Збережені ручні прив'язки ключів магазинів із Excel-звітів до UUID у store_profiles. */
   storeReportAliases: Record<string, string>;
+  /** Налаштування ставок, відсотків бонусів, Бопіс та податку для розрахунку ЗП. */
+  salaryConfig: SalaryConfig;
 }
 
 export const DEFAULT_STORE_RATINGS_SETTINGS: StoreRatingsSettings = {
   colleagueVisibility: 'none',
   npsThresholds: DEFAULT_NPS_THRESHOLDS,
   storeReportAliases: {},
+  salaryConfig: DEFAULT_SALARY_CONFIG,
 };
 
 function clampFiniteNumber(
@@ -154,6 +227,111 @@ export function parseStoreRatingsSettings(raw: unknown): StoreRatingsSettings {
     }
   }
 
+  const parseCategoryRatesMap = (
+    rawMap: unknown
+  ): Record<string, number> => {
+    const out: Record<string, number> = {};
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+      return out;
+    }
+    for (const [k, v] of Object.entries(rawMap as Record<string, unknown>)) {
+      const cleanKey = k.trim();
+      const num = typeof v === 'number' ? v : Number(v);
+      if (cleanKey && Number.isFinite(num) && num >= 0 && num <= 100) {
+        out[cleanKey] = Math.round(num * 1000) / 1000;
+      }
+    }
+    return out;
+  };
+
+  const rawSalary =
+    obj.salaryConfig && typeof obj.salaryConfig === 'object'
+      ? (obj.salaryConfig as Record<string, unknown>)
+      : {};
+  const rawBases =
+    rawSalary.baseSalaries && typeof rawSalary.baseSalaries === 'object'
+      ? (rawSalary.baseSalaries as Record<string, unknown>)
+      : {};
+  const rawKpi =
+    rawSalary.kpiMultiplier && typeof rawSalary.kpiMultiplier === 'object'
+      ? (rawSalary.kpiMultiplier as Record<string, unknown>)
+      : {};
+
+  const salaryConfig: SalaryConfig = {
+    baseSalaries: {
+      dm: clampFiniteNumber(
+        rawBases.dm,
+        DEFAULT_SALARY_CONFIG.baseSalaries.dm,
+        0,
+        500000
+      ),
+      senior: clampFiniteNumber(
+        rawBases.senior,
+        DEFAULT_SALARY_CONFIG.baseSalaries.senior,
+        0,
+        500000
+      ),
+      seller: clampFiniteNumber(
+        rawBases.seller,
+        DEFAULT_SALARY_CONFIG.baseSalaries.seller,
+        0,
+        500000
+      ),
+    },
+    dmCategoryRates: parseCategoryRatesMap(rawSalary.dmCategoryRates),
+    sellerCategoryRates: parseCategoryRatesMap(rawSalary.sellerCategoryRates),
+    sellerBopisMultiplierPercent: clampFiniteNumber(
+      rawSalary.sellerBopisMultiplierPercent,
+      DEFAULT_SALARY_CONFIG.sellerBopisMultiplierPercent,
+      0,
+      200
+    ),
+    dmBopisMultiplierPercent: clampFiniteNumber(
+      rawSalary.dmBopisMultiplierPercent,
+      DEFAULT_SALARY_CONFIG.dmBopisMultiplierPercent,
+      0,
+      200
+    ),
+    taxPercent: clampFiniteNumber(
+      rawSalary.taxPercent,
+      DEFAULT_SALARY_CONFIG.taxPercent,
+      0,
+      60
+    ),
+    kpiMultiplier: {
+      maxCapPercent: clampFiniteNumber(
+        rawKpi.maxCapPercent,
+        DEFAULT_SALARY_CONFIG.kpiMultiplier.maxCapPercent,
+        100,
+        300
+      ),
+      midFloorPercent: clampFiniteNumber(
+        rawKpi.midFloorPercent,
+        DEFAULT_SALARY_CONFIG.kpiMultiplier.midFloorPercent,
+        0,
+        150
+      ),
+      lowFloorPercent: clampFiniteNumber(
+        rawKpi.lowFloorPercent,
+        DEFAULT_SALARY_CONFIG.kpiMultiplier.lowFloorPercent,
+        0,
+        150
+      ),
+      midTierMultiplier: clampFiniteNumber(
+        rawKpi.midTierMultiplier,
+        DEFAULT_SALARY_CONFIG.kpiMultiplier.midTierMultiplier,
+        0,
+        3
+      ),
+      lowTierMultiplier: clampFiniteNumber(
+        rawKpi.lowTierMultiplier,
+        DEFAULT_SALARY_CONFIG.kpiMultiplier.lowTierMultiplier,
+        0,
+        3
+      ),
+    },
+  };
+
   return {
     colleagueVisibility,
     npsThresholds: {
@@ -178,6 +356,7 @@ export function parseStoreRatingsSettings(raw: unknown): StoreRatingsSettings {
       responseShareBase,
     },
     storeReportAliases,
+    salaryConfig,
   };
 }
 
@@ -555,6 +734,8 @@ export interface RatingSnapshot {
   snapshotDate: string; // YYYY-MM-DD
   label: string;
   isMonthlySummary: boolean;
+  /** Кількість відпрацьованих днів у місяці станом на цей зріз (`null` = авто з дня `snapshotDate`). */
+  workedDays: number | null;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -714,4 +895,1339 @@ export function pickDefaultSnapshotForMonth(
     if (dateCmp !== 0) return dateCmp;
     return b.createdAt.localeCompare(a.createdAt);
   })[0];
+}
+
+/* ============================================================================
+ * Модуль «Виконання плану» (категорії, план магазину, розподіл по днях/ставці, факт)
+ * ============================================================================ */
+
+export interface RatingPlanCategory {
+  id: string;
+  name: string;
+  defaultSharePercent: number;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Мережеві частки категорій плану продажів на конкретний місяць (спільні для всіх магазинів). */
+export interface RatingMonthlyPlanShares {
+  periodMonth: string; // YYYY-MM
+  categoryShares: Record<string, number>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PlanCategorySharesSource =
+  | 'custom'
+  | 'monthly'
+  | 'inherited_monthly'
+  | 'default';
+
+export interface RatingStorePlan {
+  id: string;
+  storeId: string;
+  periodMonth: string; // YYYY-MM
+  totalPlanAmount: number;
+  /** Порожній об'єкт `{}` означає використання загальномережевих часток категорій. */
+  categoryShares: Record<string, number>;
+  /** Опціональне перевизначення кількості днів у місяці (`null` = календарна кількість днів). */
+  daysInMonth: number | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RatingEmployeePlanAllocation {
+  id: string;
+  storeId: string;
+  periodMonth: string; // YYYY-MM
+  employeeId: string;
+  /** Коефіцієнт зайнятості (1.0 = повна, 0.75, 0.5 = півставки тощо). */
+  employmentRate: number;
+  /** Кількість робочих днів / змін у місяці. */
+  workingDays: number;
+  /** Опціональне ручне перевизначення суми плану працівника в грн (за замовчуванням null = авто). */
+  manualPlanAmount: number | null;
+  /** Тарифна група ЗП (`dm` | `senior` | `seller`); `null` = автовизначення з посади. */
+  salaryTier: SalaryTier | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RatingPlanActual {
+  id: string;
+  snapshotId: string;
+  /** `null` означає офіційний факт магазину; UUID — особистий факт працівника. */
+  employeeId: string | null;
+  categoryId: string;
+  /** Факт продажів по каналу УТ (грн). */
+  actualAmount: number;
+  /** Факт продажів по каналу Бопіс (грн); загальний факт = `actualAmount + bopisAmount`. */
+  bopisAmount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const EMPLOYMENT_RATE_PRESETS = [
+  { value: 1, label: 'Повна (1,0)' },
+  { value: 0.75, label: '0,75 ставки' },
+  { value: 0.5, label: 'Півставки (0,5)' },
+  { value: 0.25, label: '0,25 ставки' },
+] as const;
+
+export type PlanCompletionTone = 'good' | 'warn' | 'bad' | 'none';
+
+/**
+ * Кольорова зона виконання плану:
+ * - `>= 100%` → `'good'` (зелений)
+ * - `90%..99,99%` → `'warn'` (жовтий)
+ * - `< 90%` → `'bad'` (червоний)
+ */
+export function getPlanCompletionTone(
+  completionPercent: number | null
+): PlanCompletionTone {
+  if (completionPercent === null || !Number.isFinite(completionPercent)) {
+    return 'none';
+  }
+  if (completionPercent >= 100) return 'good';
+  if (completionPercent >= 90) return 'warn';
+  return 'bad';
+}
+
+export function isPrimaryGoodsCategoryName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return lower.includes('основн') || lower === 'от' || lower === 'ot';
+}
+
+/**
+ * Кольорова зона фактичної частки категорії в обороті відносно планової частки:
+ * для «Основного товару» завжди нейтральна (`'none'`), а для решти категорій
+ * (`Аксесуари`, `Послуги` тощо) порівнює `Факт частка ÷ Планова частка` за порогом <90% / 90–100% / >=100%.
+ */
+export function getActualShareTone(
+  actualSharePercent: number | null,
+  plannedSharePercent: number | null,
+  categoryName?: string
+): PlanCompletionTone {
+  if (categoryName && isPrimaryGoodsCategoryName(categoryName)) {
+    return 'none';
+  }
+  if (
+    actualSharePercent === null ||
+    plannedSharePercent === null ||
+    !Number.isFinite(actualSharePercent) ||
+    !Number.isFinite(plannedSharePercent) ||
+    plannedSharePercent <= 0
+  ) {
+    return 'none';
+  }
+  const ratioPercent = (actualSharePercent / plannedSharePercent) * 100;
+  return getPlanCompletionTone(ratioPercent);
+}
+
+export function formatUahAmount(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  return `${formatNumericUk(Math.round(value))} грн`;
+}
+
+export function parseStorePlanCategoryShares(
+  raw: unknown
+): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const result: Record<string, number> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = key.trim();
+    const num = typeof val === 'number' ? val : Number(val);
+    if (cleanKey && Number.isFinite(num) && num >= 0 && num <= 100) {
+      result[cleanKey] = Math.round(num * 100) / 100;
+    }
+  }
+  return result;
+}
+
+/**
+ * Повертає мережеві частки категорій (%) для конкретного звітного місяця:
+ * 1) Явно задані частки на цей місяць (`monthly`);
+ * 2) Інакше найсвіжіші частки попереднього місяця (`inherited_monthly`);
+ * 3) Інакше стартові частки за замовчуванням із довідника категорій (`default`).
+ */
+export function resolveNetworkMonthlyCategoryShares(
+  categories: RatingPlanCategory[],
+  monthlyPlanShares?: ReadonlyArray<
+    Pick<RatingMonthlyPlanShares, 'periodMonth' | 'categoryShares'>
+  > | null,
+  periodMonth?: string | null
+): {
+  shares: Record<string, number>;
+  source: Exclude<PlanCategorySharesSource, 'custom'>;
+  sourceMonth: string | null;
+  totalSharePercent: number;
+} {
+  const active = categories.filter((c) => c.isActive);
+  const hasAnyActiveShare = (map: Record<string, number>) =>
+    active.some((cat) => Object.prototype.hasOwnProperty.call(map, cat.id));
+
+  let matchedMap: Record<string, number> | null = null;
+  let source: Exclude<PlanCategorySharesSource, 'custom'> = 'default';
+  let sourceMonth: string | null = null;
+
+  if (monthlyPlanShares && monthlyPlanShares.length > 0 && periodMonth) {
+    const exact = monthlyPlanShares.find(
+      (m) => m.periodMonth === periodMonth && hasAnyActiveShare(m.categoryShares)
+    );
+    if (exact) {
+      matchedMap = exact.categoryShares;
+      source = 'monthly';
+      sourceMonth = exact.periodMonth;
+    } else {
+      const prevCandidates = monthlyPlanShares
+        .filter(
+          (m) =>
+            m.periodMonth < periodMonth && hasAnyActiveShare(m.categoryShares)
+        )
+        .sort((a, b) => b.periodMonth.localeCompare(a.periodMonth));
+      if (prevCandidates[0]) {
+        matchedMap = prevCandidates[0].categoryShares;
+        source = 'inherited_monthly';
+        sourceMonth = prevCandidates[0].periodMonth;
+      }
+    }
+  }
+
+  const shares: Record<string, number> = {};
+  let total = 0;
+
+  for (const cat of active) {
+    const rawShare = matchedMap
+      ? (matchedMap[cat.id] ?? 0)
+      : cat.defaultSharePercent;
+    const clamped = Math.min(100, Math.max(0, Math.round(rawShare * 100) / 100));
+    shares[cat.id] = clamped;
+    total += clamped;
+  }
+
+  return {
+    shares,
+    source,
+    sourceMonth,
+    totalSharePercent: Math.round(total * 100) / 100,
+  };
+}
+
+/**
+ * Повертає ефективні частки категорій (%) для магазину:
+ * 1) Індивідуальні частки магазину (`storePlan.categoryShares`), якщо задано;
+ * 2) Мережеві частки обраного місяця (`rating_monthly_plan_shares`) або успадковані з попереднього;
+ * 3) Стартові частки за замовчуванням із довідника категорій.
+ */
+export function resolveStoreCategoryShares(
+  categories: RatingPlanCategory[],
+  storePlan?: Pick<RatingStorePlan, 'categoryShares'> | null,
+  monthlyPlanShares?: ReadonlyArray<
+    Pick<RatingMonthlyPlanShares, 'periodMonth' | 'categoryShares'>
+  > | null,
+  periodMonth?: string | null
+): {
+  shares: Record<string, number>;
+  isCustom: boolean;
+  source: PlanCategorySharesSource;
+  sourceMonth: string | null;
+  totalSharePercent: number;
+} {
+  const active = categories.filter((c) => c.isActive);
+  const customMap = storePlan?.categoryShares ?? {};
+  const hasCustomOverride = active.some((cat) =>
+    Object.prototype.hasOwnProperty.call(customMap, cat.id)
+  );
+
+  if (hasCustomOverride) {
+    const shares: Record<string, number> = {};
+    let total = 0;
+
+    for (const cat of active) {
+      const rawShare = customMap[cat.id] ?? 0;
+      const clamped = Math.min(
+        100,
+        Math.max(0, Math.round(rawShare * 100) / 100)
+      );
+      shares[cat.id] = clamped;
+      total += clamped;
+    }
+
+    return {
+      shares,
+      isCustom: true,
+      source: 'custom',
+      sourceMonth: null,
+      totalSharePercent: Math.round(total * 100) / 100,
+    };
+  }
+
+  const network = resolveNetworkMonthlyCategoryShares(
+    categories,
+    monthlyPlanShares,
+    periodMonth
+  );
+  return {
+    shares: network.shares,
+    isCustom: false,
+    source: network.source,
+    sourceMonth: network.sourceMonth,
+    totalSharePercent: network.totalSharePercent,
+  };
+}
+
+export interface StorePlanMonthWeightAggregate {
+  storeId: string;
+  periodMonth: string;
+  /** Сумарна вага (`робочі дні × ставка`) усіх працівників магазину з авторозрахунком. */
+  totalAutoWeight: number;
+  /** Сума ручних планів (`manual_plan_amount`) усіх працівників магазину. */
+  totalManualPlanAmount: number;
+}
+
+export interface StoreSnapshotActualsAggregate {
+  snapshotId: string;
+  categoryId: string;
+  utAmount: number;
+  bopisAmount: number;
+}
+
+export interface ComputedEmployeePlanTarget {
+  employeeId: string;
+  employmentRate: number;
+  workingDays: number;
+  weight: number;
+  sharePercent: number;
+  targetAmount: number;
+  isManual: boolean;
+}
+
+/**
+ * Пропорційно розподіляє місячний план магазину між працівниками
+ * за формулою `Вага = Робочі дні × Коефіцієнт зайнятості`
+ * (з підтримкою опціонального ручного перевизначення `manualPlanAmount`
+ * та агрегованої ваги магазину, коли колеги приховані RLS).
+ */
+export function computeEmployeePlanTargets(input: {
+  storeTotalPlan: number;
+  employeeIds: string[];
+  allocations: Array<
+    Pick<
+      RatingEmployeePlanAllocation,
+      'employeeId' | 'employmentRate' | 'workingDays' | 'manualPlanAmount'
+    >
+  >;
+  storeWeightAggregate?: Pick<
+    StorePlanMonthWeightAggregate,
+    'totalAutoWeight' | 'totalManualPlanAmount'
+  > | null;
+}): Map<string, ComputedEmployeePlanTarget> {
+  const allocByEmp = new Map(input.allocations.map((a) => [a.employeeId, a]));
+  const allEmpIds = Array.from(
+    new Set([
+      ...input.employeeIds,
+      ...input.allocations.map((a) => a.employeeId),
+    ])
+  );
+
+  const storeTotal = Math.max(0, Number(input.storeTotalPlan) || 0);
+  let manualSum = 0;
+  let totalWeight = 0;
+
+  const prelim = allEmpIds.map((empId) => {
+    const alloc = allocByEmp.get(empId);
+    const employmentRate = alloc
+      ? Math.max(0, Math.min(2, Number(alloc.employmentRate) || 0))
+      : 1;
+    const workingDays = alloc
+      ? Math.max(0, Math.min(31, Number(alloc.workingDays) || 0))
+      : 0;
+    const manualPlanAmount =
+      alloc &&
+      alloc.manualPlanAmount !== null &&
+      Number.isFinite(alloc.manualPlanAmount) &&
+      alloc.manualPlanAmount >= 0
+        ? Math.round(alloc.manualPlanAmount)
+        : null;
+
+    const weight = Math.round(workingDays * employmentRate * 100) / 100;
+    if (manualPlanAmount !== null) {
+      manualSum += manualPlanAmount;
+    } else {
+      totalWeight += weight;
+    }
+
+    return {
+      employeeId: empId,
+      employmentRate,
+      workingDays,
+      weight,
+      manualPlanAmount,
+    };
+  });
+
+  const effectiveManualSum =
+    input.storeWeightAggregate &&
+    input.storeWeightAggregate.totalManualPlanAmount > manualSum
+      ? input.storeWeightAggregate.totalManualPlanAmount
+      : manualSum;
+  const effectiveTotalWeight =
+    input.storeWeightAggregate &&
+    input.storeWeightAggregate.totalAutoWeight > totalWeight
+      ? input.storeWeightAggregate.totalAutoWeight
+      : totalWeight;
+
+  const remainingForAuto = Math.max(0, storeTotal - effectiveManualSum);
+  const result = new Map<string, ComputedEmployeePlanTarget>();
+
+  for (const item of prelim) {
+    const isManual = item.manualPlanAmount !== null;
+    const targetAmount = isManual
+      ? item.manualPlanAmount!
+      : effectiveTotalWeight > 0 && item.weight > 0
+        ? Math.round((remainingForAuto * item.weight) / effectiveTotalWeight)
+        : 0;
+
+    const sharePercent =
+      storeTotal > 0
+        ? Math.round((targetAmount / storeTotal) * 10000) / 100
+        : 0;
+
+    result.set(item.employeeId, {
+      employeeId: item.employeeId,
+      employmentRate: item.employmentRate,
+      workingDays: item.workingDays,
+      weight: item.weight,
+      sharePercent,
+      targetAmount,
+      isManual,
+    });
+  }
+
+  return result;
+}
+
+export interface ComputedSalesPlanCategoryItem {
+  categoryId: string;
+  name: string;
+  sharePercent: number;
+  planAmount: number | null;
+  actualAmount: number | null;
+  completionPercent: number | null;
+  remainingAmount: number | null;
+  actualSharePercent: number | null;
+  actualShareTone: PlanCompletionTone;
+  tone: PlanCompletionTone;
+}
+
+export interface ComputedSalesPlanSummary {
+  totalPlanAmount: number | null;
+  totalActualAmount: number | null;
+  totalCompletionPercent: number | null;
+  totalRemainingAmount: number | null;
+  totalSharePercent: number;
+  tone: PlanCompletionTone;
+  hasPlan: boolean;
+  hasActuals: boolean;
+  hasAnyData: boolean;
+  categories: ComputedSalesPlanCategoryItem[];
+}
+
+export function computeSalesPlanSummary(input: {
+  totalPlanAmount: number | null;
+  categories: RatingPlanCategory[];
+  categoryShares: Record<string, number>;
+  actualsByCategory: Map<string, number>;
+}): ComputedSalesPlanSummary {
+  const activeCategories = input.categories
+    .filter((c) => c.isActive)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'uk'));
+
+  const totalPlanAmount =
+    input.totalPlanAmount !== null &&
+    Number.isFinite(input.totalPlanAmount) &&
+    input.totalPlanAmount > 0
+      ? Math.round(input.totalPlanAmount)
+      : null;
+
+  const hasPlan = totalPlanAmount !== null;
+
+  let actualSum = 0;
+  let hasActuals = false;
+  for (const cat of activeCategories) {
+    const val = input.actualsByCategory.get(cat.id);
+    if (val !== undefined && Number.isFinite(val)) {
+      actualSum += val;
+      hasActuals = true;
+    }
+  }
+  const totalActualAmount = hasActuals ? Math.round(actualSum) : null;
+
+  let totalSharePercent = 0;
+  const categories: ComputedSalesPlanCategoryItem[] = activeCategories.map(
+    (cat) => {
+      const sharePercent = Math.min(
+        100,
+        Math.max(0, Number(input.categoryShares[cat.id] ?? cat.defaultSharePercent) || 0)
+      );
+      totalSharePercent += sharePercent;
+
+      const planAmount =
+        totalPlanAmount !== null
+          ? Math.round(totalPlanAmount * (sharePercent / 100))
+          : null;
+      const rawActual = input.actualsByCategory.get(cat.id);
+      const actualAmount =
+        rawActual !== undefined && Number.isFinite(rawActual)
+          ? Math.round(rawActual)
+          : null;
+
+      const completionPercent =
+        planAmount !== null && planAmount > 0 && actualAmount !== null
+          ? Math.round((actualAmount / planAmount) * 10000) / 100
+          : null;
+
+      const remainingAmount =
+        planAmount !== null && actualAmount !== null
+          ? Math.round(planAmount - actualAmount)
+          : null;
+
+      const actualSharePercent =
+        totalActualAmount !== null &&
+        totalActualAmount > 0 &&
+        actualAmount !== null
+          ? Math.round((actualAmount / totalActualAmount) * 10000) / 100
+          : null;
+
+      return {
+        categoryId: cat.id,
+        name: cat.name,
+        sharePercent: Math.round(sharePercent * 100) / 100,
+        planAmount,
+        actualAmount,
+        completionPercent,
+        remainingAmount,
+        actualSharePercent,
+        actualShareTone: getActualShareTone(
+          actualSharePercent,
+          sharePercent,
+          cat.name
+        ),
+        tone: getPlanCompletionTone(completionPercent),
+      };
+    }
+  );
+
+  const totalCompletionPercent =
+    totalPlanAmount !== null &&
+    totalPlanAmount > 0 &&
+    totalActualAmount !== null
+      ? Math.round((totalActualAmount / totalPlanAmount) * 10000) / 100
+      : null;
+
+  const totalRemainingAmount =
+    totalPlanAmount !== null && totalActualAmount !== null
+      ? Math.round(totalPlanAmount - totalActualAmount)
+      : null;
+
+  return {
+    totalPlanAmount,
+    totalActualAmount,
+    totalCompletionPercent,
+    totalRemainingAmount,
+    totalSharePercent: Math.round(totalSharePercent * 100) / 100,
+    tone: getPlanCompletionTone(totalCompletionPercent),
+    hasPlan,
+    hasActuals,
+    hasAnyData: hasPlan || hasActuals,
+    categories,
+  };
+}
+
+/* ============================================================================
+ * Денний план (100% / 110%), прогноз виконання, канали УТ + Бопіс та ЗП
+ * ============================================================================ */
+
+export function inferSalaryTierFromPosition(
+  positionName: string | null | undefined
+): SalaryTier {
+  const lower = String(positionName ?? '').trim().toLowerCase();
+  if (
+    lower.includes('директор') ||
+    lower.includes('керівник') ||
+    lower === 'дм' ||
+    lower.includes(' дм') ||
+    lower.startsWith('дм ')
+  ) {
+    return 'dm';
+  }
+  if (lower.includes('старш')) {
+    return 'senior';
+  }
+  return 'seller';
+}
+
+export function getDefaultCategoryBonusRate(
+  categoryName: string,
+  role: 'dm' | 'seller'
+): number {
+  const lower = categoryName.trim().toLowerCase();
+  if (lower.includes('основн') || lower.includes('товар')) {
+    return role === 'dm' ? 0.15 : 0.4;
+  }
+  if (lower.includes('аксесуар') || lower.includes('акс') || lower.includes('асс')) {
+    return role === 'dm' ? 2.0 : 5.0;
+  }
+  if (lower.includes('послуг') || lower.includes('сервіс')) {
+    return role === 'dm' ? 4.5 : 20.0;
+  }
+  return 0;
+}
+
+export function resolveCategoryBonusRate(
+  category: Pick<RatingPlanCategory, 'id' | 'name'>,
+  config: SalaryConfig,
+  role: 'dm' | 'seller'
+): number {
+  const map = role === 'dm' ? config.dmCategoryRates : config.sellerCategoryRates;
+  if (
+    Object.prototype.hasOwnProperty.call(map, category.id) &&
+    Number.isFinite(map[category.id])
+  ) {
+    return map[category.id];
+  }
+  return getDefaultCategoryBonusRate(category.name, role);
+}
+
+/**
+ * Повертає коефіцієнт K(completionPercent) за шкалою виконання плану:
+ * - > 110% → 1.1
+ * - 90%..110% → точний відсоток (0.90..1.10)
+ * - 80%..89.99% → 0.9
+ * - < 80% → 0.8
+ */
+export function computeSalaryKpiMultiplier(
+  completionPercent: number | null,
+  config: SalaryConfig
+): number {
+  const {
+    maxCapPercent,
+    midFloorPercent,
+    lowFloorPercent,
+    midTierMultiplier,
+    lowTierMultiplier,
+  } = config.kpiMultiplier;
+
+  if (completionPercent === null || !Number.isFinite(completionPercent)) {
+    return lowTierMultiplier;
+  }
+  if (completionPercent > maxCapPercent) {
+    return maxCapPercent / 100;
+  }
+  if (completionPercent >= midFloorPercent) {
+    return completionPercent / 100;
+  }
+  if (completionPercent >= lowFloorPercent) {
+    return midTierMultiplier;
+  }
+  return lowTierMultiplier;
+}
+
+export function getCalendarDaysInMonth(periodMonth: string): number {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(periodMonth.trim());
+  if (!match) return 30;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function inferWorkedDaysFromSnapshotDate(
+  periodMonth: string,
+  snapshotDate: string,
+  daysInMonth: number
+): number {
+  const safeDays = Math.max(1, Math.min(31, daysInMonth));
+  const match = /^(\d{4}-\d{2})-(\d{2})$/.exec(snapshotDate.trim());
+  if (match && match[1] === periodMonth.trim()) {
+    const day = Number(match[2]);
+    if (Number.isFinite(day) && day >= 1) {
+      return Math.min(safeDays, day);
+    }
+  }
+  return safeDays;
+}
+
+export type StorePlanActualsSource = 'store' | 'employees_sum' | 'mixed' | 'none';
+
+export interface ResolvedStorePlanActuals {
+  utByCategory: Map<string, number>;
+  bopisByCategory: Map<string, number>;
+  totalByCategory: Map<string, number>;
+  source: StorePlanActualsSource;
+  hasAnyActual: boolean;
+}
+
+/**
+ * Повертає фактичні продажі (УТ, Бопіс, разом) по категоріях для магазину:
+ * якщо для категорії адмін вніс окремий офіційний факт магазину (`employeeId === null`) —
+ * використовується він; інакше автоматично сумується факт усіх працівників (`employeeId !== null`).
+ */
+export function resolveStorePlanActualsByCategory(
+  snapshotActuals: ReadonlyArray<
+    Pick<RatingPlanActual, 'employeeId' | 'categoryId' | 'actualAmount' | 'bopisAmount'>
+  >,
+  categories: ReadonlyArray<Pick<RatingPlanCategory, 'id' | 'isActive'>>,
+  storeAggregatedActuals?: ReadonlyArray<
+    Pick<StoreSnapshotActualsAggregate, 'categoryId' | 'utAmount' | 'bopisAmount'>
+  > | null
+): ResolvedStorePlanActuals {
+  const activeCatIds = categories.filter((c) => c.isActive).map((c) => c.id);
+
+  const storeRowByCat = new Map<string, { ut: number; bopis: number }>();
+  const empSumByCat = new Map<string, { ut: number; bopis: number; count: number }>();
+  const aggByCat = new Map<string, { ut: number; bopis: number }>();
+
+  for (const agg of storeAggregatedActuals ?? []) {
+    aggByCat.set(agg.categoryId, {
+      ut: Math.max(0, Number(agg.utAmount) || 0),
+      bopis: Math.max(0, Number(agg.bopisAmount) || 0),
+    });
+  }
+
+  for (const row of snapshotActuals) {
+    const ut = Math.max(0, Number(row.actualAmount) || 0);
+    const bopis = Math.max(0, Number(row.bopisAmount) || 0);
+
+    if (row.employeeId === null) {
+      storeRowByCat.set(row.categoryId, { ut, bopis });
+    } else {
+      const prev = empSumByCat.get(row.categoryId) ?? { ut: 0, bopis: 0, count: 0 };
+      prev.ut += ut;
+      prev.bopis += bopis;
+      prev.count += 1;
+      empSumByCat.set(row.categoryId, prev);
+    }
+  }
+
+  const utByCategory = new Map<string, number>();
+  const bopisByCategory = new Map<string, number>();
+  const totalByCategory = new Map<string, number>();
+
+  let usedStoreCount = 0;
+  let usedEmpSumCount = 0;
+
+  for (const catId of activeCatIds) {
+    const official = storeRowByCat.get(catId);
+    const serverAgg = aggByCat.get(catId);
+    const empSum = empSumByCat.get(catId);
+
+    if (official) {
+      utByCategory.set(catId, Math.round(official.ut * 100) / 100);
+      bopisByCategory.set(catId, Math.round(official.bopis * 100) / 100);
+      totalByCategory.set(
+        catId,
+        Math.round((official.ut + official.bopis) * 100) / 100
+      );
+      usedStoreCount += 1;
+    } else if (serverAgg) {
+      utByCategory.set(catId, Math.round(serverAgg.ut * 100) / 100);
+      bopisByCategory.set(catId, Math.round(serverAgg.bopis * 100) / 100);
+      totalByCategory.set(
+        catId,
+        Math.round((serverAgg.ut + serverAgg.bopis) * 100) / 100
+      );
+      usedEmpSumCount += 1;
+    } else if (empSum && empSum.count > 0) {
+      utByCategory.set(catId, Math.round(empSum.ut * 100) / 100);
+      bopisByCategory.set(catId, Math.round(empSum.bopis * 100) / 100);
+      totalByCategory.set(
+        catId,
+        Math.round((empSum.ut + empSum.bopis) * 100) / 100
+      );
+      usedEmpSumCount += 1;
+    }
+  }
+
+  let source: StorePlanActualsSource = 'none';
+  if (usedStoreCount > 0 && usedEmpSumCount > 0) source = 'mixed';
+  else if (usedStoreCount > 0) source = 'store';
+  else if (usedEmpSumCount > 0) source = 'employees_sum';
+
+  return {
+    utByCategory,
+    bopisByCategory,
+    totalByCategory,
+    source,
+    hasAnyActual: usedStoreCount > 0 || usedEmpSumCount > 0,
+  };
+}
+
+/**
+ * Повертає мапу сумарного факту (`УТ + Бопіс`) працівника по категоріях.
+ */
+export function buildEmployeePlanActualsTotalMap(
+  snapshotActuals: ReadonlyArray<
+    Pick<RatingPlanActual, 'employeeId' | 'categoryId' | 'actualAmount' | 'bopisAmount'>
+  >,
+  employeeId: string
+): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const row of snapshotActuals) {
+    if (row.employeeId === employeeId) {
+      const total =
+        Math.max(0, Number(row.actualAmount) || 0) +
+        Math.max(0, Number(row.bopisAmount) || 0);
+      map.set(row.categoryId, Math.round(total * 100) / 100);
+    }
+  }
+  return map;
+}
+
+export interface StoreSalesDashboardCategoryCell {
+  categoryId: string;
+  name: string;
+  sharePercent: number;
+  planAmount: number | null;
+  utAmount: number;
+  bopisAmount: number;
+  totalActualAmount: number;
+  hasActual: boolean;
+  factCompletionPercent: number | null;
+  factTone: PlanCompletionTone;
+  forecastCompletionPercent: number | null;
+  forecastTone: PlanCompletionTone;
+  actualSharePercent: number | null;
+  actualShareTone: PlanCompletionTone;
+  factBonusGross: number;
+  forecastBonusGross: number;
+}
+
+export interface StoreSalesDashboardEmployeeRow {
+  employeeId: string;
+  displayName: string;
+  positionName: string | null;
+  salaryTier: SalaryTier;
+  employmentRate: number;
+  workingDays: number;
+  shareOfStorePercent: number;
+  isManualPlan: boolean;
+  totalPlanAmount: number | null;
+  totalUtAmount: number;
+  totalBopisAmount: number;
+  totalActualAmount: number;
+  hasActual: boolean;
+  totalFactCompletionPercent: number | null;
+  totalFactTone: PlanCompletionTone;
+  totalForecastCompletionPercent: number | null;
+  totalForecastTone: PlanCompletionTone;
+  categories: StoreSalesDashboardCategoryCell[];
+  baseSalaryGross: number;
+  factGrossSalary: number | null;
+  factNetSalary: number | null;
+  forecastGrossSalary: number | null;
+  forecastNetSalary: number | null;
+}
+
+export interface StoreSalesDailyTargetItem {
+  key: string; // 'total' | categoryId
+  name: string;
+  plan100Amount: number | null;
+  plan110Amount: number | null;
+  actualAmount: number;
+  dailyTo100: number | null;
+  dailyTo110: number | null;
+}
+
+export interface ComputedStoreSalesDashboard {
+  periodMonth: string;
+  daysInMonth: number;
+  workedDays: number;
+  remainingDays: number;
+  actualsSource: StorePlanActualsSource;
+  activeCategories: RatingPlanCategory[];
+  dailyTargets: StoreSalesDailyTargetItem[];
+  employeeRows: StoreSalesDashboardEmployeeRow[];
+  storeRow: {
+    totalPlanAmount: number | null;
+    totalUtAmount: number;
+    totalBopisAmount: number;
+    totalActualAmount: number;
+    hasActual: boolean;
+    totalFactCompletionPercent: number | null;
+    totalFactTone: PlanCompletionTone;
+    totalForecastCompletionPercent: number | null;
+    totalForecastTone: PlanCompletionTone;
+    categories: StoreSalesDashboardCategoryCell[];
+    dmBaseSalaryGross: number;
+    dmFactGrossSalary: number | null;
+    dmFactNetSalary: number | null;
+    dmForecastGrossSalary: number | null;
+    dmForecastNetSalary: number | null;
+  };
+}
+
+/**
+ * Повний розрахунок таблиці плану, факту (УТ + Бопіс), денного плану (100% / 110%),
+ * прогнозу виконання та чистої ЗП (факт і прогноз) для продавців і ДМ магазину.
+ * Виправлено подвійне множення коефіцієнта K у прогнозі ЗП та використання Факт % для Бопіс.
+ */
+export function computeStoreSalesDashboard(input: {
+  periodMonth: string;
+  snapshotDate: string;
+  workedDaysOverride?: number | null;
+  storePlan?: Pick<
+    RatingStorePlan,
+    'totalPlanAmount' | 'categoryShares' | 'daysInMonth'
+  > | null;
+  categories: RatingPlanCategory[];
+  categoryShares: Record<string, number>;
+  employees: RatingEmployeeRef[];
+  allocations: RatingEmployeePlanAllocation[];
+  snapshotActuals: RatingPlanActual[];
+  salaryConfig: SalaryConfig;
+  storeWeightAggregate?: Pick<
+    StorePlanMonthWeightAggregate,
+    'totalAutoWeight' | 'totalManualPlanAmount'
+  > | null;
+  storeAggregatedActuals?: ReadonlyArray<
+    Pick<StoreSnapshotActualsAggregate, 'categoryId' | 'utAmount' | 'bopisAmount'>
+  > | null;
+}): ComputedStoreSalesDashboard {
+  const activeCategories = input.categories
+    .filter((c) => c.isActive)
+    .sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'uk')
+    );
+
+  const daysInMonth =
+    input.storePlan?.daysInMonth &&
+    input.storePlan.daysInMonth >= 1 &&
+    input.storePlan.daysInMonth <= 31
+      ? input.storePlan.daysInMonth
+      : getCalendarDaysInMonth(input.periodMonth);
+
+  const rawWorkedDays =
+    input.workedDaysOverride &&
+    input.workedDaysOverride >= 1 &&
+    input.workedDaysOverride <= 31
+      ? input.workedDaysOverride
+      : inferWorkedDaysFromSnapshotDate(
+          input.periodMonth,
+          input.snapshotDate,
+          daysInMonth
+        );
+  const workedDays = Math.max(1, Math.min(daysInMonth, rawWorkedDays));
+  const remainingDays = Math.max(0, daysInMonth - workedDays);
+  const forecastScale = daysInMonth / workedDays;
+  const netFactor = Math.max(0, 1 - input.salaryConfig.taxPercent / 100);
+
+  const storeTotalPlan =
+    input.storePlan && input.storePlan.totalPlanAmount > 0
+      ? Math.round(input.storePlan.totalPlanAmount)
+      : null;
+
+  const allocByEmp = new Map(input.allocations.map((a) => [a.employeeId, a]));
+  const empById = new Map(input.employees.map((e) => [e.id, e]));
+
+  const empIdsSet = new Set<string>(input.employees.map((e) => e.id));
+  for (const a of input.allocations) empIdsSet.add(a.employeeId);
+  for (const act of input.snapshotActuals) {
+    if (act.employeeId) empIdsSet.add(act.employeeId);
+  }
+  const allEmpIds = Array.from(empIdsSet);
+
+  const targets = computeEmployeePlanTargets({
+    storeTotalPlan: storeTotalPlan ?? 0,
+    employeeIds: allEmpIds,
+    allocations: input.allocations,
+    storeWeightAggregate: input.storeWeightAggregate,
+  });
+
+  // Індексуємо факти працівників (УТ і Бопіс)
+  const empActualsByKey = new Map<string, { ut: number; bopis: number }>();
+  for (const act of input.snapshotActuals) {
+    if (!act.employeeId) continue;
+    empActualsByKey.set(`${act.employeeId}::${act.categoryId}`, {
+      ut: Math.max(0, Number(act.actualAmount) || 0),
+      bopis: Math.max(0, Number(act.bopisAmount) || 0),
+    });
+  }
+
+  const employeeRows: StoreSalesDashboardEmployeeRow[] = allEmpIds.map(
+    (empId) => {
+      const emp = empById.get(empId);
+      const alloc = allocByEmp.get(empId);
+      const target = targets.get(empId);
+
+      const salaryTier: SalaryTier =
+        alloc?.salaryTier ?? inferSalaryTierFromPosition(emp?.positionName);
+      const rateRole: 'dm' | 'seller' = salaryTier === 'dm' ? 'dm' : 'seller';
+      const bopisMult =
+        (rateRole === 'dm'
+          ? input.salaryConfig.dmBopisMultiplierPercent
+          : input.salaryConfig.sellerBopisMultiplierPercent) / 100;
+
+      const employmentRate = target?.employmentRate ?? 1;
+      const workingDays = target?.workingDays ?? 0;
+      const empTotalPlan =
+        target && target.targetAmount > 0 ? Math.round(target.targetAmount) : null;
+
+      let totalUt = 0;
+      let totalBopis = 0;
+      let anyActual = false;
+
+      const prelimCats = activeCategories.map((cat) => {
+        const sharePercent = Math.min(
+          100,
+          Math.max(
+            0,
+            Number(input.categoryShares[cat.id] ?? cat.defaultSharePercent) || 0
+          )
+        );
+        const planAmount =
+          empTotalPlan !== null
+            ? Math.round(empTotalPlan * (sharePercent / 100))
+            : null;
+        const entry = empActualsByKey.get(`${empId}::${cat.id}`);
+        const ut = entry ? Math.round(entry.ut) : 0;
+        const bopis = entry ? Math.round(entry.bopis) : 0;
+        const total = ut + bopis;
+        if (entry) anyActual = true;
+        totalUt += ut;
+        totalBopis += bopis;
+
+        return {
+          cat,
+          sharePercent: Math.round(sharePercent * 100) / 100,
+          planAmount,
+          ut,
+          bopis,
+          total,
+          hasActual: Boolean(entry),
+        };
+      });
+
+      const totalActual = totalUt + totalBopis;
+
+      let factBonusSum = 0;
+      let forecastBonusSum = 0;
+
+      const categories: StoreSalesDashboardCategoryCell[] = prelimCats.map(
+        (item) => {
+          const factPct =
+            item.planAmount !== null && item.planAmount > 0 && anyActual
+              ? Math.round((item.total / item.planAmount) * 10000) / 100
+              : null;
+          const forecastPct =
+            factPct !== null
+              ? Math.round(factPct * forecastScale * 100) / 100
+              : null;
+          const actualSharePct =
+            totalActual > 0
+              ? Math.round((item.total / totalActual) * 10000) / 100
+              : null;
+
+          const bonusRate =
+            resolveCategoryBonusRate(item.cat, input.salaryConfig, rateRole) /
+            100;
+          const factK = computeSalaryKpiMultiplier(factPct, input.salaryConfig);
+          const forecastK = computeSalaryKpiMultiplier(
+            forecastPct,
+            input.salaryConfig
+          );
+
+          // Факт бонус: УТ за 100% ставки + Бопіс за bopisMult (напр. 50%), обидва з Факт K
+          const factBonus =
+            (item.ut + item.bopis * bopisMult) * bonusRate * factK;
+
+          // Прогноз бонус (виправлено!): масштабуємо продажі до повного місяця і множимо на Прогноз K ОДИН раз
+          const forecastBonus =
+            (item.ut + item.bopis * bopisMult) *
+            forecastScale *
+            bonusRate *
+            forecastK;
+
+          factBonusSum += factBonus;
+          forecastBonusSum += forecastBonus;
+
+          return {
+            categoryId: item.cat.id,
+            name: item.cat.name,
+            sharePercent: item.sharePercent,
+            planAmount: item.planAmount,
+            utAmount: item.ut,
+            bopisAmount: item.bopis,
+            totalActualAmount: item.total,
+            hasActual: item.hasActual,
+            factCompletionPercent: factPct,
+            factTone: getPlanCompletionTone(factPct),
+            forecastCompletionPercent: forecastPct,
+            forecastTone: getPlanCompletionTone(forecastPct),
+            actualSharePercent: actualSharePct,
+            actualShareTone: getActualShareTone(
+              actualSharePct,
+              item.sharePercent,
+              item.cat.name
+            ),
+            factBonusGross: Math.round(factBonus),
+            forecastBonusGross: Math.round(forecastBonus),
+          };
+        }
+      );
+
+      const totalFactPct =
+        empTotalPlan !== null && empTotalPlan > 0 && anyActual
+          ? Math.round((totalActual / empTotalPlan) * 10000) / 100
+          : null;
+      const totalForecastPct =
+        totalFactPct !== null
+          ? Math.round(totalFactPct * forecastScale * 100) / 100
+          : null;
+
+      const baseSalaryGross = Math.round(
+        input.salaryConfig.baseSalaries[salaryTier] * employmentRate
+      );
+      const isParticipating =
+        workingDays > 0 || anyActual || Boolean(target?.isManual);
+
+      const factGrossSalary = isParticipating
+        ? Math.round(baseSalaryGross + factBonusSum)
+        : null;
+      const factNetSalary =
+        factGrossSalary !== null
+          ? Math.round(factGrossSalary * netFactor)
+          : null;
+
+      const forecastGrossSalary = isParticipating
+        ? Math.round(baseSalaryGross + forecastBonusSum)
+        : null;
+      const forecastNetSalary =
+        forecastGrossSalary !== null
+          ? Math.round(forecastGrossSalary * netFactor)
+          : null;
+
+      return {
+        employeeId: empId,
+        displayName: emp?.displayName ?? 'Працівник',
+        positionName: emp?.positionName ?? null,
+        salaryTier,
+        employmentRate,
+        workingDays,
+        shareOfStorePercent: target?.sharePercent ?? 0,
+        isManualPlan: Boolean(target?.isManual),
+        totalPlanAmount: empTotalPlan,
+        totalUtAmount: totalUt,
+        totalBopisAmount: totalBopis,
+        totalActualAmount: totalActual,
+        hasActual: anyActual,
+        totalFactCompletionPercent: totalFactPct,
+        totalFactTone: getPlanCompletionTone(totalFactPct),
+        totalForecastCompletionPercent: totalForecastPct,
+        totalForecastTone: getPlanCompletionTone(totalForecastPct),
+        categories,
+        baseSalaryGross,
+        factGrossSalary,
+        factNetSalary,
+        forecastGrossSalary,
+        forecastNetSalary,
+      };
+    }
+  );
+
+  // Розрахунок підсумкового рядка «Магазин» + ЗП ДМ
+  const resolvedStoreActuals = resolveStorePlanActualsByCategory(
+    input.snapshotActuals,
+    activeCategories,
+    input.storeAggregatedActuals
+  );
+
+  let storeUtSum = 0;
+  let storeBopisSum = 0;
+  const prelimStoreCats = activeCategories.map((cat) => {
+    const sharePercent = Math.min(
+      100,
+      Math.max(
+        0,
+        Number(input.categoryShares[cat.id] ?? cat.defaultSharePercent) || 0
+      )
+    );
+    const planAmount =
+      storeTotalPlan !== null
+        ? Math.round(storeTotalPlan * (sharePercent / 100))
+        : null;
+    const hasActual = resolvedStoreActuals.totalByCategory.has(cat.id);
+    const ut = Math.round(resolvedStoreActuals.utByCategory.get(cat.id) ?? 0);
+    const bopis = Math.round(
+      resolvedStoreActuals.bopisByCategory.get(cat.id) ?? 0
+    );
+    const total = ut + bopis;
+    storeUtSum += ut;
+    storeBopisSum += bopis;
+    return {
+      cat,
+      sharePercent: Math.round(sharePercent * 100) / 100,
+      planAmount,
+      ut,
+      bopis,
+      total,
+      hasActual,
+    };
+  });
+
+  const storeTotalActual = storeUtSum + storeBopisSum;
+  const dmBopisMult = input.salaryConfig.dmBopisMultiplierPercent / 100;
+  let dmFactBonusSum = 0;
+  let dmForecastBonusSum = 0;
+
+  const storeCategories: StoreSalesDashboardCategoryCell[] = prelimStoreCats.map(
+    (item) => {
+      const factPct =
+        item.planAmount !== null &&
+        item.planAmount > 0 &&
+        resolvedStoreActuals.hasAnyActual
+          ? Math.round((item.total / item.planAmount) * 10000) / 100
+          : null;
+      const forecastPct =
+        factPct !== null
+          ? Math.round(factPct * forecastScale * 100) / 100
+          : null;
+      const actualSharePct =
+        storeTotalActual > 0
+          ? Math.round((item.total / storeTotalActual) * 10000) / 100
+          : null;
+
+      const dmRate =
+        resolveCategoryBonusRate(item.cat, input.salaryConfig, 'dm') / 100;
+      const factK = computeSalaryKpiMultiplier(factPct, input.salaryConfig);
+      const forecastK = computeSalaryKpiMultiplier(
+        forecastPct,
+        input.salaryConfig
+      );
+
+      const factBonus = (item.ut + item.bopis * dmBopisMult) * dmRate * factK;
+      const forecastBonus =
+        (item.ut + item.bopis * dmBopisMult) *
+        forecastScale *
+        dmRate *
+        forecastK;
+
+      dmFactBonusSum += factBonus;
+      dmForecastBonusSum += forecastBonus;
+
+      return {
+        categoryId: item.cat.id,
+        name: item.cat.name,
+        sharePercent: item.sharePercent,
+        planAmount: item.planAmount,
+        utAmount: item.ut,
+        bopisAmount: item.bopis,
+        totalActualAmount: item.total,
+        hasActual: item.hasActual,
+        factCompletionPercent: factPct,
+        factTone: getPlanCompletionTone(factPct),
+        forecastCompletionPercent: forecastPct,
+        forecastTone: getPlanCompletionTone(forecastPct),
+        actualSharePercent: actualSharePct,
+        actualShareTone: getActualShareTone(
+          actualSharePct,
+          item.sharePercent,
+          item.cat.name
+        ),
+        factBonusGross: Math.round(factBonus),
+        forecastBonusGross: Math.round(forecastBonus),
+      };
+    }
+  );
+
+  const storeTotalFactPct =
+    storeTotalPlan !== null &&
+    storeTotalPlan > 0 &&
+    resolvedStoreActuals.hasAnyActual
+      ? Math.round((storeTotalActual / storeTotalPlan) * 10000) / 100
+      : null;
+  const storeTotalForecastPct =
+    storeTotalFactPct !== null
+      ? Math.round(storeTotalFactPct * forecastScale * 100) / 100
+      : null;
+
+  const dmBaseGross = Math.round(input.salaryConfig.baseSalaries.dm);
+  const hasStoreActivity =
+    storeTotalPlan !== null || resolvedStoreActuals.hasAnyActual;
+  const dmFactGross = hasStoreActivity
+    ? Math.round(dmBaseGross + dmFactBonusSum)
+    : null;
+  const dmFactNet =
+    dmFactGross !== null ? Math.round(dmFactGross * netFactor) : null;
+  const dmForecastGross = hasStoreActivity
+    ? Math.round(dmBaseGross + dmForecastBonusSum)
+    : null;
+  const dmForecastNet =
+    dmForecastGross !== null ? Math.round(dmForecastGross * netFactor) : null;
+
+  // План на день до 100% і до 110%
+  const dailyDivisor = remainingDays > 0 ? remainingDays : 1;
+  const calcDaily = (plan: number | null, actual: number, mult: number) => {
+    if (plan === null || plan <= 0) return null;
+    const rem = plan * mult - actual;
+    return Math.max(0, Math.round(rem / dailyDivisor));
+  };
+
+  const dailyTargets: StoreSalesDailyTargetItem[] = [
+    {
+      key: 'total',
+      name: 'Оборот',
+      plan100Amount: storeTotalPlan,
+      plan110Amount:
+        storeTotalPlan !== null ? Math.round(storeTotalPlan * 1.1) : null,
+      actualAmount: storeTotalActual,
+      dailyTo100: calcDaily(storeTotalPlan, storeTotalActual, 1),
+      dailyTo110: calcDaily(storeTotalPlan, storeTotalActual, 1.1),
+    },
+    ...storeCategories.map((cat) => ({
+      key: cat.categoryId,
+      name: cat.name,
+      plan100Amount: cat.planAmount,
+      plan110Amount:
+        cat.planAmount !== null ? Math.round(cat.planAmount * 1.1) : null,
+      actualAmount: cat.totalActualAmount,
+      dailyTo100: calcDaily(cat.planAmount, cat.totalActualAmount, 1),
+      dailyTo110: calcDaily(cat.planAmount, cat.totalActualAmount, 1.1),
+    })),
+  ];
+
+  return {
+    periodMonth: input.periodMonth,
+    daysInMonth,
+    workedDays,
+    remainingDays,
+    actualsSource: resolvedStoreActuals.source,
+    activeCategories,
+    dailyTargets,
+    employeeRows,
+    storeRow: {
+      totalPlanAmount: storeTotalPlan,
+      totalUtAmount: storeUtSum,
+      totalBopisAmount: storeBopisSum,
+      totalActualAmount: storeTotalActual,
+      hasActual: resolvedStoreActuals.hasAnyActual,
+      totalFactCompletionPercent: storeTotalFactPct,
+      totalFactTone: getPlanCompletionTone(storeTotalFactPct),
+      totalForecastCompletionPercent: storeTotalForecastPct,
+      totalForecastTone: getPlanCompletionTone(storeTotalForecastPct),
+      categories: storeCategories,
+      dmBaseSalaryGross: dmBaseGross,
+      dmFactGrossSalary: dmFactGross,
+      dmFactNetSalary: dmFactNet,
+      dmForecastGrossSalary: dmForecastGross,
+      dmForecastNetSalary: dmForecastNet,
+    },
+  };
 }

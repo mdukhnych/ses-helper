@@ -9,23 +9,29 @@ import {
   ArrowUp,
   ArrowUpDown,
   Award,
+  BarChart3,
   Building2,
   Calendar,
   CheckCircle2,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Clock,
   EyeOff,
   Globe2,
   History,
   Loader2,
   Medal,
+  PieChart,
   Store,
+  Target,
   Trash2,
   TrendingDown,
   TrendingUp,
   Trophy,
   User,
   Users,
+  Wallet,
   X,
   XCircle,
 } from "lucide-react";
@@ -34,26 +40,44 @@ import {
   RATING_MOTIVATION_STATUS_LABELS,
   STORE_RATINGS_VISIBILITY_LABELS,
   STORE_RATINGS_VISIBILITY_OPTIONS,
+  buildEmployeePlanActualsTotalMap,
   calculateTargetCompletionPercent,
+  computeEmployeePlanTargets,
   computeNpsMetrics,
+  computeSalesPlanSummary,
+  computeStoreSalesDashboard,
   formatDateUk,
   formatPeriodMonthUk,
   formatRatingDelta,
   formatRatingValue,
+  formatUahAmount,
   getKyivCurrentPeriodMonth,
+  getPlanCompletionTone,
   pickCanonicalNetworkSliceDate,
   pickDefaultSnapshotForMonth,
+  resolveNetworkMonthlyCategoryShares,
+  resolveStoreCategoryShares,
+  resolveStorePlanActualsByCategory,
+  type ComputedEmployeePlanTarget,
+  type ComputedSalesPlanSummary,
+  type RatingEmployeePlanAllocation,
   type RatingEmployeeRef,
   type RatingMetric,
+  type RatingMonthlyPlanShares,
   type RatingMotivation,
   type RatingMotivationStatus,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
+  type RatingPlanActual,
+  type RatingPlanCategory,
   type RatingSnapshot,
+  type RatingStorePlan,
   type RatingStoreRef,
   type RatingValue,
+  type StorePlanMonthWeightAggregate,
   type StoreRatingsSettings,
   type StoreRatingsVisibility,
+  type StoreSnapshotActualsAggregate,
   type UserRole,
 } from "@ses-helper/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -67,16 +91,27 @@ import {
   updateRatingsVisibilityAction,
   type RatingsActionState,
 } from "./actions";
+import { AllocateEmployeePlanDialog } from "./allocate-employee-plan-dialog";
+import {
+  CollapsibleRatingSection,
+  useCollapsibleSectionsState,
+} from "./collapsible-section";
 import { EditNpsDialog } from "./edit-nps-dialog";
+import { EditStorePlanDialog } from "./edit-store-plan-dialog";
 import { EditValuesDialog } from "./edit-values-dialog";
 import { ImportRatingsDialog } from "./import-ratings-dialog";
+import { ImportSalesPlanDialog } from "./import-sales-plan-dialog";
 import { ManageMetricsDialog } from "./manage-metrics-dialog";
+import { ManagePlanCategoriesDialog } from "./manage-plan-categories-dialog";
 import { MotivationDialog } from "./motivation-dialog";
 import { NetworkNpsImportDialog } from "./network-nps-import-dialog";
 import { NpsSettingsDialog } from "./nps-settings-dialog";
 import { NpsMetricCell, NpsSummaryCards } from "./nps-summary-cards";
+import { PlanCompletionCell, PlanSummaryBlock } from "./plan-summary-block";
 import { RatingsHistoryView } from "./ratings-history-view";
+import { SalarySettingsDialog } from "./salary-settings-dialog";
 import { SnapshotDialog } from "./snapshot-dialog";
+import { StorePlanBoard } from "./store-plan-board";
 
 interface RatingsViewProps {
   currentUserId: string;
@@ -93,7 +128,49 @@ interface RatingsViewProps {
   motivations: RatingMotivation[];
   npsEntries: RatingNpsEntry[];
   networkNpsEntries: RatingNetworkNpsEntry[];
+  planCategories: RatingPlanCategory[];
+  monthlyPlanShares: RatingMonthlyPlanShares[];
+  storePlans: RatingStorePlan[];
+  employeePlanAllocations: RatingEmployeePlanAllocation[];
+  planActuals: RatingPlanActual[];
+  storeWeightAggregates?: StorePlanMonthWeightAggregate[];
+  storeActualsAggregates?: StoreSnapshotActualsAggregate[];
 }
+
+const NETWORK_SECTION_KEYS = [
+  "net_nps",
+  "net_plan",
+  "net_kpi",
+  "net_stores",
+  "net_employees",
+] as const;
+
+const STORE_SECTION_KEYS = [
+  "store_nps",
+  "store_plan",
+  "store_kpi",
+  "store_personal",
+  "store_employees",
+  "store_motivations",
+] as const;
+
+const DEFAULT_SECTION_OPEN_STATE: Record<string, boolean> = {
+  // На огляді мережі всі блоки згорнуті за замовчуванням — користувач розгортає потрібні
+  net_nps: false,
+  net_plan: false,
+  net_kpi: false,
+  net_stores: false,
+  net_employees: false,
+  // На сторінці конкретного магазину блоки розгорнуті за замовчуванням, але кожен можна згорнути
+  store_nps: true,
+  store_plan: true,
+  store_kpi: true,
+  store_personal: true,
+  store_employees: true,
+  store_motivations: true,
+  // Для працівника за замовчуванням показуємо компактний особистий режим («Мої показники»)
+  emp_show_store_table: false,
+};
 
 function MotivationStatusBadge({ status }: { status: RatingMotivationStatus }) {
   if (status === "achieved") {
@@ -295,6 +372,13 @@ export function RatingsView({
   motivations,
   npsEntries,
   networkNpsEntries,
+  planCategories,
+  monthlyPlanShares,
+  storePlans,
+  employeePlanAllocations,
+  planActuals,
+  storeWeightAggregates = [],
+  storeActualsAggregates = [],
 }: RatingsViewProps) {
   const searchParams = useSearchParams();
   const urlStoreId = searchParams.get("store");
@@ -397,12 +481,19 @@ export function RatingsView({
     return stores[0]?.id ?? "";
   }, [ownStoreId, stores]);
 
+  const hasOwnAssignedStore =
+    ownStoreId !== null && stores.some((s) => s.id === ownStoreId);
+
   const initialDrilldownStoreId = React.useMemo(() => {
-    if (isAdmin && urlStoreId && stores.some((s) => s.id === urlStoreId)) {
+    if (!isAdmin) return null;
+    if (urlStoreId && stores.some((s) => s.id === urlStoreId)) {
       return urlStoreId;
     }
+    if (hasOwnAssignedStore && ownStoreId) {
+      return ownStoreId;
+    }
     return null;
-  }, [isAdmin, urlStoreId, stores]);
+  }, [isAdmin, urlStoreId, stores, hasOwnAssignedStore, ownStoreId]);
 
   const initialAdminSliceDate = React.useMemo(() => {
     if (!isAdmin || !urlSnapshotId) return "";
@@ -649,6 +740,11 @@ export function RatingsView({
     [currentSnapshotNpsEntries]
   );
 
+  const storeNpsComputed = React.useMemo(
+    () => computeNpsMetrics(storeNpsEntry, settings.npsThresholds),
+    [storeNpsEntry, settings.npsThresholds]
+  );
+
   const prevStoreNpsEntry = React.useMemo(
     () => previousSnapshotNpsEntries.find((e) => e.employeeId === null),
     [previousSnapshotNpsEntries]
@@ -676,6 +772,275 @@ export function RatingsView({
     [stores]
   );
 
+  // Індекси модуля «Виконання плану»
+  const storePlanByStoreMonth = React.useMemo(() => {
+    const map = new Map<string, RatingStorePlan>();
+    for (const p of storePlans) {
+      map.set(`${p.storeId}::${p.periodMonth}`, p);
+    }
+    return map;
+  }, [storePlans]);
+
+  const allocationsByStoreMonth = React.useMemo(() => {
+    const map = new Map<string, RatingEmployeePlanAllocation[]>();
+    for (const a of employeePlanAllocations) {
+      const key = `${a.storeId}::${a.periodMonth}`;
+      const arr = map.get(key) ?? [];
+      arr.push(a);
+      map.set(key, arr);
+    }
+    return map;
+  }, [employeePlanAllocations]);
+
+  const planActualsBySnapshot = React.useMemo(() => {
+    const map = new Map<string, RatingPlanActual[]>();
+    for (const a of planActuals) {
+      const arr = map.get(a.snapshotId) ?? [];
+      arr.push(a);
+      map.set(a.snapshotId, arr);
+    }
+    return map;
+  }, [planActuals]);
+
+  const storeWeightAggByStoreMonth = React.useMemo(() => {
+    const map = new Map<string, StorePlanMonthWeightAggregate>();
+    for (const agg of storeWeightAggregates) {
+      map.set(`${agg.storeId}::${agg.periodMonth}`, agg);
+    }
+    return map;
+  }, [storeWeightAggregates]);
+
+  const storeActualsAggBySnapshot = React.useMemo(() => {
+    const map = new Map<string, StoreSnapshotActualsAggregate[]>();
+    for (const agg of storeActualsAggregates) {
+      const arr = map.get(agg.snapshotId) ?? [];
+      arr.push(agg);
+      map.set(agg.snapshotId, arr);
+    }
+    return map;
+  }, [storeActualsAggregates]);
+
+  const currentStorePlan = React.useMemo(
+    () =>
+      effectiveStoreId
+        ? storePlanByStoreMonth.get(`${effectiveStoreId}::${effectiveMonth}`)
+        : undefined,
+    [storePlanByStoreMonth, effectiveStoreId, effectiveMonth]
+  );
+
+  const activeMonthNetworkShares = React.useMemo(
+    () =>
+      resolveNetworkMonthlyCategoryShares(
+        planCategories,
+        monthlyPlanShares,
+        effectiveMonth
+      ),
+    [planCategories, monthlyPlanShares, effectiveMonth]
+  );
+
+  const activeMonthSharesLabel = React.useMemo(() => {
+    const activeCats = planCategories
+      .filter((c) => c.isActive)
+      .sort(
+        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "uk")
+      );
+    if (activeCats.length === 0) return "";
+    return activeCats
+      .map((c) => `${activeMonthNetworkShares.shares[c.id] ?? c.defaultSharePercent}%`)
+      .join(" / ");
+  }, [planCategories, activeMonthNetworkShares]);
+
+  const currentStoreShares = React.useMemo(
+    () =>
+      resolveStoreCategoryShares(
+        planCategories,
+        currentStorePlan,
+        monthlyPlanShares,
+        effectiveMonth
+      ),
+    [planCategories, currentStorePlan, monthlyPlanShares, effectiveMonth]
+  );
+
+  const currentSnapshotPlanActuals = React.useMemo(
+    () =>
+      effectiveSnapshot
+        ? (planActualsBySnapshot.get(effectiveSnapshot.id) ?? [])
+        : [],
+    [effectiveSnapshot, planActualsBySnapshot]
+  );
+
+  const previousSnapshotPlanActuals = React.useMemo(
+    () =>
+      previousSnapshot
+        ? (planActualsBySnapshot.get(previousSnapshot.id) ?? [])
+        : [],
+    [previousSnapshot, planActualsBySnapshot]
+  );
+
+  const storePlanSummary = React.useMemo(() => {
+    const resolvedActuals = resolveStorePlanActualsByCategory(
+      currentSnapshotPlanActuals,
+      planCategories,
+      effectiveSnapshot
+        ? storeActualsAggBySnapshot.get(effectiveSnapshot.id)
+        : undefined
+    );
+    return computeSalesPlanSummary({
+      totalPlanAmount: currentStorePlan?.totalPlanAmount ?? null,
+      categories: planCategories,
+      categoryShares: currentStoreShares.shares,
+      actualsByCategory: resolvedActuals.totalByCategory,
+    });
+  }, [
+    currentStorePlan,
+    planCategories,
+    currentStoreShares,
+    currentSnapshotPlanActuals,
+    effectiveSnapshot,
+    storeActualsAggBySnapshot,
+  ]);
+
+  const prevStorePlanSummary = React.useMemo(() => {
+    if (!previousSnapshot || !effectiveStoreId) return undefined;
+    const prevPlan = storePlanByStoreMonth.get(
+      `${effectiveStoreId}::${previousSnapshot.periodMonth}`
+    );
+    const prevShares = resolveStoreCategoryShares(
+      planCategories,
+      prevPlan,
+      monthlyPlanShares,
+      previousSnapshot.periodMonth
+    );
+    const prevResolvedActuals = resolveStorePlanActualsByCategory(
+      previousSnapshotPlanActuals,
+      planCategories,
+      storeActualsAggBySnapshot.get(previousSnapshot.id)
+    );
+    return computeSalesPlanSummary({
+      totalPlanAmount: prevPlan?.totalPlanAmount ?? null,
+      categories: planCategories,
+      categoryShares: prevShares.shares,
+      actualsByCategory: prevResolvedActuals.totalByCategory,
+    });
+  }, [
+    previousSnapshot,
+    effectiveStoreId,
+    storePlanByStoreMonth,
+    planCategories,
+    monthlyPlanShares,
+    previousSnapshotPlanActuals,
+    storeActualsAggBySnapshot,
+  ]);
+
+  const currentStoreAllocations = React.useMemo(
+    () =>
+      effectiveStoreId
+        ? (allocationsByStoreMonth.get(
+            `${effectiveStoreId}::${effectiveMonth}`
+          ) ?? [])
+        : [],
+    [allocationsByStoreMonth, effectiveStoreId, effectiveMonth]
+  );
+
+  // Повний дашборд плану, факту (УТ + Бопіс), денного плану (100% / 110%), прогнозу й ЗП
+  const storeSalesDashboard = React.useMemo(() => {
+    if (!effectiveSnapshot) return null;
+    return computeStoreSalesDashboard({
+      periodMonth: effectiveMonth,
+      snapshotDate: effectiveSnapshot.snapshotDate,
+      workedDaysOverride: effectiveSnapshot.workedDays,
+      storePlan: currentStorePlan,
+      categories: planCategories,
+      categoryShares: currentStoreShares.shares,
+      employees: storeEmployees,
+      allocations: currentStoreAllocations,
+      snapshotActuals: currentSnapshotPlanActuals,
+      salaryConfig: settings.salaryConfig,
+      storeWeightAggregate: effectiveStoreId
+        ? storeWeightAggByStoreMonth.get(
+            `${effectiveStoreId}::${effectiveMonth}`
+          )
+        : undefined,
+      storeAggregatedActuals: storeActualsAggBySnapshot.get(
+        effectiveSnapshot.id
+      ),
+    });
+  }, [
+    effectiveSnapshot,
+    effectiveMonth,
+    effectiveStoreId,
+    currentStorePlan,
+    planCategories,
+    currentStoreShares.shares,
+    storeEmployees,
+    currentStoreAllocations,
+    currentSnapshotPlanActuals,
+    settings.salaryConfig,
+    storeWeightAggByStoreMonth,
+    storeActualsAggBySnapshot,
+  ]);
+
+  const ownSalaryRow = React.useMemo(
+    () =>
+      storeSalesDashboard?.employeeRows.find(
+        (r) => r.employeeId === currentUserId
+      ) ?? null,
+    [storeSalesDashboard, currentUserId]
+  );
+
+  const currentStoreEmployeeTargets = React.useMemo(
+    () =>
+      computeEmployeePlanTargets({
+        storeTotalPlan: currentStorePlan?.totalPlanAmount ?? 0,
+        employeeIds: storeEmployees.map((e) => e.id),
+        allocations: currentStoreAllocations,
+        storeWeightAggregate: effectiveStoreId
+          ? storeWeightAggByStoreMonth.get(
+              `${effectiveStoreId}::${effectiveMonth}`
+            )
+          : undefined,
+      }),
+    [
+      currentStorePlan,
+      storeEmployees,
+      currentStoreAllocations,
+      effectiveStoreId,
+      effectiveMonth,
+      storeWeightAggByStoreMonth,
+    ]
+  );
+
+  const previousStoreEmployeeTargets = React.useMemo(() => {
+    if (!previousSnapshot || !effectiveStoreId) return null;
+    if (previousSnapshot.periodMonth === effectiveMonth) {
+      return currentStoreEmployeeTargets;
+    }
+    const prevPlan = storePlanByStoreMonth.get(
+      `${effectiveStoreId}::${previousSnapshot.periodMonth}`
+    );
+    const prevAllocs =
+      allocationsByStoreMonth.get(
+        `${effectiveStoreId}::${previousSnapshot.periodMonth}`
+      ) ?? [];
+    return computeEmployeePlanTargets({
+      storeTotalPlan: prevPlan?.totalPlanAmount ?? 0,
+      employeeIds: storeEmployees.map((e) => e.id),
+      allocations: prevAllocs,
+      storeWeightAggregate: storeWeightAggByStoreMonth.get(
+        `${effectiveStoreId}::${previousSnapshot.periodMonth}`
+      ),
+    });
+  }, [
+    previousSnapshot,
+    effectiveStoreId,
+    effectiveMonth,
+    currentStoreEmployeeTargets,
+    storePlanByStoreMonth,
+    allocationsByStoreMonth,
+    storeEmployees,
+    storeWeightAggByStoreMonth,
+  ]);
+
   // Сортування таблиці працівників магазину
   const [empSortMetricId, setEmpSortMetricId] = React.useState<string>("nps");
   const [empSortDir, setEmpSortDir] = React.useState<"asc" | "desc">("desc");
@@ -690,7 +1055,8 @@ export function RatingsView({
       } else if (
         columnKey === "nps" ||
         columnKey === "nps_loyalty" ||
-        columnKey === "nps_response"
+        columnKey === "nps_response" ||
+        columnKey === "plan"
       ) {
         setEmpSortDir("desc");
       } else {
@@ -709,6 +1075,27 @@ export function RatingsView({
     for (const n of currentSnapshotNpsEntries) {
       if (n.employeeId) empIdsSet.add(n.employeeId);
     }
+    for (const a of currentStoreAllocations) {
+      empIdsSet.add(a.employeeId);
+    }
+    for (const act of currentSnapshotPlanActuals) {
+      if (act.employeeId) empIdsSet.add(act.employeeId);
+    }
+
+    const prevPlanForMonth =
+      previousSnapshot && effectiveStoreId
+        ? storePlanByStoreMonth.get(
+            `${effectiveStoreId}::${previousSnapshot.periodMonth}`
+          )
+        : undefined;
+    const prevShares = previousSnapshot
+      ? resolveStoreCategoryShares(
+          planCategories,
+          prevPlanForMonth,
+          monthlyPlanShares,
+          previousSnapshot.periodMonth
+        )
+      : null;
 
     const rows = Array.from(empIdsSet).map((empId) => {
       const emp = employeeById.get(empId);
@@ -728,6 +1115,38 @@ export function RatingsView({
       );
       const npsComputed = computeNpsMetrics(npsEntry, settings.npsThresholds);
 
+      const planTarget: ComputedEmployeePlanTarget | undefined =
+        currentStoreEmployeeTargets.get(empId);
+      const planSummary = computeSalesPlanSummary({
+        totalPlanAmount:
+          planTarget && planTarget.targetAmount > 0
+            ? planTarget.targetAmount
+            : null,
+        categories: planCategories,
+        categoryShares: currentStoreShares.shares,
+        actualsByCategory: buildEmployeePlanActualsTotalMap(
+          currentSnapshotPlanActuals,
+          empId
+        ),
+      });
+
+      const prevPlanTarget = previousStoreEmployeeTargets?.get(empId);
+      const prevPlanSummary =
+        previousSnapshot && prevShares
+          ? computeSalesPlanSummary({
+              totalPlanAmount:
+                prevPlanTarget && prevPlanTarget.targetAmount > 0
+                  ? prevPlanTarget.targetAmount
+                  : null,
+              categories: planCategories,
+              categoryShares: prevShares.shares,
+              actualsByCategory: buildEmployeePlanActualsTotalMap(
+                previousSnapshotPlanActuals,
+                empId
+              ),
+            })
+          : undefined;
+
       return {
         employeeId: empId,
         displayName: emp?.displayName ?? "Працівник",
@@ -738,7 +1157,11 @@ export function RatingsView({
         npsEntry,
         prevNpsEntry,
         npsComputed,
-        hasAnyValue: valMap.size > 0 || npsComputed.hasAnyData,
+        planTarget,
+        planSummary,
+        prevPlanSummary,
+        hasAnyValue:
+          valMap.size > 0 || npsComputed.hasAnyData || planSummary.hasAnyData,
       };
     });
 
@@ -751,6 +1174,8 @@ export function RatingsView({
         return row.npsComputed.effectiveLoyaltySharePercent ?? undefined;
       if (key === "nps_response")
         return row.npsComputed.effectiveResponseSharePercent ?? undefined;
+      if (key === "plan")
+        return row.planSummary.totalCompletionPercent ?? undefined;
       return row.values.get(key)?.actualValue;
     };
 
@@ -776,13 +1201,31 @@ export function RatingsView({
     previousSnapshotValues,
     currentSnapshotNpsEntries,
     previousSnapshotNpsEntries,
+    currentStoreAllocations,
+    currentSnapshotPlanActuals,
+    previousSnapshotPlanActuals,
+    previousSnapshot,
+    effectiveStoreId,
+    storePlanByStoreMonth,
+    planCategories,
+    monthlyPlanShares,
+    currentStoreShares,
+    currentStoreEmployeeTargets,
+    previousStoreEmployeeTargets,
     settings.npsThresholds,
     employeeById,
     empSortMetricId,
     empSortDir,
   ]);
 
-  // Особисті показники та мотивації для поточного працівника
+  // Особисті показники та мотивації для поточного працівника (або адміна, який одночасно є працівником цього магазину)
+  const hasOwnEmployeeInStore =
+    effectiveStoreId !== "" &&
+    ownStoreId !== null &&
+    effectiveStoreId === ownStoreId &&
+    employeeById.has(currentUserId);
+  const showPersonalBlock = isEmployee || hasOwnEmployeeInStore;
+
   const ownEmployeeRow = React.useMemo(
     () => storeEmployeeRows.find((r) => r.employeeId === currentUserId) ?? null,
     [storeEmployeeRows, currentUserId]
@@ -1024,6 +1467,37 @@ export function RatingsView({
         | "responseSharePercent"
       > | null;
       npsComputed: ReturnType<typeof computeNpsMetrics>;
+      planSummary: ComputedSalesPlanSummary | null;
+    };
+
+    const computeStorePlanForRow = (
+      storeId: string | null,
+      linkedSnap?: RatingSnapshot
+    ): ComputedSalesPlanSummary | null => {
+      if (!storeId) return null;
+      const storePlan = storePlanByStoreMonth.get(
+        `${storeId}::${effectiveMonth}`
+      );
+      const resolvedShares = resolveStoreCategoryShares(
+        planCategories,
+        storePlan,
+        monthlyPlanShares,
+        effectiveMonth
+      );
+      const snapActuals = linkedSnap
+        ? (planActualsBySnapshot.get(linkedSnap.id) ?? [])
+        : [];
+      const resolvedStoreActuals = resolveStorePlanActualsByCategory(
+        snapActuals,
+        planCategories
+      );
+      const summary = computeSalesPlanSummary({
+        totalPlanAmount: storePlan?.totalPlanAmount ?? null,
+        categories: planCategories,
+        categoryShares: resolvedShares.shares,
+        actualsByCategory: resolvedStoreActuals.totalByCategory,
+      });
+      return summary.hasAnyData ? summary : null;
     };
 
     const rows: UnifiedNetworkStoreRow[] = [];
@@ -1068,6 +1542,7 @@ export function RatingsView({
         values: valMap,
         npsData: netEntry,
         npsComputed: computeNpsMetrics(netEntry, settings.npsThresholds),
+        planSummary: computeStorePlanForRow(netEntry.storeId, linkedSnap),
       });
     }
 
@@ -1095,6 +1570,7 @@ export function RatingsView({
           values: valMap,
           npsData: npsEntry,
           npsComputed: computeNpsMetrics(npsEntry, settings.npsThresholds),
+          planSummary: computeStorePlanForRow(storeId, snap),
         });
       }
     }
@@ -1108,6 +1584,8 @@ export function RatingsView({
         return row.npsComputed.effectiveLoyaltySharePercent ?? undefined;
       if (key === "nps_response")
         return row.npsComputed.effectiveResponseSharePercent ?? undefined;
+      if (key === "plan")
+        return row.planSummary?.totalCompletionPercent ?? undefined;
       return row.values.get(key)?.actualValue;
     };
 
@@ -1133,11 +1611,234 @@ export function RatingsView({
     networkCanonicalSnapshotByStore,
     valuesBySnapshot,
     npsBySnapshot,
+    storePlanByStoreMonth,
+    effectiveMonth,
+    planCategories,
+    monthlyPlanShares,
+    planActualsBySnapshot,
     settings.npsThresholds,
     storeById,
     netStoreSortKey,
     netStoreSortDir,
   ]);
+
+  // Зведений підсумок виконання плану по підключених магазинах за поточний зріз
+  const networkPlanSummary = React.useMemo(() => {
+    const activeCats = planCategories
+      .filter((c) => c.isActive)
+      .sort(
+        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "uk")
+      );
+
+    let totalPlan = 0;
+    let totalActual = 0;
+    let storesWithPlan = 0;
+    let storesWithActual = 0;
+
+    const catAgg = new Map<
+      string,
+      { name: string; plan: number; actual: number; hasActual: boolean }
+    >();
+    for (const c of activeCats) {
+      catAgg.set(c.id, { name: c.name, plan: 0, actual: 0, hasActual: false });
+    }
+
+    const storeBreakdown: Array<{
+      storeId: string;
+      storeName: string;
+      totalPlan: number | null;
+      totalActual: number | null;
+      percent: number | null;
+      tone: ReturnType<typeof getPlanCompletionTone>;
+      hasSnapshot: boolean;
+    }> = [];
+
+    for (const st of stores) {
+      const sp = storePlanByStoreMonth.get(`${st.id}::${effectiveMonth}`);
+      const snap = networkCanonicalSnapshotByStore.get(st.id);
+      const snapActuals = snap ? (planActualsBySnapshot.get(snap.id) ?? []) : [];
+      const resolvedShares = resolveStoreCategoryShares(
+        planCategories,
+        sp,
+        monthlyPlanShares,
+        effectiveMonth
+      );
+      const resolvedStoreActuals = resolveStorePlanActualsByCategory(
+        snapActuals,
+        planCategories
+      );
+      const summary = computeSalesPlanSummary({
+        totalPlanAmount: sp?.totalPlanAmount ?? null,
+        categories: planCategories,
+        categoryShares: resolvedShares.shares,
+        actualsByCategory: resolvedStoreActuals.totalByCategory,
+      });
+
+      storeBreakdown.push({
+        storeId: st.id,
+        storeName: st.storeName,
+        totalPlan: summary.totalPlanAmount,
+        totalActual: summary.totalActualAmount,
+        percent: summary.totalCompletionPercent,
+        tone: summary.tone,
+        hasSnapshot: Boolean(snap),
+      });
+
+      if (summary.hasPlan && summary.totalPlanAmount !== null) {
+        totalPlan += summary.totalPlanAmount;
+        storesWithPlan += 1;
+      }
+      if (summary.hasActuals && summary.totalActualAmount !== null) {
+        totalActual += summary.totalActualAmount;
+        storesWithActual += 1;
+      }
+      for (const item of summary.categories) {
+        const entry = catAgg.get(item.categoryId);
+        if (!entry) continue;
+        if (item.planAmount !== null) entry.plan += item.planAmount;
+        if (item.actualAmount !== null) {
+          entry.actual += item.actualAmount;
+          entry.hasActual = true;
+        }
+      }
+    }
+
+    const hasAny = storesWithPlan > 0 || storesWithActual > 0;
+    const completionPercent =
+      totalPlan > 0 && storesWithActual > 0
+        ? Math.round((totalActual / totalPlan) * 10000) / 100
+        : null;
+
+    return {
+      hasAny,
+      totalPlan: storesWithPlan > 0 ? Math.round(totalPlan) : null,
+      totalActual: storesWithActual > 0 ? Math.round(totalActual) : null,
+      completionPercent,
+      tone: getPlanCompletionTone(completionPercent),
+      storesWithPlan,
+      totalConnectedStores: stores.length,
+      storeBreakdown,
+      categories: activeCats.map((cat) => {
+        const a = catAgg.get(cat.id)!;
+        const pct =
+          a.plan > 0 && a.hasActual
+            ? Math.round((a.actual / a.plan) * 10000) / 100
+            : null;
+        return {
+          categoryId: cat.id,
+          name: cat.name,
+          plan: a.plan > 0 ? Math.round(a.plan) : null,
+          actual: a.hasActual ? Math.round(a.actual) : null,
+          percent: pct,
+          tone: getPlanCompletionTone(pct),
+        };
+      }),
+    };
+  }, [
+    stores,
+    planCategories,
+    monthlyPlanShares,
+    storePlanByStoreMonth,
+    effectiveMonth,
+    networkCanonicalSnapshotByStore,
+    planActualsBySnapshot,
+  ]);
+
+  // Зведені додаткові KPI по підключених магазинах (для згортаного блоку «Інші показники (KPI) мережі»)
+  const networkKpiSummary = React.useMemo(() => {
+    return storeMetrics.map((metric) => {
+      const entries: Array<{
+        storeId: string;
+        storeName: string;
+        actualValue: number;
+        targetValue: number | null;
+      }> = [];
+
+      for (const st of stores) {
+        const snap = networkCanonicalSnapshotByStore.get(st.id);
+        if (!snap) continue;
+        const val = (valuesBySnapshot.get(snap.id) ?? []).find(
+          (v) => v.employeeId === null && v.metricId === metric.id
+        );
+        if (!val) continue;
+        entries.push({
+          storeId: st.id,
+          storeName: st.storeName,
+          actualValue: val.actualValue,
+          targetValue: val.targetValue,
+        });
+      }
+
+      const isAverageMetric =
+        metric.unit.trim() === "%" ||
+        /середн|avg|бали|бал|рейтинг|індекс|частк|конверс/i.test(metric.name);
+
+      if (entries.length === 0) {
+        return {
+          metric,
+          isAverageMetric,
+          storesCount: 0,
+          headlineValue: null as number | null,
+          secondaryAverage: null as number | null,
+          targetValue: null as number | null,
+          completionPercent: null as number | null,
+          leader: null as { storeName: string; value: number } | null,
+        };
+      }
+
+      const sumActual = entries.reduce((acc, e) => acc + e.actualValue, 0);
+      const avgActual = Math.round((sumActual / entries.length) * 100) / 100;
+      const headlineValue = isAverageMetric
+        ? avgActual
+        : Math.round(sumActual * 100) / 100;
+
+      const withTarget = entries.filter(
+        (e): e is typeof e & { targetValue: number } =>
+          e.targetValue !== null && Number.isFinite(e.targetValue)
+      );
+      const targetValue =
+        metric.hasTarget && withTarget.length > 0
+          ? isAverageMetric
+            ? Math.round(
+                (withTarget.reduce((acc, e) => acc + e.targetValue, 0) /
+                  withTarget.length) *
+                  100
+              ) / 100
+            : Math.round(
+                withTarget.reduce((acc, e) => acc + e.targetValue, 0) * 100
+              ) / 100
+          : null;
+
+      const completionPercent =
+        targetValue !== null
+          ? calculateTargetCompletionPercent(
+              headlineValue,
+              targetValue,
+              metric.higherIsBetter
+            )
+          : null;
+
+      const sorted = [...entries].sort((a, b) =>
+        metric.higherIsBetter
+          ? b.actualValue - a.actualValue
+          : a.actualValue - b.actualValue
+      );
+      const top = sorted[0];
+
+      return {
+        metric,
+        isAverageMetric,
+        storesCount: entries.length,
+        headlineValue,
+        secondaryAverage: isAverageMetric ? null : avgActual,
+        targetValue,
+        completionPercent,
+        leader: top
+          ? { storeName: top.storeName, value: top.actualValue }
+          : null,
+      };
+    });
+  }, [storeMetrics, stores, networkCanonicalSnapshotByStore, valuesBySnapshot]);
 
   const networkEmployeeRows = React.useMemo(() => {
     const rows: Array<{
@@ -1149,11 +1850,30 @@ export function RatingsView({
       values: Map<string, RatingValue>;
       npsEntry?: RatingNpsEntry;
       npsComputed: ReturnType<typeof computeNpsMetrics>;
+      planSummary: ComputedSalesPlanSummary;
     }> = [];
 
     for (const [storeId, snap] of networkCanonicalSnapshotByStore.entries()) {
       const snapVals = valuesBySnapshot.get(snap.id) ?? [];
       const snapNps = npsBySnapshot.get(snap.id) ?? [];
+      const snapPlanActuals = planActualsBySnapshot.get(snap.id) ?? [];
+      const sp = storePlanByStoreMonth.get(`${storeId}::${effectiveMonth}`);
+      const resolvedShares = resolveStoreCategoryShares(
+        planCategories,
+        sp,
+        monthlyPlanShares,
+        effectiveMonth
+      );
+      const storeAllocs =
+        allocationsByStoreMonth.get(`${storeId}::${effectiveMonth}`) ?? [];
+      const storeEmpIds = employees
+        .filter((e) => e.storeId === storeId)
+        .map((e) => e.id);
+      const empTargets = computeEmployeePlanTargets({
+        storeTotalPlan: sp?.totalPlanAmount ?? 0,
+        employeeIds: storeEmpIds,
+        allocations: storeAllocs,
+      });
 
       const byEmp = new Map<string, Map<string, RatingValue>>();
       for (const v of snapVals) {
@@ -1167,10 +1887,27 @@ export function RatingsView({
       for (const n of snapNps) {
         if (n.employeeId) empIds.add(n.employeeId);
       }
+      for (const act of snapPlanActuals) {
+        if (act.employeeId) empIds.add(act.employeeId);
+      }
+      for (const [empId, target] of empTargets.entries()) {
+        if (target.targetAmount > 0) empIds.add(empId);
+      }
 
       for (const empId of empIds) {
         const emp = employeeById.get(empId);
         const npsEntry = snapNps.find((n) => n.employeeId === empId);
+        const target = empTargets.get(empId);
+        const planSummary = computeSalesPlanSummary({
+          totalPlanAmount:
+            target && target.targetAmount > 0 ? target.targetAmount : null,
+          categories: planCategories,
+          categoryShares: resolvedShares.shares,
+          actualsByCategory: buildEmployeePlanActualsTotalMap(
+            snapPlanActuals,
+            empId
+          ),
+        });
         rows.push({
           employeeId: empId,
           displayName: emp?.displayName ?? "Працівник",
@@ -1180,6 +1917,7 @@ export function RatingsView({
           values: byEmp.get(empId) ?? new Map<string, RatingValue>(),
           npsEntry,
           npsComputed: computeNpsMetrics(npsEntry, settings.npsThresholds),
+          planSummary,
         });
       }
     }
@@ -1193,6 +1931,8 @@ export function RatingsView({
         return row.npsComputed.effectiveLoyaltySharePercent ?? undefined;
       if (key === "nps_response")
         return row.npsComputed.effectiveResponseSharePercent ?? undefined;
+      if (key === "plan")
+        return row.planSummary.totalCompletionPercent ?? undefined;
       return row.values.get(key)?.actualValue;
     };
 
@@ -1216,6 +1956,13 @@ export function RatingsView({
     networkCanonicalSnapshotByStore,
     valuesBySnapshot,
     npsBySnapshot,
+    planActualsBySnapshot,
+    storePlanByStoreMonth,
+    allocationsByStoreMonth,
+    effectiveMonth,
+    planCategories,
+    monthlyPlanShares,
+    employees,
     settings.npsThresholds,
     employeeById,
     storeById,
@@ -1224,8 +1971,21 @@ export function RatingsView({
   ]);
 
   /* ============================================================================
-   * Інтерактивні стани (feedback, зміна видимості, видалення мотивації)
+   * Інтерактивні стани (згортання секцій, feedback, видимість, видалення мотивації)
    * ============================================================================ */
+  const sections = useCollapsibleSectionsState(DEFAULT_SECTION_OPEN_STATE);
+  const anyNetworkSectionOpen = NETWORK_SECTION_KEYS.some((k) =>
+    sections.isOpen(k)
+  );
+  const anyStoreSectionOpen = STORE_SECTION_KEYS.some((k) =>
+    sections.isOpen(k)
+  );
+  // Для працівника: перемикач між компактним особистим режимом і повною таблицею магазину (коли адмін дозволив видимість колег)
+  const showEmployeeStoreTable = sections.isOpen("emp_show_store_table");
+  const effectiveShowColleagues = isEmployee
+    ? canSeeStoreColleagues && showEmployeeStoreTable
+    : canSeeStoreColleagues;
+
   const [feedback, setFeedback] = React.useState<RatingsActionState | null>(
     null
   );
@@ -1411,6 +2171,18 @@ export function RatingsView({
 
         {isAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            <SalarySettingsDialog
+              salaryConfig={settings.salaryConfig}
+              planCategories={planCategories}
+              onSuccess={setFeedback}
+            />
+            <ManagePlanCategoriesDialog
+              categories={planCategories}
+              monthlyPlanShares={monthlyPlanShares}
+              activePeriodMonth={effectiveMonth}
+              initialTab="categories"
+              onFeedback={setFeedback}
+            />
             <ManageMetricsDialog metrics={metrics} onFeedback={setFeedback} />
             <SnapshotDialog
               mode="create"
@@ -1454,21 +2226,99 @@ export function RatingsView({
                 aria-label="Режим перегляду рейтингів"
                 className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={adminTab === "slice"}
-                  onClick={() => setAdminTab("slice")}
-                  className={cn(
-                    "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
-                    adminTab === "slice"
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Globe2 className="h-3.5 w-3.5" />
-                  <span>Огляд зрізу</span>
-                </button>
+                {hasOwnAssignedStore ? (
+                  <>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={
+                        adminTab === "slice" && drilldownStoreId !== null
+                      }
+                      onClick={() => {
+                        setAdminTab("slice");
+                        setDrilldownStoreIdState(
+                          drilldownStoreId ?? ownStoreId ?? stores[0]?.id ?? null
+                        );
+                      }}
+                      className={cn(
+                        "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                        adminTab === "slice" && drilldownStoreId !== null
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Store className="h-3.5 w-3.5" />
+                      <span>Мій магазин</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={
+                        adminTab === "slice" && drilldownStoreId === null
+                      }
+                      onClick={() => {
+                        setAdminTab("slice");
+                        setDrilldownStoreIdState(null);
+                      }}
+                      className={cn(
+                        "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                        adminTab === "slice" && drilldownStoreId === null
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Globe2 className="h-3.5 w-3.5" />
+                      <span>Огляд мережі</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={
+                        adminTab === "slice" && drilldownStoreId === null
+                      }
+                      onClick={() => {
+                        setAdminTab("slice");
+                        setDrilldownStoreIdState(null);
+                      }}
+                      className={cn(
+                        "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                        adminTab === "slice" && drilldownStoreId === null
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Globe2 className="h-3.5 w-3.5" />
+                      <span>Огляд мережі</span>
+                    </button>
+                    {stores.length > 0 ? (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={
+                          adminTab === "slice" && drilldownStoreId !== null
+                        }
+                        onClick={() => {
+                          setAdminTab("slice");
+                          setDrilldownStoreIdState(
+                            drilldownStoreId ?? stores[0]?.id ?? null
+                          );
+                        }}
+                        className={cn(
+                          "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                          adminTab === "slice" && drilldownStoreId !== null
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Store className="h-3.5 w-3.5" />
+                        <span>Магазин</span>
+                      </button>
+                    ) : null}
+                  </>
+                )}
                 <button
                   type="button"
                   role="tab"
@@ -1551,7 +2401,6 @@ export function RatingsView({
                     setSelectedMonthState(nextMonth);
                     setSelectedAdminSliceDateState("");
                     setSelectedSnapshotState("");
-                    setDrilldownStoreIdState(null);
                     setConfirmCloseMonth(false);
                   }}
                   className="w-full sm:w-44"
@@ -1640,6 +2489,13 @@ export function RatingsView({
           motivations={motivations}
           npsEntries={npsEntries}
           networkNpsEntries={networkNpsEntries}
+          planCategories={planCategories}
+          monthlyPlanShares={monthlyPlanShares}
+          storePlans={storePlans}
+          employeePlanAllocations={employeePlanAllocations}
+          planActuals={planActuals}
+          storeWeightAggregates={storeWeightAggregates}
+          storeActualsAggregates={storeActualsAggregates}
           thresholds={settings.npsThresholds}
           onOpenMonth={handleOpenMonthFromHistory}
         />
@@ -1751,6 +2607,30 @@ export function RatingsView({
                     {effectiveSnapshot.label}
                   </span>
                   <span>({formatDateUk(effectiveSnapshot.snapshotDate)})</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 bg-card px-2 text-xs"
+                    onClick={() =>
+                      sections.setMany(
+                        STORE_SECTION_KEYS,
+                        !anyStoreSectionOpen
+                      )
+                    }
+                  >
+                    {anyStoreSectionOpen ? (
+                      <>
+                        <ChevronsDownUp className="h-3.5 w-3.5" />
+                        <span>Згорнути все</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronsUpDown className="h-3.5 w-3.5" />
+                        <span>Розгорнути все</span>
+                      </>
+                    )}
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -1776,23 +2656,341 @@ export function RatingsView({
                   ) : null}
                 </div>
 
-                {previousSnapshot ? (
-                  <span className="text-[11px] text-muted-foreground">
-                    Дельта ↑/↓ порівняно з «{previousSnapshot.label}»
-                  </span>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {isEmployee && canSeeStoreColleagues ? (
+                    <div
+                      role="tablist"
+                      aria-label="Режим відображення таблиці магазину"
+                      className="inline-flex rounded-lg border border-border bg-card p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={!showEmployeeStoreTable}
+                        onClick={() =>
+                          sections.setMany(["emp_show_store_table"], false)
+                        }
+                        className={cn(
+                          "inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
+                          !showEmployeeStoreTable
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <User className="h-3 w-3" />
+                        <span>Мої показники</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={showEmployeeStoreTable}
+                        onClick={() =>
+                          sections.setMany(["emp_show_store_table"], true)
+                        }
+                        className={cn(
+                          "inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
+                          showEmployeeStoreTable
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Users className="h-3 w-3" />
+                        <span>Уся таблиця магазину</span>
+                      </button>
+                    </div>
+                  ) : null}
+                  {previousSnapshot ? (
+                    <span className="text-[11px] text-muted-foreground">
+                      Дельта ↑/↓ порівняно з «{previousSnapshot.label}»
+                    </span>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 bg-card px-2 text-xs"
+                    onClick={() =>
+                      sections.setMany(
+                        STORE_SECTION_KEYS,
+                        !anyStoreSectionOpen
+                      )
+                    }
+                  >
+                    {anyStoreSectionOpen ? (
+                      <>
+                        <ChevronsDownUp className="h-3.5 w-3.5" />
+                        <span>Згорнути все</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronsUpDown className="h-3.5 w-3.5" />
+                        <span>Розгорнути все</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
             )}
 
+            {/* Блок 0 (для працівника або адміна, який працює в цьому магазині — найперший на екрані): Мої особисті показники, план та ЗП */}
+            {showPersonalBlock ? (
+              <CollapsibleRatingSection
+                icon={<User className="h-4 w-4 text-primary" />}
+                title="Мої особисті показники, план та ЗП"
+                badge={
+                  <Badge variant="outline" className="text-[11px]">
+                    {ownEmployeeRow?.displayName ?? "Мій результат"}
+                  </Badge>
+                }
+                isOpen={sections.isOpen("store_personal")}
+                onToggle={() => sections.toggle("store_personal")}
+                className="border-primary/30 bg-primary/[0.03] dark:bg-primary/[0.06]"
+                summary={
+                  ownEmployeeRow ? (
+                    <>
+                      {ownEmployeeRow.npsComputed.effectiveNpsPercent !== null ? (
+                        <span className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground">
+                          NPS:{" "}
+                          {formatRatingValue(
+                            ownEmployeeRow.npsComputed.effectiveNpsPercent,
+                            "%"
+                          )}
+                        </span>
+                      ) : null}
+                      {ownEmployeeRow.planSummary.totalCompletionPercent !==
+                      null ? (
+                        <span className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground">
+                          План:{" "}
+                          {formatRatingValue(
+                            ownEmployeeRow.planSummary.totalCompletionPercent,
+                            "%"
+                          )}
+                        </span>
+                      ) : null}
+                      {ownSalaryRow && ownSalaryRow.factNetSalary !== null ? (
+                        <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                          ЗП: {formatUahAmount(ownSalaryRow.factNetSalary)}
+                        </span>
+                      ) : null}
+                    </>
+                  ) : null
+                }
+              >
+                <div className="space-y-3">
+                  <NpsSummaryCards
+                    entry={ownEmployeeRow?.npsEntry}
+                    previousEntry={ownEmployeeRow?.prevNpsEntry}
+                    thresholds={settings.npsThresholds}
+                    compact
+                  />
+
+                  {ownEmployeeRow &&
+                  (ownEmployeeRow.planSummary.hasAnyData ||
+                    storePlanSummary.hasPlan) ? (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Target className="h-3.5 w-3.5 text-primary" />
+                          <span>Мій особистий план продажів</span>
+                        </span>
+                        {ownEmployeeRow.planTarget &&
+                        ownEmployeeRow.planTarget.targetAmount > 0 ? (
+                          <span className="text-[11px] font-normal text-muted-foreground">
+                            {ownEmployeeRow.planTarget.isManual
+                              ? `Індивідуальний план (${formatRatingValue(ownEmployeeRow.planTarget.sharePercent, "%")} магазину)`
+                              : `Ставка ${String(ownEmployeeRow.planTarget.employmentRate).replace(".", ",")} · ${ownEmployeeRow.planTarget.workingDays} роб. дн. · ${formatRatingValue(ownEmployeeRow.planTarget.sharePercent, "%")} плану магазину`}
+                          </span>
+                        ) : null}
+                      </div>
+                      <PlanSummaryBlock
+                        summary={ownEmployeeRow.planSummary}
+                        previousSummary={ownEmployeeRow.prevPlanSummary}
+                        isCustomShares={currentStoreShares.isCustom}
+                        compact
+                      />
+                      {ownSalaryRow &&
+                      (ownSalaryRow.factNetSalary !== null ||
+                        ownSalaryRow.forecastNetSalary !== null) ? (
+                        <div className="grid gap-2 pt-1 sm:grid-cols-2">
+                          <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2">
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                                <Wallet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <span>Факт ЗП чистими</span>
+                              </span>
+                              {ownSalaryRow.hasActual ? (
+                                <p className="text-[11px] tabular-nums text-muted-foreground">
+                                  УТ: {formatUahAmount(ownSalaryRow.totalUtAmount)}
+                                  {ownSalaryRow.totalBopisAmount > 0
+                                    ? ` · Бопіс: ${formatUahAmount(ownSalaryRow.totalBopisAmount)}`
+                                    : ""}
+                                </p>
+                              ) : null}
+                            </div>
+                            <span className="text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatUahAmount(ownSalaryRow.factNetSalary)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2">
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                                <TrendingUp className="h-3.5 w-3.5 text-primary" />
+                                <span>Прогноз ЗП чистими</span>
+                              </span>
+                              {ownSalaryRow.totalForecastCompletionPercent !==
+                              null ? (
+                                <p className="text-[11px] tabular-nums text-muted-foreground">
+                                  Прогноз плану:{" "}
+                                  <strong className="font-semibold text-foreground">
+                                    {formatRatingValue(
+                                      ownSalaryRow.totalForecastCompletionPercent,
+                                      "%"
+                                    )}
+                                  </strong>
+                                </p>
+                              ) : null}
+                            </div>
+                            <span className="text-base font-bold tabular-nums text-foreground">
+                              {formatUahAmount(ownSalaryRow.forecastNetSalary)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {employeeMetrics.length > 0 ? (
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                      {employeeMetrics.map((metric) => (
+                        <KpiCard
+                          key={metric.id}
+                          metric={metric}
+                          value={ownEmployeeRow?.values.get(metric.id)}
+                          previousValue={ownEmployeeRow?.prevValues.get(
+                            metric.id
+                          )}
+                          compact
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Award className="h-3.5 w-3.5 text-primary" />
+                      <span>
+                        Мої результати мотивацій ({ownPersonalMotivations.length})
+                      </span>
+                    </div>
+
+                    {ownPersonalMotivations.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-border bg-card/70 px-3 py-4 text-center text-xs text-muted-foreground">
+                        Особистих результатів мотивацій у цьому зрізі поки немає.
+                      </p>
+                    ) : (
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {ownPersonalMotivations.map((mot) => (
+                          <div
+                            key={mot.id}
+                            className="rounded-xl border border-border bg-card p-3 shadow-xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-sm font-semibold text-foreground">
+                                {mot.title}
+                              </span>
+                              <MotivationStatusBadge status={mot.status} />
+                            </div>
+                            {mot.rewardText ? (
+                              <p className="mt-1.5 text-base font-bold text-emerald-700 dark:text-emerald-400">
+                                {mot.rewardText}
+                              </p>
+                            ) : null}
+                            {mot.progressText ? (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Прогрес:{" "}
+                                <strong className="font-medium text-foreground">
+                                  {mot.progressText}
+                                </strong>
+                              </p>
+                            ) : null}
+                            {mot.comment ? (
+                              <p className="mt-1 text-[11px] text-muted-foreground">
+                                {mot.comment}
+                              </p>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </CollapsibleRatingSection>
+            ) : null}
+
             {/* Блок 1: NPS та програма лояльності магазину */}
-            <section className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Trophy className="h-4 w-4 text-muted-foreground" />
-                  <h2 className="text-base font-semibold text-foreground">
-                    NPS та програма лояльності
-                    {selectedStore ? ` — ${selectedStore.storeName}` : ""}
-                  </h2>
+            <CollapsibleRatingSection
+              icon={<Trophy className="h-4 w-4" />}
+              title={`NPS та програма лояльності${selectedStore ? ` — ${selectedStore.storeName}` : ""}`}
+              isOpen={sections.isOpen("store_nps")}
+              onToggle={() => sections.toggle("store_nps")}
+              summary={
+                storeNpsComputed.hasAnyData ? (
+                  <>
+                    <span
+                      className={cn(
+                        "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                        storeNpsComputed.npsPass === true
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : storeNpsComputed.npsPass === false
+                            ? "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                            : "border-border bg-muted/40 text-foreground"
+                      )}
+                    >
+                      NPS:{" "}
+                      {formatRatingValue(
+                        storeNpsComputed.effectiveNpsPercent,
+                        "%"
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                        storeNpsComputed.loyaltyPass === true
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : storeNpsComputed.loyaltyPass === false
+                            ? "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                            : "border-border bg-muted/40 text-foreground"
+                      )}
+                    >
+                      ПЛ:{" "}
+                      {formatRatingValue(
+                        storeNpsComputed.effectiveLoyaltySharePercent,
+                        "%"
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                        storeNpsComputed.responsePass === true
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : storeNpsComputed.responsePass === false
+                            ? "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                            : "border-border bg-muted/40 text-foreground"
+                      )}
+                    >
+                      Відг:{" "}
+                      {formatRatingValue(
+                        storeNpsComputed.effectiveResponseSharePercent,
+                        "%"
+                      )}
+                    </span>
+                  </>
+                ) : (
+                  <span>Дані ще не внесено</span>
+                )
+              }
+              actions={
+                <>
                   {selectedStoreNetworkRank ? (
                     <button
                       type="button"
@@ -1801,56 +2999,268 @@ export function RatingsView({
                           ? setDrilldownStoreIdState(null)
                           : setViewTab("network")
                       }
-                      className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/8 px-2 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-primary/30 bg-primary/8 px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
                       title="Перейти до рейтингу всієї мережі"
                     >
-                      <Globe2 className="h-3 w-3" />
+                      <Globe2 className="h-3.5 w-3.5" />
                       <span>
-                        Мережа (NPS): #{selectedStoreNetworkRank.rank} з{" "}
+                        Мережа: #{selectedStoreNetworkRank.rank} з{" "}
                         {selectedStoreNetworkRank.total}
                       </span>
                     </button>
                   ) : null}
-                </div>
-
-                {isAdmin && selectedStore ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <NpsSettingsDialog
-                      thresholds={settings.npsThresholds}
-                      onSuccess={setFeedback}
-                    />
-                    <EditNpsDialog
-                      snapshot={effectiveSnapshot}
-                      storeName={selectedStore.storeName}
-                      storeEmployees={storeEmployees}
-                      currentNpsEntries={currentSnapshotNpsEntries}
-                      thresholds={settings.npsThresholds}
-                      initialTab="store"
-                      onSuccess={setFeedback}
-                    />
-                  </div>
-                ) : null}
-              </div>
-
+                  {isAdmin && selectedStore ? (
+                    <>
+                      <NpsSettingsDialog
+                        thresholds={settings.npsThresholds}
+                        onSuccess={setFeedback}
+                      />
+                      <EditNpsDialog
+                        snapshot={effectiveSnapshot}
+                        storeName={selectedStore.storeName}
+                        storeEmployees={storeEmployees}
+                        currentNpsEntries={currentSnapshotNpsEntries}
+                        thresholds={settings.npsThresholds}
+                        initialTab="store"
+                        onSuccess={setFeedback}
+                      />
+                    </>
+                  ) : null}
+                </>
+              }
+            >
               <NpsSummaryCards
                 entry={storeNpsEntry}
                 previousEntry={prevStoreNpsEntry}
                 thresholds={settings.npsThresholds}
               />
-            </section>
+            </CollapsibleRatingSection>
+
+            {/* Блок 1А: Виконання плану продажів магазину */}
+            <CollapsibleRatingSection
+              icon={<Target className="h-4 w-4" />}
+              title={`Виконання плану${selectedStore ? ` — ${selectedStore.storeName}` : ""}`}
+              badge={
+                <>
+                  <Badge variant="outline" className="text-[11px] font-normal">
+                    {formatPeriodMonthUk(effectiveMonth)}
+                  </Badge>
+                  {activeMonthSharesLabel && !currentStoreShares.isCustom ? (
+                    <Badge
+                      variant="secondary"
+                      className="hidden text-[10px] font-normal tabular-nums sm:inline-flex"
+                    >
+                      {activeMonthSharesLabel}
+                    </Badge>
+                  ) : null}
+                </>
+              }
+              isOpen={sections.isOpen("store_plan")}
+              onToggle={() => sections.toggle("store_plan")}
+              summary={
+                storePlanSummary.hasAnyData ? (
+                  <>
+                    {storePlanSummary.totalCompletionPercent !== null ? (
+                      <span
+                        className={cn(
+                          "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                          storePlanSummary.tone === "good" &&
+                            "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                          storePlanSummary.tone === "warn" &&
+                            "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                          storePlanSummary.tone === "bad" &&
+                            "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                        )}
+                      >
+                        {formatRatingValue(
+                          storePlanSummary.totalCompletionPercent,
+                          "%"
+                        )}
+                      </span>
+                    ) : null}
+                    <span className="tabular-nums">
+                      {storePlanSummary.totalActualAmount !== null
+                        ? `${formatUahAmount(storePlanSummary.totalActualAmount)} / `
+                        : "План: "}
+                      {formatUahAmount(storePlanSummary.totalPlanAmount)}
+                    </span>
+                  </>
+                ) : (
+                  <span>План ще не задано</span>
+                )
+              }
+              actions={
+                selectedStore ? (
+                  <>
+                    {isEmployee && canSeeStoreColleagues ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 bg-card text-xs"
+                        onClick={() => sections.toggle("emp_show_store_table")}
+                      >
+                        {showEmployeeStoreTable ? (
+                          <>
+                            <User className="h-3.5 w-3.5" />
+                            <span>Лише мої показники</span>
+                          </>
+                        ) : (
+                          <>
+                            <Users className="h-3.5 w-3.5" />
+                            <span>Уся таблиця магазину</span>
+                          </>
+                        )}
+                      </Button>
+                    ) : null}
+                    {isAdmin ? (
+                      <>
+                        <SalarySettingsDialog
+                          salaryConfig={settings.salaryConfig}
+                          planCategories={planCategories}
+                          onSuccess={setFeedback}
+                        />
+                        <ManagePlanCategoriesDialog
+                          categories={planCategories}
+                          monthlyPlanShares={monthlyPlanShares}
+                          activePeriodMonth={effectiveMonth}
+                          initialTab="monthly"
+                          trigger={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="bg-card"
+                            >
+                              <PieChart className="h-3.5 w-3.5" />
+                              <span>Частки на місяць</span>
+                            </Button>
+                          }
+                          onFeedback={setFeedback}
+                        />
+                        <EditStorePlanDialog
+                          periodMonth={effectiveMonth}
+                          snapshotDate={effectiveSnapshot.snapshotDate}
+                          sliceLabel={effectiveSnapshot.label}
+                          stores={stores}
+                          singleStoreId={selectedStore.id}
+                          snapshotsByStoreId={
+                            new Map([[selectedStore.id, effectiveSnapshot]])
+                          }
+                          planCategories={planCategories}
+                          monthlyPlanShares={monthlyPlanShares}
+                          storePlans={storePlans}
+                          planActuals={planActuals}
+                          onSuccess={setFeedback}
+                        />
+                      </>
+                    ) : null}
+                    {canEditOwnStoreData ? (
+                      <>
+                        <AllocateEmployeePlanDialog
+                          storeId={selectedStore.id}
+                          storeName={selectedStore.storeName}
+                          periodMonth={effectiveMonth}
+                          snapshot={effectiveSnapshot}
+                          storeEmployees={storeEmployees}
+                          planCategories={planCategories}
+                          monthlyPlanShares={monthlyPlanShares}
+                          storePlan={currentStorePlan}
+                          allocations={currentStoreAllocations}
+                          snapshotPlanActuals={currentSnapshotPlanActuals}
+                          initialTab="allocate"
+                          onSuccess={setFeedback}
+                        />
+                        <AllocateEmployeePlanDialog
+                          storeId={selectedStore.id}
+                          storeName={selectedStore.storeName}
+                          periodMonth={effectiveMonth}
+                          snapshot={effectiveSnapshot}
+                          storeEmployees={storeEmployees}
+                          planCategories={planCategories}
+                          monthlyPlanShares={monthlyPlanShares}
+                          storePlan={currentStorePlan}
+                          allocations={currentStoreAllocations}
+                          snapshotPlanActuals={currentSnapshotPlanActuals}
+                          initialTab="actuals"
+                          trigger={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="bg-card"
+                            >
+                              <Target className="h-3.5 w-3.5" />
+                              <span>Факт: УТ / Бопіс</span>
+                            </Button>
+                          }
+                          onSuccess={setFeedback}
+                        />
+                      </>
+                    ) : null}
+                  </>
+                ) : null
+              }
+            >
+              {storeSalesDashboard ? (
+                <StorePlanBoard
+                  dashboard={storeSalesDashboard}
+                  summary={storePlanSummary}
+                  previousSummary={prevStorePlanSummary}
+                  snapshotId={effectiveSnapshot.id}
+                  currentUserId={currentUserId}
+                  currentUserRole={currentUserRole}
+                  canEditStoreData={canEditOwnStoreData}
+                  canSeeColleagues={effectiveShowColleagues}
+                  isCustomShares={currentStoreShares.isCustom}
+                  planNotes={currentStorePlan?.notes}
+                  onFeedback={setFeedback}
+                />
+              ) : (
+                <PlanSummaryBlock
+                  summary={storePlanSummary}
+                  previousSummary={prevStorePlanSummary}
+                  subtitle={currentStorePlan?.notes || undefined}
+                  isCustomShares={currentStoreShares.isCustom}
+                />
+              )}
+            </CollapsibleRatingSection>
 
             {/* Блок 1Б: Інші показники магазину (KPI) */}
-            <section className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Store className="h-4 w-4 text-muted-foreground" />
-                  <h2 className="text-base font-semibold text-foreground">
-                    Інші показники магазину
-                  </h2>
-                </div>
-
-                {canEditOwnStoreData && selectedStore ? (
-                  <div className="flex flex-wrap items-center gap-2">
+            <CollapsibleRatingSection
+              icon={<Store className="h-4 w-4" />}
+              title="Інші показники магазину"
+              badge={
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                  {storeMetrics.length}
+                </Badge>
+              }
+              isOpen={sections.isOpen("store_kpi")}
+              onToggle={() => sections.toggle("store_kpi")}
+              summary={(() => {
+                const filled = storeMetrics
+                  .map((m) => ({ m, v: storeValueMap.get(m.id) }))
+                  .filter((x) => x.v !== undefined);
+                if (filled.length === 0) return <span>Дані ще не внесено</span>;
+                return (
+                  <>
+                    {filled.slice(0, 3).map(({ m, v }) => (
+                      <span
+                        key={m.id}
+                        className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] tabular-nums text-foreground"
+                      >
+                        {m.name}:{" "}
+                        <strong>
+                          {formatRatingValue(v!.actualValue, m.unit)}
+                        </strong>
+                      </span>
+                    ))}
+                  </>
+                );
+              })()}
+              actions={
+                canEditOwnStoreData && selectedStore ? (
+                  <>
                     <ImportRatingsDialog
                       snapshot={effectiveSnapshot}
                       storeName={selectedStore.storeName}
@@ -1868,10 +3278,10 @@ export function RatingsView({
                       initialTab="store"
                       onSuccess={setFeedback}
                     />
-                  </div>
-                ) : null}
-              </div>
-
+                  </>
+                ) : null
+              }
+            >
               {storeMetrics.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
                   Немає інших активних показників магазину.
@@ -1888,109 +3298,34 @@ export function RatingsView({
                   ))}
                 </div>
               )}
-            </section>
-
-            {/* Блок 2 (тільки для працівника): Мої особисті показники, NPS та мотивації */}
-            {isEmployee ? (
-              <section className="space-y-3 rounded-xl border border-primary/25 bg-primary/[0.03] p-3.5 sm:p-4 dark:bg-primary/[0.06]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <User className="h-4 w-4 text-primary" />
-                    <h2 className="text-base font-semibold text-foreground">
-                      Мої особисті показники, NPS та мотивації
-                    </h2>
-                  </div>
-                  <Badge variant="outline" className="text-[11px]">
-                    {ownEmployeeRow?.displayName ?? "Мій результат"}
-                  </Badge>
-                </div>
-
-                <NpsSummaryCards
-                  entry={ownEmployeeRow?.npsEntry}
-                  previousEntry={ownEmployeeRow?.prevNpsEntry}
-                  thresholds={settings.npsThresholds}
-                  compact
-                />
-
-                {employeeMetrics.length > 0 ? (
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                    {employeeMetrics.map((metric) => (
-                      <KpiCard
-                        key={metric.id}
-                        metric={metric}
-                        value={ownEmployeeRow?.values.get(metric.id)}
-                        previousValue={ownEmployeeRow?.prevValues.get(metric.id)}
-                        compact
-                      />
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <Award className="h-3.5 w-3.5 text-primary" />
-                    <span>
-                      Мої результати мотивацій ({ownPersonalMotivations.length})
-                    </span>
-                  </div>
-
-                  {ownPersonalMotivations.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-border bg-card/70 px-3 py-4 text-center text-xs text-muted-foreground">
-                      Особистих результатів мотивацій у цьому зрізі поки немає.
-                    </p>
-                  ) : (
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      {ownPersonalMotivations.map((mot) => (
-                        <div
-                          key={mot.id}
-                          className="rounded-xl border border-border bg-card p-3 shadow-xs"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-sm font-semibold text-foreground">
-                              {mot.title}
-                            </span>
-                            <MotivationStatusBadge status={mot.status} />
-                          </div>
-                          {mot.rewardText ? (
-                            <p className="mt-1.5 text-base font-bold text-emerald-700 dark:text-emerald-400">
-                              {mot.rewardText}
-                            </p>
-                          ) : null}
-                          {mot.progressText ? (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Прогрес:{" "}
-                              <strong className="font-medium text-foreground">
-                                {mot.progressText}
-                              </strong>
-                            </p>
-                          ) : null}
-                          {mot.comment ? (
-                            <p className="mt-1 text-[11px] text-muted-foreground">
-                              {mot.comment}
-                            </p>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
-            ) : null}
+            </CollapsibleRatingSection>
 
             {/* Блок 3: Рейтинг і показники працівників магазину */}
-            {canSeeStoreColleagues ? (
-              <section className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-muted-foreground" />
-                    <h2 className="text-base font-semibold text-foreground">
-                      Рейтинг працівників магазину ({storeEmployeeRows.length})
-                    </h2>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
+            {effectiveShowColleagues ? (
+              <CollapsibleRatingSection
+                icon={<Users className="h-4 w-4" />}
+                title="Рейтинг працівників магазину"
+                badge={
+                  <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                    {storeEmployeeRows.length}
+                  </Badge>
+                }
+                isOpen={sections.isOpen("store_employees")}
+                onToggle={() => sections.toggle("store_employees")}
+                summary={
+                  storeEmployeeRows[0] && storeEmployeeRows[0].hasAnyValue ? (
+                    <span>
+                      Топ:{" "}
+                      <strong className="text-foreground">
+                        {storeEmployeeRows[0].displayName}
+                      </strong>
+                    </span>
+                  ) : null
+                }
+                actions={
+                  <>
                     {/* Мобільний вибір метрики сортування */}
-                    <div className="w-44 md:hidden">
+                    <div className="w-40 md:hidden">
                       <AppSelect
                         ariaLabel="Сортувати працівників за"
                         size="sm"
@@ -2001,6 +3336,7 @@ export function RatingsView({
                           { value: "nps", label: "NPS %" },
                           { value: "nps_loyalty", label: "Доля ПЛ %" },
                           { value: "nps_response", label: "Доля відгуків %" },
+                          { value: "plan", label: "Виконання плану %" },
                           { value: "name", label: "За алфавітом" },
                           ...employeeMetrics.map((m) => ({
                             value: m.id,
@@ -2012,6 +3348,31 @@ export function RatingsView({
 
                     {canEditOwnStoreData && selectedStore ? (
                       <>
+                        <AllocateEmployeePlanDialog
+                          storeId={selectedStore.id}
+                          storeName={selectedStore.storeName}
+                          periodMonth={effectiveMonth}
+                          snapshot={effectiveSnapshot}
+                          storeEmployees={storeEmployees}
+                          planCategories={planCategories}
+                          monthlyPlanShares={monthlyPlanShares}
+                          storePlan={currentStorePlan}
+                          allocations={currentStoreAllocations}
+                          snapshotPlanActuals={currentSnapshotPlanActuals}
+                          initialTab="actuals"
+                          trigger={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="bg-card"
+                            >
+                              <Target className="h-3.5 w-3.5" />
+                              <span>Факт плану</span>
+                            </Button>
+                          }
+                          onSuccess={setFeedback}
+                        />
                         <EditNpsDialog
                           snapshot={effectiveSnapshot}
                           storeName={selectedStore.storeName}
@@ -2054,8 +3415,9 @@ export function RatingsView({
                         />
                       </>
                     ) : null}
-                  </div>
-                </div>
+                  </>
+                }
+              >
 
                 {storeEmployeeRows.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-xs text-muted-foreground">
@@ -2099,6 +3461,7 @@ export function RatingsView({
                                   ["nps", `NPS (≥${settings.npsThresholds.minNpsPercent}%)`],
                                   ["nps_loyalty", `Доля ПЛ (≥${settings.npsThresholds.minLoyaltySharePercent}%)`],
                                   ["nps_response", `Відгуки (≥${settings.npsThresholds.minResponseSharePercent}%)`],
+                                  ["plan", "План %"],
                                 ] as const
                               ).map(([colKey, colLabel]) => {
                                 const isActive = empSortMetricId === colKey;
@@ -2236,7 +3599,7 @@ export function RatingsView({
                                       }
                                     />
                                   </td>
-                                  <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                                  <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
                                     <NpsMetricCell
                                       percent={
                                         row.npsComputed
@@ -2249,6 +3612,30 @@ export function RatingsView({
                                           : undefined
                                       }
                                     />
+                                  </td>
+                                  <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                                    <PlanCompletionCell
+                                      percent={
+                                        row.planSummary.totalCompletionPercent
+                                      }
+                                      tone={row.planSummary.tone}
+                                      actualAmount={
+                                        row.planSummary.totalActualAmount
+                                      }
+                                      planAmount={
+                                        row.planSummary.totalPlanAmount
+                                      }
+                                      categories={row.planSummary.categories}
+                                    />
+                                    {row.planTarget &&
+                                    (row.planTarget.workingDays > 0 ||
+                                      row.planTarget.isManual) ? (
+                                      <div className="text-[10px] tabular-nums text-muted-foreground">
+                                        {row.planTarget.isManual
+                                          ? "вручну"
+                                          : `${row.planTarget.workingDays} дн. × ${String(row.planTarget.employmentRate).replace(".", ",")}`}
+                                      </div>
+                                    ) : null}
                                   </td>
                                   {employeeMetrics.map((metric) => {
                                     const val = row.values.get(metric.id);
@@ -2414,6 +3801,36 @@ export function RatingsView({
                               </div>
                             </div>
 
+                            {row.planSummary.hasAnyData ? (
+                              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-muted/35 px-2.5 py-1.5">
+                                <div className="min-w-0">
+                                  <p className="text-[10px] text-muted-foreground">
+                                    Виконання плану
+                                    {row.planTarget &&
+                                    !row.planTarget.isManual &&
+                                    row.planTarget.workingDays > 0
+                                      ? ` · ${row.planTarget.workingDays} дн. × ${String(row.planTarget.employmentRate).replace(".", ",")}`
+                                      : ""}
+                                  </p>
+                                  <p className="truncate text-[11px] font-medium tabular-nums text-foreground">
+                                    {row.planSummary.totalActualAmount !== null
+                                      ? `${formatUahAmount(row.planSummary.totalActualAmount)} / `
+                                      : "План: "}
+                                    {formatUahAmount(
+                                      row.planSummary.totalPlanAmount
+                                    )}
+                                  </p>
+                                </div>
+                                <PlanCompletionCell
+                                  percent={
+                                    row.planSummary.totalCompletionPercent
+                                  }
+                                  tone={row.planSummary.tone}
+                                  categories={row.planSummary.categories}
+                                />
+                              </div>
+                            ) : null}
+
                             {employeeMetrics.length > 0 ? (
                               <div className="mt-2 grid grid-cols-2 gap-2">
                                 {employeeMetrics.map((metric) => {
@@ -2445,22 +3862,41 @@ export function RatingsView({
                     </div>
                   </>
                 )}
-              </section>
+              </CollapsibleRatingSection>
             ) : null}
 
             {/* Блок 4: Результати мотивацій (магазин; для admin/store також мотивації всіх продавців) */}
-            <section className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Award className="h-4 w-4 text-muted-foreground" />
-                  <h2 className="text-base font-semibold text-foreground">
-                    {isEmployee
-                      ? `Мотивації магазину (${storeLevelMotivations.length})`
-                      : `Результати мотивацій (${filteredAllMotivations.length})`}
-                  </h2>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
+            <CollapsibleRatingSection
+              icon={<Award className="h-4 w-4" />}
+              title={isEmployee ? "Мотивації магазину" : "Результати мотивацій"}
+              badge={
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                  {isEmployee
+                    ? storeLevelMotivations.length
+                    : filteredAllMotivations.length}
+                </Badge>
+              }
+              isOpen={sections.isOpen("store_motivations")}
+              onToggle={() => sections.toggle("store_motivations")}
+              summary={(() => {
+                const list = isEmployee
+                  ? storeLevelMotivations
+                  : currentMotivations;
+                if (list.length === 0) return <span>Немає записів</span>;
+                const achieved = list.filter(
+                  (m) => m.status === "achieved"
+                ).length;
+                return (
+                  <span>
+                    Виконано:{" "}
+                    <strong className="text-foreground">
+                      {achieved} з {list.length}
+                    </strong>
+                  </span>
+                );
+              })()}
+              actions={
+                <>
                   {!isEmployee && currentMotivations.length > 0 ? (
                     <>
                       <AppSelect
@@ -2468,7 +3904,7 @@ export function RatingsView({
                         size="sm"
                         value={motEmployeeFilter}
                         onValueChange={setMotEmployeeFilter}
-                        className="w-44"
+                        className="w-40"
                         options={[
                           { value: "all", label: "Усі (магазин + продавці)" },
                           { value: "store", label: "Лише магазин" },
@@ -2483,7 +3919,7 @@ export function RatingsView({
                         size="sm"
                         value={motStatusFilter}
                         onValueChange={setMotStatusFilter}
-                        className="w-36"
+                        className="w-32"
                         options={[
                           { value: "all", label: "Усі статуси" },
                           ...RATING_MOTIVATION_STATUSES.map((st) => ({
@@ -2509,8 +3945,9 @@ export function RatingsView({
                       onSuccess={setFeedback}
                     />
                   ) : null}
-                </div>
-              </div>
+                </>
+              }
+            >
 
               {(() => {
                 const visibleMotivations = isEmployee
@@ -2654,15 +4091,15 @@ export function RatingsView({
                   </div>
                 );
               })()}
-            </section>
+            </CollapsibleRatingSection>
           </div>
         )
       ) : (
         /* ====================================================================
          * ВКЛАДКА 2 / ГОЛОВНИЙ ЕКРАН АДМІНА: ОГЛЯД МЕРЕЖІ ЗА ЗРІЗОМ
          * ==================================================================== */
-        <div className="space-y-6">
-          {/* Мета-панель мережевого зрізу + кнопка «Закрити місяць» */}
+        <div className="space-y-3.5">
+          {/* Мета-панель мережевого зрізу + кнопка «Розгорнути все / Згорнути все» + «Закрити місяць» */}
           {isAdmin && effectiveAdminSlice ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/25 px-3.5 py-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
@@ -2687,6 +4124,31 @@ export function RatingsView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5 bg-card px-2.5 text-xs"
+                  onClick={() =>
+                    sections.setMany(
+                      NETWORK_SECTION_KEYS,
+                      !anyNetworkSectionOpen
+                    )
+                  }
+                >
+                  {anyNetworkSectionOpen ? (
+                    <>
+                      <ChevronsDownUp className="h-3.5 w-3.5" />
+                      <span>Згорнути все</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronsUpDown className="h-3.5 w-3.5" />
+                      <span>Розгорнути все</span>
+                    </>
+                  )}
+                </Button>
+
                 {adminMonthSlices.length === 1 &&
                 effectiveAdminSlice.isMonthlySummary ? (
                   <Badge
@@ -2765,34 +4227,124 @@ export function RatingsView({
                 )}
               </div>
 
-              {networkSliceDatesMeta.length > 1 ? (
-                <AppSelect
-                  ariaLabel="Зріз мережі"
+              <div className="flex flex-wrap items-center gap-2">
+                {networkSliceDatesMeta.length > 1 ? (
+                  <AppSelect
+                    ariaLabel="Зріз мережі"
+                    size="sm"
+                    value={effectiveNetworkSliceDate ?? ""}
+                    onValueChange={setSelectedNetworkSliceDateState}
+                    className="w-52"
+                    options={networkSliceDatesMeta.map((s) => ({
+                      value: s.snapshotDate,
+                      label: s.isMonthlySummary ? `★ ${s.label}` : s.label,
+                      hint: formatDateUk(s.snapshotDate) ?? s.snapshotDate,
+                    }))}
+                  />
+                ) : null}
+
+                <Button
+                  type="button"
                   size="sm"
-                  value={effectiveNetworkSliceDate ?? ""}
-                  onValueChange={setSelectedNetworkSliceDateState}
-                  className="w-52"
-                  options={networkSliceDatesMeta.map((s) => ({
-                    value: s.snapshotDate,
-                    label: s.isMonthlySummary ? `★ ${s.label}` : s.label,
-                    hint: formatDateUk(s.snapshotDate) ?? s.snapshotDate,
-                  }))}
-                />
-              ) : null}
+                  variant="outline"
+                  className="h-7 gap-1.5 bg-card px-2.5 text-xs text-foreground"
+                  onClick={() =>
+                    sections.setMany(
+                      NETWORK_SECTION_KEYS,
+                      !anyNetworkSectionOpen
+                    )
+                  }
+                >
+                  {anyNetworkSectionOpen ? (
+                    <>
+                      <ChevronsDownUp className="h-3.5 w-3.5" />
+                      <span>Згорнути все</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronsUpDown className="h-3.5 w-3.5" />
+                      <span>Розгорнути все</span>
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           )}
 
-          {/* Блок NPS та рейтингу мережі (тільки NPS-кнопки: Автоімпорт NPS + ПЛ, Пороги NPS) */}
-          <section className="space-y-3">
-            {isAdmin && effectiveAdminSlice ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Globe2 className="h-4 w-4 text-muted-foreground" />
-                  <h2 className="text-base font-semibold text-foreground">
-                    NPS та програма лояльності мережі
-                  </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
+          {/* Блок 1: NPS та програма лояльності мережі (згортаний) */}
+          <CollapsibleRatingSection
+            icon={<Globe2 className="h-4 w-4" />}
+            title="NPS та програма лояльності мережі"
+            badge={
+              networkImportedStoreRows.length > 0 ? (
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                  {networkImportedStoreRows.length} маг.
+                </Badge>
+              ) : null
+            }
+            isOpen={sections.isOpen("net_nps")}
+            onToggle={() => sections.toggle("net_nps")}
+            summary={
+              networkTotalBenchmark ? (
+                <>
+                  <span
+                    className={cn(
+                      "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                      networkTotalBenchmark.computed.npsPass === true
+                        ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : networkTotalBenchmark.computed.npsPass === false
+                          ? "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                          : "border-border bg-muted/40 text-foreground"
+                    )}
+                  >
+                    NPS:{" "}
+                    {formatRatingValue(
+                      networkTotalBenchmark.computed.effectiveNpsPercent,
+                      "%"
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                      networkTotalBenchmark.computed.loyaltyPass === true
+                        ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : networkTotalBenchmark.computed.loyaltyPass === false
+                          ? "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                          : "border-border bg-muted/40 text-foreground"
+                    )}
+                  >
+                    ПЛ:{" "}
+                    {formatRatingValue(
+                      networkTotalBenchmark.computed
+                        .effectiveLoyaltySharePercent,
+                      "%"
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                      networkTotalBenchmark.computed.responsePass === true
+                        ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : networkTotalBenchmark.computed.responsePass === false
+                          ? "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                          : "border-border bg-muted/40 text-foreground"
+                    )}
+                  >
+                    Відг:{" "}
+                    {formatRatingValue(
+                      networkTotalBenchmark.computed
+                        .effectiveResponseSharePercent,
+                      "%"
+                    )}
+                  </span>
+                </>
+              ) : (
+                <span>Звіти НПС / КЛ ще не завантажено</span>
+              )
+            }
+            actions={
+              isAdmin && effectiveAdminSlice ? (
+                <>
                   <NpsSettingsDialog
                     thresholds={settings.npsThresholds}
                     onSuccess={setFeedback}
@@ -2809,9 +4361,10 @@ export function RatingsView({
                     npsThresholds={settings.npsThresholds}
                     onSuccess={handleNetworkImportSuccess}
                   />
-                </div>
-              </div>
-            ) : null}
+                </>
+              ) : null
+            }
+          >
 
             {networkTotalBenchmark || networkRegionBenchmarks.length > 0 ? (
               <div className="space-y-3">
@@ -3010,36 +4563,492 @@ export function RatingsView({
             ) : isAdmin ? (
               <div className="rounded-xl border border-dashed border-border bg-card px-4 py-5 text-center text-xs text-muted-foreground">
                 Мережеві Excel-звіти НПС і КЛ ще не завантажені в цей зріз —
-                натисніть <strong className="text-foreground">«Автоімпорт NPS + ПЛ»</strong>{" "}
+                натисніть{" "}
+                <strong className="text-foreground">«Автоімпорт NPS + ПЛ»</strong>{" "}
                 вище або відкрийте підключений магазин у таблиці нижче для
                 внесення продавців і мотивацій.
               </div>
-            ) : null}
-          </section>
-
-          {/* Таблиця 1: Рейтинг магазинів мережі */}
-          <section className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-muted-foreground" />
-                <h2 className="text-base font-semibold text-foreground">
-                  Рейтинг магазинів мережі ({networkStoreRows.length})
-                </h2>
-                {effectiveRegionFilter !== "all" ? (
-                  <Badge variant="secondary" className="gap-1 text-xs">
-                    <span>{effectiveRegionFilter}</span>
-                    <button
-                      type="button"
-                      onClick={() => setNetworkRegionFilter("all")}
-                      aria-label="Скинути фільтр регіону"
-                      className="ml-0.5 rounded hover:text-foreground"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ) : null}
+            ) : (
+              <div className="rounded-xl border border-dashed border-border bg-card px-4 py-5 text-center text-xs text-muted-foreground">
+                Мережеві звіти НПС і КЛ за цей період ще не завантажено.
               </div>
-            </div>
+            )}
+          </CollapsibleRatingSection>
+
+          {/* Блок 2: Виконання плану продажів по підключених магазинах (згортаний) */}
+          {isAdmin || networkPlanSummary.hasAny ? (
+            <CollapsibleRatingSection
+              icon={<Target className="h-4 w-4" />}
+              title="Виконання плану продажів"
+              badge={
+                <>
+                  <Badge variant="outline" className="text-[11px] font-normal">
+                    {formatPeriodMonthUk(effectiveMonth)}
+                  </Badge>
+                  {activeMonthSharesLabel ? (
+                    <Badge
+                      variant="secondary"
+                      className={cn(
+                        "hidden text-[10px] font-normal tabular-nums sm:inline-flex",
+                        activeMonthNetworkShares.source === "monthly" &&
+                          "border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      )}
+                      title={
+                        activeMonthNetworkShares.source === "monthly"
+                          ? `Частки задано індивідуально на ${formatPeriodMonthUk(effectiveMonth)}`
+                          : activeMonthNetworkShares.source ===
+                                "inherited_monthly" &&
+                              activeMonthNetworkShares.sourceMonth
+                            ? `Частки успадковано з ${formatPeriodMonthUk(activeMonthNetworkShares.sourceMonth)}`
+                            : "Частки за замовчуванням"
+                      }
+                    >
+                      {activeMonthSharesLabel}
+                    </Badge>
+                  ) : null}
+                </>
+              }
+              isOpen={sections.isOpen("net_plan")}
+              onToggle={() => sections.toggle("net_plan")}
+              summary={
+                networkPlanSummary.hasAny ? (
+                  <>
+                    {networkPlanSummary.completionPercent !== null ? (
+                      <span
+                        className={cn(
+                          "rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                          networkPlanSummary.tone === "good" &&
+                            "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                          networkPlanSummary.tone === "warn" &&
+                            "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                          networkPlanSummary.tone === "bad" &&
+                            "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                        )}
+                      >
+                        {formatRatingValue(
+                          networkPlanSummary.completionPercent,
+                          "%"
+                        )}
+                      </span>
+                    ) : null}
+                    <span className="tabular-nums">
+                      {networkPlanSummary.totalActual !== null
+                        ? `${formatUahAmount(networkPlanSummary.totalActual)} / `
+                        : "План: "}
+                      {formatUahAmount(networkPlanSummary.totalPlan)}
+                    </span>
+                    <span>
+                      ({networkPlanSummary.storesWithPlan}/
+                      {networkPlanSummary.totalConnectedStores} маг.)
+                    </span>
+                  </>
+                ) : (
+                  <span>План ще не задано</span>
+                )
+              }
+              actions={
+                isAdmin && effectiveAdminSlice ? (
+                  <>
+                    <SalarySettingsDialog
+                      salaryConfig={settings.salaryConfig}
+                      planCategories={planCategories}
+                      onSuccess={setFeedback}
+                    />
+                    <ManagePlanCategoriesDialog
+                      categories={planCategories}
+                      monthlyPlanShares={monthlyPlanShares}
+                      activePeriodMonth={effectiveMonth}
+                      initialTab="monthly"
+                      trigger={
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="bg-card"
+                        >
+                          <PieChart className="h-3.5 w-3.5" />
+                          <span>Частки на місяць</span>
+                        </Button>
+                      }
+                      onFeedback={setFeedback}
+                    />
+                    <ImportSalesPlanDialog
+                      periodMonth={effectiveAdminSlice.periodMonth}
+                      snapshotDate={effectiveAdminSlice.snapshotDate}
+                      sliceLabel={effectiveAdminSlice.label}
+                      stores={stores}
+                      storeReportAliases={settings.storeReportAliases}
+                      snapshotsByStoreId={effectiveAdminSlice.snapshotsByStoreId}
+                      planCategories={planCategories}
+                      monthlyPlanShares={monthlyPlanShares}
+                      storePlans={storePlans}
+                      onSuccess={setFeedback}
+                    />
+                    <EditStorePlanDialog
+                      periodMonth={effectiveAdminSlice.periodMonth}
+                      snapshotDate={effectiveAdminSlice.snapshotDate}
+                      sliceLabel={effectiveAdminSlice.label}
+                      stores={stores}
+                      snapshotsByStoreId={effectiveAdminSlice.snapshotsByStoreId}
+                      planCategories={planCategories}
+                      monthlyPlanShares={monthlyPlanShares}
+                      storePlans={storePlans}
+                      planActuals={planActuals}
+                      onSuccess={setFeedback}
+                    />
+                  </>
+                ) : null
+              }
+            >
+              {networkPlanSummary.hasAny ? (
+                <div className="rounded-xl border border-border bg-card p-3.5 shadow-xs dark:shadow-black/20">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Сумарний факт / план підключених магазинів (
+                        {networkPlanSummary.storesWithPlan} з{" "}
+                        {networkPlanSummary.totalConnectedStores})
+                      </p>
+                      <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                        <span className="text-xl font-bold text-foreground">
+                          {networkPlanSummary.totalActual !== null
+                            ? formatUahAmount(networkPlanSummary.totalActual)
+                            : "—"}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          / {formatUahAmount(networkPlanSummary.totalPlan)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <PlanCompletionCell
+                      percent={networkPlanSummary.completionPercent}
+                      tone={networkPlanSummary.tone}
+                    />
+                  </div>
+
+                  {networkPlanSummary.categories.length > 0 ? (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                      {networkPlanSummary.categories.map((cat) => (
+                        <div
+                          key={cat.categoryId}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-medium text-foreground">
+                              {cat.name}{" "}
+                              <span className="text-[10px] text-muted-foreground">
+                                (
+                                {activeMonthNetworkShares.shares[
+                                  cat.categoryId
+                                ] ?? 0}
+                                %)
+                              </span>
+                            </p>
+                            <p className="truncate text-[11px] tabular-nums text-muted-foreground">
+                              {cat.actual !== null
+                                ? formatUahAmount(cat.actual)
+                                : "—"}{" "}
+                              / {formatUahAmount(cat.plan)}
+                            </p>
+                          </div>
+                          <PlanCompletionCell
+                            percent={cat.percent}
+                            tone={cat.tone}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {networkPlanSummary.storeBreakdown.length > 0 ? (
+                    <div className="mt-3 border-t border-border/70 pt-3">
+                      <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+                        {isAdmin
+                          ? "По підключених магазинах — натисніть, щоб відкрити повну таблицю продавців і ЗП:"
+                          : "По підключених магазинах:"}
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {networkPlanSummary.storeBreakdown.map((st) => {
+                          const isOwn = st.storeId === ownStoreId;
+                          const canOpen = isAdmin || isOwn;
+                          const content = (
+                            <>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <Store className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                  <span className="truncate text-xs font-semibold text-foreground">
+                                    {st.storeName}
+                                  </span>
+                                  {isOwn ? (
+                                    <Badge
+                                      variant="secondary"
+                                      className="h-4 px-1.5 text-[10px]"
+                                    >
+                                      Мій
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] tabular-nums text-muted-foreground">
+                                  {st.totalActual !== null
+                                    ? formatUahAmount(st.totalActual)
+                                    : "—"}{" "}
+                                  / {formatUahAmount(st.totalPlan)}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <PlanCompletionCell
+                                  percent={st.percent}
+                                  tone={st.tone}
+                                />
+                                {canOpen ? (
+                                  <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary">
+                                    <span>Таблиця</span>
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                  </span>
+                                ) : null}
+                              </div>
+                            </>
+                          );
+
+                          if (canOpen) {
+                            return (
+                              <button
+                                key={st.storeId}
+                                type="button"
+                                onClick={() => {
+                                  if (isAdmin) {
+                                    setAdminTab("slice");
+                                    setDrilldownStoreIdState(st.storeId);
+                                  } else {
+                                    setViewTab("store");
+                                  }
+                                }}
+                                className={cn(
+                                  "flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/[0.04]",
+                                  isOwn
+                                    ? "border-primary/30 bg-primary/[0.03]"
+                                    : "border-border/70 bg-muted/15"
+                                )}
+                              >
+                                {content}
+                              </button>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={st.storeId}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/15 px-3 py-2"
+                            >
+                              {content}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : isAdmin ? (
+                <div className="rounded-xl border border-dashed border-border bg-card px-4 py-4 text-center text-xs text-muted-foreground">
+                  Місячні плани магазинів за {formatPeriodMonthUk(effectiveMonth)}{" "}
+                  ще не задано — натисніть{" "}
+                  <strong className="text-foreground">«Внести план / факт»</strong>{" "}
+                  або{" "}
+                  <strong className="text-foreground">«Імпорт плану (Excel)»</strong>,
+                  після чого магазини зможуть розподілити план між працівниками за
+                  робочими днями та ставкою.
+                </div>
+              ) : null}
+            </CollapsibleRatingSection>
+          ) : null}
+
+          {/* Блок 3: Інші показники (KPI) по мережі (згортаний) */}
+          {storeMetrics.length > 0 ? (
+            <CollapsibleRatingSection
+              icon={<BarChart3 className="h-4 w-4" />}
+              title="Інші показники (KPI) мережі"
+              badge={
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                  {storeMetrics.length}
+                </Badge>
+              }
+              isOpen={sections.isOpen("net_kpi")}
+              onToggle={() => sections.toggle("net_kpi")}
+              summary={(() => {
+                const filled = networkKpiSummary.filter(
+                  (k) => k.headlineValue !== null
+                );
+                if (filled.length === 0) return <span>Дані ще не внесено</span>;
+                return (
+                  <>
+                    {filled.slice(0, 3).map((item) => (
+                      <span
+                        key={item.metric.id}
+                        className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] tabular-nums text-foreground"
+                      >
+                        {item.metric.name}:{" "}
+                        <strong>
+                          {formatRatingValue(
+                            item.headlineValue,
+                            item.metric.unit
+                          )}
+                        </strong>
+                      </span>
+                    ))}
+                  </>
+                );
+              })()}
+            >
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {networkKpiSummary.map((item) => {
+                  const badgeColor =
+                    item.completionPercent === null
+                      ? ""
+                      : item.completionPercent >= 100
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : item.completionPercent >= 80
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300";
+
+                  return (
+                    <div
+                      key={item.metric.id}
+                      className="flex flex-col justify-between rounded-xl border border-border bg-card p-3.5 shadow-xs dark:shadow-black/20"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="block truncate text-xs font-medium text-muted-foreground">
+                            {item.metric.name}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground/80">
+                            {item.isAverageMetric
+                              ? "Середнє по мережі"
+                              : "Сума по мережі"}
+                          </span>
+                        </div>
+                        {item.completionPercent !== null ? (
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                              badgeColor
+                            )}
+                          >
+                            {item.completionPercent}%
+                          </span>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="h-5 shrink-0 px-1.5 text-[10px] font-normal tabular-nums"
+                          >
+                            {item.storesCount}/{stores.length}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                        {item.headlineValue !== null
+                          ? formatRatingValue(
+                              item.headlineValue,
+                              item.metric.unit
+                            )
+                          : "—"}
+                      </div>
+
+                      <div className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
+                        {item.secondaryAverage !== null ? (
+                          <p className="tabular-nums">
+                            Середнє на маг.:{" "}
+                            <strong className="font-medium text-foreground">
+                              {formatRatingValue(
+                                item.secondaryAverage,
+                                item.metric.unit
+                              )}
+                            </strong>
+                          </p>
+                        ) : null}
+                        {item.targetValue !== null ? (
+                          <p className="tabular-nums">
+                            План:{" "}
+                            <strong className="font-medium text-foreground">
+                              {formatRatingValue(
+                                item.targetValue,
+                                item.metric.unit
+                              )}
+                            </strong>
+                          </p>
+                        ) : null}
+                        {item.leader ? (
+                          <p className="truncate">
+                            Лідер:{" "}
+                            <strong className="font-medium text-foreground">
+                              {item.leader.storeName}
+                            </strong>{" "}
+                            (
+                            {formatRatingValue(
+                              item.leader.value,
+                              item.metric.unit
+                            )}
+                            )
+                          </p>
+                        ) : (
+                          <p>Дані по магазинах ще не внесено</p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CollapsibleRatingSection>
+          ) : null}
+
+          {/* Блок 4: Рейтинг магазинів мережі (згортаний) */}
+          <CollapsibleRatingSection
+            icon={<Building2 className="h-4 w-4" />}
+            title="Рейтинг магазинів мережі"
+            badge={
+              <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                {networkStoreRows.length}
+              </Badge>
+            }
+            isOpen={sections.isOpen("net_stores")}
+            onToggle={() => sections.toggle("net_stores")}
+            summary={
+              networkStoreRows.length > 0 ? (
+                <>
+                  <span>
+                    Підключено:{" "}
+                    <strong className="text-foreground">{stores.length}</strong>
+                  </span>
+                  {networkStoreRows[0] ? (
+                    <span>
+                      · Топ:{" "}
+                      <strong className="text-foreground">
+                        {networkStoreRows[0].storeName}
+                      </strong>
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                <span>Немає зрізів</span>
+              )
+            }
+            actions={
+              effectiveRegionFilter !== "all" ? (
+                <Badge variant="secondary" className="gap-1 text-xs">
+                  <span>{effectiveRegionFilter}</span>
+                  <button
+                    type="button"
+                    onClick={() => setNetworkRegionFilter("all")}
+                    aria-label="Скинути фільтр регіону"
+                    className="ml-0.5 rounded hover:text-foreground"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              ) : null
+            }
+          >
 
             {networkStoreRows.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-xs text-muted-foreground">
@@ -3079,6 +5088,7 @@ export function RatingsView({
                             ["nps", "NPS %"],
                             ["nps_loyalty", "Доля ПЛ %"],
                             ["nps_response", "Проникнення %"],
+                            ["plan", "План %"],
                           ] as const
                         ).map(([colKey, colLabel]) => {
                           const isActive = netStoreSortKey === colKey;
@@ -3258,7 +5268,7 @@ export function RatingsView({
                                 }
                               />
                             </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
                               <NpsMetricCell
                                 percent={
                                   row.npsComputed.effectiveResponseSharePercent
@@ -3277,6 +5287,22 @@ export function RatingsView({
                                     ? `${row.npsComputed.totalResponses} / ${denom}`
                                     : undefined;
                                 })()}
+                              />
+                            </td>
+                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                              <PlanCompletionCell
+                                percent={
+                                  row.planSummary?.totalCompletionPercent ??
+                                  null
+                                }
+                                tone={row.planSummary?.tone ?? "none"}
+                                actualAmount={
+                                  row.planSummary?.totalActualAmount ?? null
+                                }
+                                planAmount={
+                                  row.planSummary?.totalPlanAmount ?? null
+                                }
+                                categories={row.planSummary?.categories}
                               />
                             </td>
                             {storeMetrics.map((metric) => {
@@ -3303,16 +5329,33 @@ export function RatingsView({
                 </div>
               </div>
             )}
-          </section>
+          </CollapsibleRatingSection>
 
-          {/* Таблиця 2: Загальний рейтинг працівників усієї мережі */}
-          <section className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <Medal className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-base font-semibold text-foreground">
-                Рейтинг працівників усієї мережі ({networkEmployeeRows.length})
-              </h2>
-            </div>
+          {/* Блок 5: Загальний рейтинг працівників усієї мережі (згортаний) */}
+          <CollapsibleRatingSection
+            icon={<Medal className="h-4 w-4" />}
+            title="Рейтинг працівників усієї мережі"
+            badge={
+              <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                {networkEmployeeRows.length}
+              </Badge>
+            }
+            isOpen={sections.isOpen("net_employees")}
+            onToggle={() => sections.toggle("net_employees")}
+            summary={
+              networkEmployeeRows[0] ? (
+                <span>
+                  Топ:{" "}
+                  <strong className="text-foreground">
+                    {networkEmployeeRows[0].displayName}
+                  </strong>{" "}
+                  ({networkEmployeeRows[0].storeName})
+                </span>
+              ) : (
+                <span>Показники ще не внесено</span>
+              )
+            }
+          >
 
             {networkEmployeeRows.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-xs text-muted-foreground">
@@ -3339,6 +5382,7 @@ export function RatingsView({
                             ["nps", "NPS %"],
                             ["nps_loyalty", "Доля ПЛ %"],
                             ["nps_response", "Відгуки %"],
+                            ["plan", "План %"],
                           ] as const
                         ).map(([colKey, colLabel]) => {
                           const isActive = netEmpSortKey === colKey;
@@ -3485,12 +5529,23 @@ export function RatingsView({
                                 pass={row.npsComputed.loyaltyPass}
                               />
                             </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
                               <NpsMetricCell
                                 percent={
                                   row.npsComputed.effectiveResponseSharePercent
                                 }
                                 pass={row.npsComputed.responsePass}
+                              />
+                            </td>
+                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                              <PlanCompletionCell
+                                percent={
+                                  row.planSummary.totalCompletionPercent
+                                }
+                                tone={row.planSummary.tone}
+                                actualAmount={row.planSummary.totalActualAmount}
+                                planAmount={row.planSummary.totalPlanAmount}
+                                categories={row.planSummary.categories}
                               />
                             </td>
                             {employeeMetrics.map((metric) => {
@@ -3517,7 +5572,7 @@ export function RatingsView({
                 </div>
               </div>
             )}
-          </section>
+          </CollapsibleRatingSection>
         </div>
       )}
     </div>
