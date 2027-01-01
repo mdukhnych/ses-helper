@@ -2,17 +2,24 @@
 
 import { revalidatePath } from "next/cache";
 import {
+  MOTIVATION_AUDIENCES,
+  MOTIVATION_COLUMN_FORMATS,
   NPS_RESPONSE_SHARE_BASE_OPTIONS,
   RATING_METRIC_SCOPES,
   RATING_MOTIVATION_STATUSES,
   SALARY_TIERS,
   STORE_RATINGS_VISIBILITY_LABELS,
   STORE_RATINGS_VISIBILITY_OPTIONS,
+  computeMotivationBoardPrizeStats,
   formatPeriodMonthUk,
   getCalendarDaysInMonth,
   getKyivTodayIsoDate,
+  normalizeNetworkNpsRowIdentity,
   parseStoreRatingsSettings,
   type Json,
+  type MotivationAudience,
+  type MotivationBoardColumn,
+  type MotivationColumnFormat,
   type NetworkNpsRowKind,
   type NpsThresholds,
   type OverallRatingConfig,
@@ -1030,24 +1037,32 @@ export async function updateNetworkSliceAction(
   const dateChanged = origMonth !== periodMonth || origDate !== snapshotDate;
 
   if (dateChanged) {
-    const [{ data: conflictSnap }, { data: conflictNet }] = await Promise.all([
-      supabase
-        .from("rating_snapshots")
-        .select("id")
-        .eq("period_month", periodMonth)
-        .eq("snapshot_date", snapshotDate)
-        .limit(1),
-      supabase
-        .from("rating_network_nps_entries")
-        .select("id")
-        .eq("period_month", periodMonth)
-        .eq("snapshot_date", snapshotDate)
-        .limit(1),
-    ]);
+    const [{ data: conflictSnap }, { data: conflictNet }, { data: conflictMot }] =
+      await Promise.all([
+        supabase
+          .from("rating_snapshots")
+          .select("id")
+          .eq("period_month", periodMonth)
+          .eq("snapshot_date", snapshotDate)
+          .limit(1),
+        supabase
+          .from("rating_network_nps_entries")
+          .select("id")
+          .eq("period_month", periodMonth)
+          .eq("snapshot_date", snapshotDate)
+          .limit(1),
+        supabase
+          .from("rating_motivation_boards")
+          .select("id")
+          .eq("period_month", periodMonth)
+          .eq("snapshot_date", snapshotDate)
+          .limit(1),
+      ]);
 
     if (
       (conflictSnap && conflictSnap.length > 0) ||
-      (conflictNet && conflictNet.length > 0)
+      (conflictNet && conflictNet.length > 0) ||
+      (conflictMot && conflictMot.length > 0)
     ) {
       return {
         status: "error",
@@ -1068,39 +1083,56 @@ export async function updateNetworkSliceAction(
         .update({ is_monthly_summary: false, updated_by: admin.id })
         .eq("period_month", periodMonth)
         .eq("is_monthly_summary", true),
+      supabase
+        .from("rating_motivation_boards")
+        .update({ is_monthly_summary: false, updated_by: admin.id })
+        .eq("period_month", periodMonth)
+        .eq("is_monthly_summary", true),
     ]);
   }
 
-  const [{ error: snapErr }, { error: netErr }] = await Promise.all([
-    supabase
-      .from("rating_snapshots")
-      .update({
-        period_month: periodMonth,
-        snapshot_date: snapshotDate,
-        label,
-        is_monthly_summary: Boolean(payload.isMonthlySummary),
-        notes,
-        updated_by: admin.id,
-      })
-      .eq("period_month", origMonth)
-      .eq("snapshot_date", origDate),
-    supabase
-      .from("rating_network_nps_entries")
-      .update({
-        period_month: periodMonth,
-        snapshot_date: snapshotDate,
-        label,
-        is_monthly_summary: Boolean(payload.isMonthlySummary),
-        updated_by: admin.id,
-      })
-      .eq("period_month", origMonth)
-      .eq("snapshot_date", origDate),
-  ]);
+  const [{ error: snapErr }, { error: netErr }, { error: motErr }] =
+    await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .update({
+          period_month: periodMonth,
+          snapshot_date: snapshotDate,
+          label,
+          is_monthly_summary: Boolean(payload.isMonthlySummary),
+          notes,
+          updated_by: admin.id,
+        })
+        .eq("period_month", origMonth)
+        .eq("snapshot_date", origDate),
+      supabase
+        .from("rating_network_nps_entries")
+        .update({
+          period_month: periodMonth,
+          snapshot_date: snapshotDate,
+          label,
+          is_monthly_summary: Boolean(payload.isMonthlySummary),
+          updated_by: admin.id,
+        })
+        .eq("period_month", origMonth)
+        .eq("snapshot_date", origDate),
+      supabase
+        .from("rating_motivation_boards")
+        .update({
+          period_month: periodMonth,
+          snapshot_date: snapshotDate,
+          label,
+          is_monthly_summary: Boolean(payload.isMonthlySummary),
+          updated_by: admin.id,
+        })
+        .eq("period_month", origMonth)
+        .eq("snapshot_date", origDate),
+    ]);
 
-  if (snapErr || netErr) {
+  if (snapErr || netErr || motErr) {
     return {
       status: "error",
-      message: `Не вдалося оновити зріз: ${snapErr?.message ?? netErr?.message}`,
+      message: `Не вдалося оновити зріз: ${snapErr?.message ?? netErr?.message ?? motErr?.message}`,
     };
   }
 
@@ -1129,23 +1161,29 @@ export async function deleteNetworkSliceAction(
   const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
   if (closedErr) return closedErr;
 
-  const [{ error: snapErr }, { error: netErr }] = await Promise.all([
-    supabase
-      .from("rating_snapshots")
-      .delete()
-      .eq("period_month", periodMonth)
-      .eq("snapshot_date", snapshotDate),
-    supabase
-      .from("rating_network_nps_entries")
-      .delete()
-      .eq("period_month", periodMonth)
-      .eq("snapshot_date", snapshotDate),
-  ]);
+  const [{ error: snapErr }, { error: netErr }, { error: motErr }] =
+    await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .delete()
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", snapshotDate),
+      supabase
+        .from("rating_network_nps_entries")
+        .delete()
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", snapshotDate),
+      supabase
+        .from("rating_motivation_boards")
+        .delete()
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", snapshotDate),
+    ]);
 
-  if (snapErr || netErr) {
+  if (snapErr || netErr || motErr) {
     return {
       status: "error",
-      message: `Не вдалося видалити зріз: ${snapErr?.message ?? netErr?.message}`,
+      message: `Не вдалося видалити зріз: ${snapErr?.message ?? netErr?.message ?? motErr?.message}`,
     };
   }
 
@@ -1189,16 +1227,21 @@ export async function closeRatingMonthAction(
   }
 
   // Рахуємо скільки проміжних дат буде очищено (для зрозумілого повідомлення)
-  const [{ data: monthSnaps }, { data: monthNet }] = await Promise.all([
-    supabase
-      .from("rating_snapshots")
-      .select("snapshot_date, label")
-      .eq("period_month", periodMonth),
-    supabase
-      .from("rating_network_nps_entries")
-      .select("snapshot_date, label")
-      .eq("period_month", periodMonth),
-  ]);
+  const [{ data: monthSnaps }, { data: monthNet }, { data: monthMotBoards }] =
+    await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .select("snapshot_date, label")
+        .eq("period_month", periodMonth),
+      supabase
+        .from("rating_network_nps_entries")
+        .select("snapshot_date, label")
+        .eq("period_month", periodMonth),
+      supabase
+        .from("rating_motivation_boards")
+        .select("snapshot_date, label")
+        .eq("period_month", periodMonth),
+    ]);
 
   const allDates = new Set<string>();
   let summaryLabel = "";
@@ -1214,6 +1257,14 @@ export async function closeRatingMonthAction(
       summaryLabel = row.label;
     }
   }
+  const motDates = new Set<string>();
+  for (const row of monthMotBoards ?? []) {
+    allDates.add(row.snapshot_date);
+    motDates.add(row.snapshot_date);
+    if (row.snapshot_date === summarySnapshotDate && !summaryLabel) {
+      summaryLabel = row.label;
+    }
+  }
 
   if (!allDates.has(summarySnapshotDate)) {
     return {
@@ -1222,52 +1273,77 @@ export async function closeRatingMonthAction(
     };
   }
 
+  // Для мотивацій: якщо на підсумковій даті дощок немає, зберігаємо найсвіжішу дату мотивацій цього місяця
+  const motDateToKeep = motDates.has(summarySnapshotDate)
+    ? summarySnapshotDate
+    : Array.from(motDates).sort((a, b) => b.localeCompare(a))[0] ?? null;
+
   const removedDatesCount = Math.max(0, allDates.size - 1);
   const fullDaysInMonth = getCalendarDaysInMonth(periodMonth);
 
   // 1. Видаляємо всі проміжні зрізи цього місяця, крім підсумкової дати
-  const [{ error: delSnapErr }, { error: delNetErr }] = await Promise.all([
-    supabase
-      .from("rating_snapshots")
-      .delete()
-      .eq("period_month", periodMonth)
-      .neq("snapshot_date", summarySnapshotDate),
-    supabase
-      .from("rating_network_nps_entries")
-      .delete()
-      .eq("period_month", periodMonth)
-      .neq("snapshot_date", summarySnapshotDate),
-  ]);
+  const [{ error: delSnapErr }, { error: delNetErr }, { error: delMotErr }] =
+    await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .delete()
+        .eq("period_month", periodMonth)
+        .neq("snapshot_date", summarySnapshotDate),
+      supabase
+        .from("rating_network_nps_entries")
+        .delete()
+        .eq("period_month", periodMonth)
+        .neq("snapshot_date", summarySnapshotDate),
+      motDateToKeep
+        ? supabase
+            .from("rating_motivation_boards")
+            .delete()
+            .eq("period_month", periodMonth)
+            .neq("snapshot_date", motDateToKeep)
+        : Promise.resolve({ error: null }),
+    ]);
 
-  if (delSnapErr || delNetErr) {
+  if (delSnapErr || delNetErr || delMotErr) {
     return {
       status: "error",
-      message: `Не вдалося очистити проміжні зрізи: ${delSnapErr?.message ?? delNetErr?.message}`,
+      message: `Не вдалося очистити проміжні зрізи: ${delSnapErr?.message ?? delNetErr?.message ?? delMotErr?.message}`,
     };
   }
 
   // 2. Позначаємо залишений зріз як «Підсумок місяця» і фіксуємо повну кількість днів місяця
-  const [{ error: updSnapErr }, { error: updNetErr }] = await Promise.all([
-    supabase
-      .from("rating_snapshots")
-      .update({
-        is_monthly_summary: true,
-        worked_days: fullDaysInMonth,
-        updated_by: admin.id,
-      })
-      .eq("period_month", periodMonth)
-      .eq("snapshot_date", summarySnapshotDate),
-    supabase
-      .from("rating_network_nps_entries")
-      .update({ is_monthly_summary: true, updated_by: admin.id })
-      .eq("period_month", periodMonth)
-      .eq("snapshot_date", summarySnapshotDate),
-  ]);
+  const [{ error: updSnapErr }, { error: updNetErr }, { error: updMotErr }] =
+    await Promise.all([
+      supabase
+        .from("rating_snapshots")
+        .update({
+          is_monthly_summary: true,
+          worked_days: fullDaysInMonth,
+          updated_by: admin.id,
+        })
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", summarySnapshotDate),
+      supabase
+        .from("rating_network_nps_entries")
+        .update({ is_monthly_summary: true, updated_by: admin.id })
+        .eq("period_month", periodMonth)
+        .eq("snapshot_date", summarySnapshotDate),
+      motDateToKeep
+        ? supabase
+            .from("rating_motivation_boards")
+            .update({
+              snapshot_date: summarySnapshotDate,
+              is_monthly_summary: true,
+              updated_by: admin.id,
+            })
+            .eq("period_month", periodMonth)
+            .eq("snapshot_date", motDateToKeep)
+        : Promise.resolve({ error: null }),
+    ]);
 
-  if (updSnapErr || updNetErr) {
+  if (updSnapErr || updNetErr || updMotErr) {
     return {
       status: "error",
-      message: `Не вдалося зафіксувати підсумок місяця: ${updSnapErr?.message ?? updNetErr?.message}`,
+      message: `Не вдалося зафіксувати підсумок місяця: ${updSnapErr?.message ?? updNetErr?.message ?? updMotErr?.message}`,
     };
   }
 
@@ -3470,5 +3546,661 @@ export async function saveEmployeePlanActualsAction(input: {
   return {
     status: "success",
     message: "Факт продажів працівників (УТ та Бопіс) збережено.",
+  };
+}
+
+/* ============================================================================
+ * 10. Мережеві додаткові мотивації (динамічні таблиці: Excel-імпорт та ручне ведення)
+ * ============================================================================ */
+
+export interface MotivationBoardEntryInput {
+  rankPosition: number | null;
+  rankLabel: string;
+  storeName: string;
+  canonicalStoreKey?: string;
+  storeId: string | null;
+  employeeName: string;
+  employeeId: string | null;
+  primaryValue: string;
+  primaryNumeric: number | null;
+  cells: Record<string, string>;
+  rewardText: string;
+  isWinner: boolean;
+}
+
+export interface MotivationBoardInput {
+  boardId?: string;
+  programName: string;
+  title: string;
+  audience: MotivationAudience;
+  visibleToEmployees?: boolean;
+  columns: MotivationBoardColumn[];
+  prizePlacesCount: number | null;
+  sourceFileName?: string;
+  notes?: string;
+  entries: MotivationBoardEntryInput[];
+}
+
+function sanitizeMotivationColumns(
+  rawColumns: MotivationBoardColumn[]
+): MotivationBoardColumn[] {
+  const result: MotivationBoardColumn[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < rawColumns.length; i += 1) {
+    const col = rawColumns[i];
+    const key = String(col.key ?? "").trim() || `col_${i}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label = String(col.label ?? "").trim().slice(0, 120) || `Показник ${i + 1}`;
+    const format: MotivationColumnFormat = MOTIVATION_COLUMN_FORMATS.includes(
+      col.format
+    )
+      ? col.format
+      : "text";
+    result.push({
+      key,
+      label,
+      format,
+      isPrimary: col.isPrimary === true,
+    });
+  }
+  if (result.length > 0 && !result.some((c) => c.isPrimary)) {
+    result[result.length - 1] = {
+      ...result[result.length - 1],
+      isPrimary: true,
+    };
+  }
+  return result;
+}
+
+function sanitizeMotivationEntries(
+  rawEntries: MotivationBoardEntryInput[],
+  audience: MotivationAudience,
+  columns: MotivationBoardColumn[],
+  prizePlacesCount: number | null
+) {
+  const allowedKeys = new Set(columns.map((c) => c.key));
+  const primaryColKey =
+    columns.find((c) => c.isPrimary)?.key ?? columns[columns.length - 1]?.key ?? null;
+  const prizeCutoff =
+    prizePlacesCount !== null && prizePlacesCount > 0
+      ? Math.floor(prizePlacesCount)
+      : null;
+
+  return rawEntries
+    .map((entry, idx) => {
+      const storeName = String(entry.storeName ?? "").trim().slice(0, 180);
+      const allowsPerson = audience === "employee" || audience === "dm";
+      const employeeName = allowsPerson
+        ? String(entry.employeeName ?? "").trim().slice(0, 180)
+        : "";
+      if (audience === "employee" && !employeeName && !storeName) return null;
+      if (audience === "dm" && !storeName && !employeeName) return null;
+      if (audience === "store" && !storeName) return null;
+
+      const canonicalStoreKey =
+        String(entry.canonicalStoreKey ?? "").trim() ||
+        (storeName ? normalizeNetworkNpsRowIdentity(storeName).canonicalKey : "");
+
+      const storeId =
+        entry.storeId && UUID_PATTERN.test(entry.storeId) ? entry.storeId : null;
+      const employeeId =
+        allowsPerson &&
+        entry.employeeId &&
+        UUID_PATTERN.test(entry.employeeId)
+          ? entry.employeeId
+          : null;
+
+      const rankPosition =
+        typeof entry.rankPosition === "number" &&
+        Number.isInteger(entry.rankPosition) &&
+        entry.rankPosition >= 1
+          ? entry.rankPosition
+          : null;
+      const rankLabel =
+        String(entry.rankLabel ?? "").trim().slice(0, 60) ||
+        (rankPosition !== null ? String(rankPosition) : "");
+
+      const cells: Record<string, string> = {};
+      for (const [k, v] of Object.entries(entry.cells ?? {})) {
+        if (!allowedKeys.has(k)) continue;
+        cells[k] = String(v ?? "").trim().slice(0, 120);
+      }
+
+      const primaryValue = (
+        String(entry.primaryValue ?? "").trim() ||
+        (primaryColKey ? cells[primaryColKey] ?? "" : "")
+      ).slice(0, 80);
+
+      const primaryNumeric =
+        typeof entry.primaryNumeric === "number" &&
+        Number.isFinite(entry.primaryNumeric)
+          ? Math.round(entry.primaryNumeric * 10000) / 10000
+          : null;
+
+      const rewardText = String(entry.rewardText ?? "").trim().slice(0, 160);
+      const isWinner =
+        Boolean(entry.isWinner) ||
+        Boolean(rewardText) ||
+        (prizeCutoff !== null &&
+          rankPosition !== null &&
+          rankPosition <= prizeCutoff);
+
+      return {
+        rankPosition,
+        rankLabel,
+        storeName,
+        canonicalStoreKey,
+        storeId,
+        employeeName,
+        employeeId,
+        primaryValue,
+        primaryNumeric,
+        cells,
+        rewardText,
+        isWinner,
+        sortOrder: idx,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+}
+
+async function replaceBoardEntries(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  boardId: string,
+  entries: ReturnType<typeof sanitizeMotivationEntries>
+): Promise<string | null> {
+  const { error: delErr } = await supabase
+    .from("rating_motivation_entries")
+    .delete()
+    .eq("board_id", boardId);
+  if (delErr) return delErr.message;
+
+  if (entries.length === 0) return null;
+
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
+    const chunk = entries.slice(i, i + CHUNK_SIZE).map((e) => ({
+      board_id: boardId,
+      rank_position: e.rankPosition,
+      rank_label: e.rankLabel,
+      store_name: e.storeName,
+      canonical_store_key: e.canonicalStoreKey,
+      store_id: e.storeId,
+      employee_name: e.employeeName,
+      employee_id: e.employeeId,
+      primary_value: e.primaryValue,
+      primary_numeric: e.primaryNumeric,
+      cells: e.cells as unknown as NonNullable<Json>,
+      reward_text: e.rewardText,
+      is_winner: e.isWinner,
+      sort_order: e.sortOrder,
+    }));
+    const { error: insErr } = await supabase
+      .from("rating_motivation_entries")
+      .insert(chunk);
+    if (insErr) return insErr.message;
+  }
+  return null;
+}
+
+/**
+ * Пакетний імпорт 1 або кількох дощок додаткових мотивацій з Excel у поточний зріз (тільки admin).
+ * Працює за принципом м'якого злиття: оновлює лише дошки з таким самим (програма + назва + аудиторія)
+ * у цьому зрізі, не затираючи інші мотиваційні програми.
+ */
+export async function importNetworkMotivationBoardsAction(input: {
+  periodMonth: string;
+  snapshotDate: string;
+  label: string;
+  isMonthlySummary: boolean;
+  replaceAllInSlice?: boolean;
+  boards: MotivationBoardInput[];
+  updatedAliases?: Record<string, string | null>;
+}): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const periodMonth = String(input.periodMonth ?? "").trim();
+  const snapshotDate = String(input.snapshotDate ?? "").trim();
+  if (
+    !PERIOD_MONTH_PATTERN.test(periodMonth) ||
+    !ISO_DATE_PATTERN.test(snapshotDate)
+  ) {
+    return { status: "error", message: "Некоректний місяць або дата зрізу." };
+  }
+  if (!Array.isArray(input.boards) || input.boards.length === 0) {
+    return {
+      status: "error",
+      message: "Немає жодної таблиці мотивації для імпорту.",
+    };
+  }
+
+  const label = String(input.label ?? "").trim().slice(0, 120) || `Зріз ${snapshotDate}`;
+  const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
+
+  // Опціональне збереження нових аліасів магазинів
+  if (input.updatedAliases && Object.keys(input.updatedAliases).length > 0) {
+    const { data: settingsRow } = await supabase
+      .from("app_page_settings")
+      .select("settings")
+      .eq("page_key", "store_ratings")
+      .maybeSingle();
+    const currentSettings = parseStoreRatingsSettings(settingsRow?.settings);
+    const nextAliases = { ...currentSettings.storeReportAliases };
+    for (const [key, val] of Object.entries(input.updatedAliases)) {
+      const cleanKey = key.trim();
+      if (!cleanKey) continue;
+      if (val && UUID_PATTERN.test(val)) {
+        nextAliases[cleanKey] = val;
+      } else if (val === null) {
+        delete nextAliases[cleanKey];
+      }
+    }
+    await supabase.from("app_page_settings").upsert(
+      {
+        page_key: "store_ratings",
+        settings: serializeStoreRatingsSettings({
+          ...currentSettings,
+          storeReportAliases: nextAliases,
+        }),
+        updated_by: admin.id,
+      },
+      { onConflict: "page_key" }
+    );
+  }
+
+  if (input.replaceAllInSlice) {
+    const { error: clearErr } = await supabase
+      .from("rating_motivation_boards")
+      .delete()
+      .eq("period_month", periodMonth)
+      .eq("snapshot_date", snapshotDate);
+    if (clearErr) {
+      return {
+        status: "error",
+        message: `Не вдалося очистити попередні мотивації зрізу: ${clearErr.message}`,
+      };
+    }
+  }
+
+  const { data: existingBoards } = await supabase
+    .from("rating_motivation_boards")
+    .select("id, program_name, title, audience, sort_order")
+    .eq("period_month", periodMonth)
+    .eq("snapshot_date", snapshotDate);
+
+  const existingByKey = new Map<string, { id: string; sort_order: number }>();
+  let maxSortOrder = -1;
+  for (const b of existingBoards ?? []) {
+    const k = `${b.program_name.trim().toLowerCase()}::${b.title.trim().toLowerCase()}::${b.audience}`;
+    existingByKey.set(k, { id: b.id, sort_order: b.sort_order });
+    if (b.sort_order > maxSortOrder) maxSortOrder = b.sort_order;
+  }
+
+  let savedBoardsCount = 0;
+  let savedEntriesCount = 0;
+
+  for (const rawBoard of input.boards) {
+    const programName = String(rawBoard.programName ?? "").trim().slice(0, 140);
+    const title = String(rawBoard.title ?? "").trim().slice(0, 140);
+    const audience: MotivationAudience = MOTIVATION_AUDIENCES.includes(
+      rawBoard.audience
+    )
+      ? rawBoard.audience
+      : "employee";
+
+    if (!programName || !title) continue;
+
+    const columns = sanitizeMotivationColumns(rawBoard.columns ?? []);
+    const prizePlacesCount =
+      typeof rawBoard.prizePlacesCount === "number" &&
+      Number.isInteger(rawBoard.prizePlacesCount) &&
+      rawBoard.prizePlacesCount > 0
+        ? rawBoard.prizePlacesCount
+        : null;
+
+    const sanitizedEntries = sanitizeMotivationEntries(
+      rawBoard.entries ?? [],
+      audience,
+      columns,
+      prizePlacesCount
+    );
+
+    const prizeStats = computeMotivationBoardPrizeStats(
+      sanitizedEntries,
+      prizePlacesCount
+    );
+
+    const visibleToEmployees = rawBoard.visibleToEmployees !== false;
+
+    const lookupKey = `${programName.toLowerCase()}::${title.toLowerCase()}::${audience}`;
+    const existing = existingByKey.get(lookupKey);
+
+    let boardId: string;
+    if (existing) {
+      const { error: updErr } = await supabase
+        .from("rating_motivation_boards")
+        .update({
+          label,
+          is_monthly_summary: Boolean(input.isMonthlySummary),
+          program_name: programName,
+          title,
+          audience,
+          visible_to_employees: visibleToEmployees,
+          columns: columns as unknown as NonNullable<Json>,
+          prize_places_count: prizePlacesCount,
+          prize_cutoff_value: prizeStats.prizeCutoffValue,
+          prize_cutoff_numeric: prizeStats.prizeCutoffNumeric,
+          prize_reward_summary: prizeStats.prizeRewardSummary,
+          total_participants: prizeStats.totalParticipants,
+          source_file_name: String(rawBoard.sourceFileName ?? "").trim().slice(0, 200),
+          notes: String(rawBoard.notes ?? "").trim().slice(0, 1000),
+          updated_by: admin.id,
+        })
+        .eq("id", existing.id);
+
+      if (updErr) {
+        return {
+          status: "error",
+          message: `Помилка оновлення таблиці «${title}»: ${updErr.message}`,
+        };
+      }
+      boardId = existing.id;
+    } else {
+      maxSortOrder += 1;
+      const { data: inserted, error: insErr } = await supabase
+        .from("rating_motivation_boards")
+        .insert({
+          period_month: periodMonth,
+          snapshot_date: snapshotDate,
+          label,
+          is_monthly_summary: Boolean(input.isMonthlySummary),
+          program_name: programName,
+          title,
+          audience,
+          visible_to_employees: visibleToEmployees,
+          columns: columns as unknown as NonNullable<Json>,
+          prize_places_count: prizePlacesCount,
+          prize_cutoff_value: prizeStats.prizeCutoffValue,
+          prize_cutoff_numeric: prizeStats.prizeCutoffNumeric,
+          prize_reward_summary: prizeStats.prizeRewardSummary,
+          total_participants: prizeStats.totalParticipants,
+          source_file_name: String(rawBoard.sourceFileName ?? "").trim().slice(0, 200),
+          notes: String(rawBoard.notes ?? "").trim().slice(0, 1000),
+          sort_order: maxSortOrder,
+          created_by: admin.id,
+          updated_by: admin.id,
+        })
+        .select("id")
+        .single();
+
+      if (insErr || !inserted) {
+        return {
+          status: "error",
+          message: `Помилка створення таблиці «${title}»: ${insErr?.message ?? "невідома помилка"}`,
+        };
+      }
+      boardId = inserted.id;
+      existingByKey.set(lookupKey, { id: boardId, sort_order: maxSortOrder });
+    }
+
+    const entriesErr = await replaceBoardEntries(supabase, boardId, sanitizedEntries);
+    if (entriesErr) {
+      return {
+        status: "error",
+        message: `Помилка збереження рядків «${title}»: ${entriesErr}`,
+      };
+    }
+
+    savedBoardsCount += 1;
+    savedEntriesCount += sanitizedEntries.length;
+  }
+
+  if (savedBoardsCount === 0) {
+    return {
+      status: "error",
+      message: "Не знайдено коректних таблиць мотивацій для збереження.",
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Імпортовано таблиць мотивацій: ${savedBoardsCount} (усього рядків: ${savedEntriesCount}).`,
+  };
+}
+
+/**
+ * Створює або оновлює дошку мережевої мотивації вручну (тільки admin).
+ */
+export async function saveManualMotivationBoardAction(input: {
+  periodMonth: string;
+  snapshotDate: string;
+  label: string;
+  isMonthlySummary: boolean;
+  board: MotivationBoardInput;
+}): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const periodMonth = String(input.periodMonth ?? "").trim();
+  const snapshotDate = String(input.snapshotDate ?? "").trim();
+  if (
+    !PERIOD_MONTH_PATTERN.test(periodMonth) ||
+    !ISO_DATE_PATTERN.test(snapshotDate)
+  ) {
+    return { status: "error", message: "Некоректний місяць або дата зрізу." };
+  }
+
+  const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
+
+  const programName = String(input.board.programName ?? "").trim().slice(0, 140);
+  const title = String(input.board.title ?? "").trim().slice(0, 140);
+  if (!programName || !title) {
+    return {
+      status: "error",
+      message: "Вкажіть назву програми та назву таблиці мотивації.",
+    };
+  }
+
+  const audience: MotivationAudience = MOTIVATION_AUDIENCES.includes(
+    input.board.audience
+  )
+    ? input.board.audience
+    : "employee";
+
+  const columns = sanitizeMotivationColumns(input.board.columns ?? []);
+  if (columns.length === 0) {
+    return {
+      status: "error",
+      message: "Додайте хоча б одну колонку показника.",
+    };
+  }
+
+  const prizePlacesCount =
+    typeof input.board.prizePlacesCount === "number" &&
+    Number.isInteger(input.board.prizePlacesCount) &&
+    input.board.prizePlacesCount > 0
+      ? input.board.prizePlacesCount
+      : null;
+
+  const sanitizedEntries = sanitizeMotivationEntries(
+    input.board.entries ?? [],
+    audience,
+    columns,
+    prizePlacesCount
+  );
+
+  const prizeStats = computeMotivationBoardPrizeStats(
+    sanitizedEntries,
+    prizePlacesCount
+  );
+
+  const visibleToEmployees = input.board.visibleToEmployees !== false;
+  const label = String(input.label ?? "").trim().slice(0, 120) || `Зріз ${snapshotDate}`;
+  const notes = String(input.board.notes ?? "").trim().slice(0, 1000);
+
+  let boardId: string;
+  if (input.board.boardId && UUID_PATTERN.test(input.board.boardId)) {
+    const { data: existing, error: fetchErr } = await supabase
+      .from("rating_motivation_boards")
+      .select("id, period_month")
+      .eq("id", input.board.boardId)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return { status: "error", message: "Таблицю мотивації не знайдено." };
+    }
+    const existingClosedErr = await assertPeriodMonthOpen(
+      supabase,
+      existing.period_month
+    );
+    if (existingClosedErr) return existingClosedErr;
+
+    const { error: updErr } = await supabase
+      .from("rating_motivation_boards")
+      .update({
+        program_name: programName,
+        title,
+        audience,
+        visible_to_employees: visibleToEmployees,
+        columns: columns as unknown as NonNullable<Json>,
+        prize_places_count: prizePlacesCount,
+        prize_cutoff_value: prizeStats.prizeCutoffValue,
+        prize_cutoff_numeric: prizeStats.prizeCutoffNumeric,
+        prize_reward_summary: prizeStats.prizeRewardSummary,
+        total_participants: prizeStats.totalParticipants,
+        notes,
+        updated_by: admin.id,
+      })
+      .eq("id", existing.id);
+
+    if (updErr) {
+      if (updErr.code === "23505") {
+        return {
+          status: "error",
+          message:
+            "У цьому зрізі вже є таблиця мотивації з такою самою програмою, назвою та аудиторією.",
+        };
+      }
+      return {
+        status: "error",
+        message: `Не вдалося оновити таблицю мотивації: ${updErr.message}`,
+      };
+    }
+    boardId = existing.id;
+  } else {
+    const { data: lastBoard } = await supabase
+      .from("rating_motivation_boards")
+      .select("sort_order")
+      .eq("period_month", periodMonth)
+      .eq("snapshot_date", snapshotDate)
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const nextSortOrder = (lastBoard?.sort_order ?? -1) + 1;
+
+    const { data: inserted, error: insErr } = await supabase
+      .from("rating_motivation_boards")
+      .insert({
+        period_month: periodMonth,
+        snapshot_date: snapshotDate,
+        label,
+        is_monthly_summary: Boolean(input.isMonthlySummary),
+        program_name: programName,
+        title,
+        audience,
+        visible_to_employees: visibleToEmployees,
+        columns: columns as unknown as NonNullable<Json>,
+        prize_places_count: prizePlacesCount,
+        prize_cutoff_value: prizeStats.prizeCutoffValue,
+        prize_cutoff_numeric: prizeStats.prizeCutoffNumeric,
+        prize_reward_summary: prizeStats.prizeRewardSummary,
+        total_participants: prizeStats.totalParticipants,
+        source_file_name: "",
+        notes,
+        sort_order: nextSortOrder,
+        created_by: admin.id,
+        updated_by: admin.id,
+      })
+      .select("id")
+      .single();
+
+    if (insErr || !inserted) {
+      if (insErr?.code === "23505") {
+        return {
+          status: "error",
+          message:
+            "У цьому зрізі вже існує таблиця мотивації з такою назвою та аудиторією.",
+        };
+      }
+      return {
+        status: "error",
+        message: `Не вдалося створити таблицю мотивації: ${insErr?.message ?? "невідома помилка"}`,
+      };
+    }
+    boardId = inserted.id;
+  }
+
+  const entriesErr = await replaceBoardEntries(supabase, boardId, sanitizedEntries);
+  if (entriesErr) {
+    return {
+      status: "error",
+      message: `Не вдалося зберегти рядки мотивації: ${entriesErr}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: input.board.boardId
+      ? `Таблицю «${programName} — ${title}» оновлено (рядків: ${sanitizedEntries.length}).`
+      : `Таблицю «${programName} — ${title}» створено (рядків: ${sanitizedEntries.length}).`,
+    createdId: boardId,
+  };
+}
+
+export async function deleteMotivationBoardAction(
+  boardId: string
+): Promise<RatingsActionState> {
+  await requireAdmin();
+  if (!UUID_PATTERN.test(boardId)) {
+    return { status: "error", message: "Некоректний ідентифікатор таблиці." };
+  }
+
+  const supabase = await createClient();
+  const { data: board, error: fetchErr } = await supabase
+    .from("rating_motivation_boards")
+    .select("id, period_month, program_name, title")
+    .eq("id", boardId)
+    .maybeSingle();
+
+  if (fetchErr || !board) {
+    return { status: "error", message: "Таблицю мотивації не знайдено." };
+  }
+
+  const closedErr = await assertPeriodMonthOpen(supabase, board.period_month);
+  if (closedErr) return closedErr;
+
+  const { error: delErr } = await supabase
+    .from("rating_motivation_boards")
+    .delete()
+    .eq("id", board.id);
+
+  if (delErr) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити таблицю мотивації: ${delErr.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Таблицю «${board.program_name} — ${board.title}» видалено.`,
   };
 }

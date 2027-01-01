@@ -3007,3 +3007,550 @@ export function computeOverallStoreRating(input: {
     tooltipText: lines.join('\n'),
   };
 }
+
+// ============================================================================
+// Мережеві додаткові мотивації (динамічні таблиці з Excel-імпортом і ручним веденням)
+// ============================================================================
+
+export type MotivationAudience = 'employee' | 'dm' | 'store';
+
+export const MOTIVATION_AUDIENCES: MotivationAudience[] = [
+  'employee',
+  'dm',
+  'store',
+];
+
+export const MOTIVATION_AUDIENCE_LABELS: Record<MotivationAudience, string> = {
+  employee: 'Продавці (ПК / СПК)',
+  dm: 'Директори (ДМ)',
+  store: 'Магазини (колектив)',
+};
+
+export const MOTIVATION_AUDIENCE_SHORT_LABELS: Record<
+  MotivationAudience,
+  string
+> = {
+  employee: 'Продавці',
+  dm: 'ДМ',
+  store: 'Магазини',
+};
+
+export type MotivationColumnFormat = 'percent' | 'money' | 'number' | 'text';
+
+export const MOTIVATION_COLUMN_FORMATS: MotivationColumnFormat[] = [
+  'percent',
+  'money',
+  'number',
+  'text',
+];
+
+export const MOTIVATION_COLUMN_FORMAT_LABELS: Record<
+  MotivationColumnFormat,
+  string
+> = {
+  percent: 'Відсотки (%)',
+  money: 'Сума (грн)',
+  number: 'Число',
+  text: 'Текст',
+};
+
+export interface MotivationBoardColumn {
+  key: string;
+  label: string;
+  format: MotivationColumnFormat;
+  isPrimary?: boolean;
+}
+
+export interface RatingMotivationBoard {
+  id: string;
+  periodMonth: string; // YYYY-MM
+  snapshotDate: string; // YYYY-MM-DD
+  label: string;
+  isMonthlySummary: boolean;
+  programName: string;
+  title: string;
+  audience: MotivationAudience;
+  /** Для дощок `dm`: чи бачать продавці місце свого магазину в цій мотивації (за замовч. true). */
+  visibleToEmployees: boolean;
+  columns: MotivationBoardColumn[];
+  prizePlacesCount: number | null;
+  prizeCutoffValue: string;
+  prizeCutoffNumeric: number | null;
+  prizeRewardSummary: string;
+  totalParticipants: number;
+  sourceFileName: string;
+  notes: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RatingMotivationEntry {
+  id: string;
+  boardId: string;
+  rankPosition: number | null;
+  rankLabel: string;
+  storeName: string;
+  canonicalStoreKey: string;
+  storeId: string | null;
+  employeeName: string;
+  employeeId: string | null;
+  primaryValue: string;
+  primaryNumeric: number | null;
+  cells: Record<string, string>;
+  rewardText: string;
+  isWinner: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function parseMotivationBoardColumns(
+  raw: unknown
+): MotivationBoardColumn[] {
+  if (!Array.isArray(raw)) return [];
+  const result: MotivationBoardColumn[] = [];
+  const seenKeys = new Set<string>();
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const key =
+      typeof obj.key === 'string' && obj.key.trim()
+        ? obj.key.trim()
+        : `col_${i}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    const label =
+      typeof obj.label === 'string' && obj.label.trim()
+        ? obj.label.trim()
+        : `Колонка ${i + 1}`;
+    const rawFormat = typeof obj.format === 'string' ? obj.format : 'text';
+    const format: MotivationColumnFormat = MOTIVATION_COLUMN_FORMATS.includes(
+      rawFormat as MotivationColumnFormat
+    )
+      ? (rawFormat as MotivationColumnFormat)
+      : 'text';
+    result.push({
+      key,
+      label,
+      format,
+      isPrimary: obj.isPrimary === true,
+    });
+  }
+  return result;
+}
+
+export function parseMotivationEntryCells(
+  raw: unknown
+): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = key.trim();
+    if (!cleanKey) continue;
+    if (val === null || val === undefined) continue;
+    result[cleanKey] = String(val).trim();
+  }
+  return result;
+}
+
+/**
+ * Нормалізує ПІБ у масив токенів для надійного зіставлення «Прізвище Ім'я [По батькові]».
+ */
+export function normalizePersonNameTokens(name: string): string[] {
+  const cleaned = name
+    .trim()
+    .toLowerCase()
+    .replace(/[’'`ʼ"]/g, '')
+    .replace(/ё/g, 'е')
+    .replace(/a/g, 'а')
+    .replace(/c/g, 'с')
+    .replace(/e/g, 'е')
+    .replace(/i/g, 'і')
+    .replace(/o/g, 'о')
+    .replace(/p/g, 'р')
+    .replace(/x/g, 'х')
+    .replace(/y/g, 'у')
+    .replace(/[^а-яіїєґa-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  return cleaned.split(' ').filter(Boolean);
+}
+
+const FIRST_NAME_EQUIVALENT_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+  ['олександр', 'александр'],
+  ['олександра', 'александра'],
+  ['олексій', 'алексей', 'алєксєй'],
+  ['дмитро', 'дмитрій', 'дмитрий'],
+  ['сергій', 'сергей'],
+  ['євген', 'євгеній', 'евгений', 'евген'],
+  ['іван', 'иван'],
+  ['андрій', 'андрей'],
+  ['микола', 'николай', 'миколай'],
+  ['дарія', 'даря', 'дарья'],
+  ['наталія', 'наталя', 'наталья'],
+  ['юлія', 'юля'],
+  ['марія', 'мария'],
+  ['анастасія', 'анастасия'],
+  ['вікторія', 'виктория'],
+  ['катерина', 'екатерина'],
+  ['тетяна', 'татьяна'],
+  ['ірина', 'ирина'],
+  ['олена', 'елена'],
+  ['артем', 'артьом'],
+  ['кирило', 'кирилл', 'кирил'],
+  ['микита', 'никита'],
+  ['данило', 'даниил', 'даниїл'],
+  ['віталій', 'виталий'],
+  ['георгій', 'георгий'],
+  ['владислав', 'владіслав'],
+  ['вячеслав', 'вячєслав'],
+  ['михайло', 'михаил'],
+  ['павло', 'павел'],
+  ['петро', 'петр'],
+  ['юрій', 'юрий'],
+];
+
+const FIRST_NAME_CANONICAL_MAP = new Map<string, string>();
+for (const group of FIRST_NAME_EQUIVALENT_GROUPS) {
+  const canonical = group[0];
+  for (const variant of group) {
+    FIRST_NAME_CANONICAL_MAP.set(variant, canonical);
+  }
+}
+
+function canonicalFirstName(token: string): string {
+  return FIRST_NAME_CANONICAL_MAP.get(token) ?? token;
+}
+
+/**
+ * Автоматично знаходить `employee_id` за ПІБ із Excel (напр. «Духнич Микола Олександрович»
+ * → «Духнич Микола»), надаючи пріоритет працівникам із відповідного магазину `preferredStoreId`.
+ */
+export function matchEmployeeProfileId(
+  rawEmployeeName: string,
+  employees: ReadonlyArray<
+    Pick<RatingEmployeeRef, 'id' | 'displayName' | 'storeId'>
+  >,
+  preferredStoreId?: string | null
+): string | null {
+  const rawTokens = normalizePersonNameTokens(rawEmployeeName);
+  if (rawTokens.length === 0) return null;
+
+  const rawFirstTwo = rawTokens.slice(0, 2);
+  const rawKey = rawFirstTwo.join(' ');
+  const rawReversed =
+    rawFirstTwo.length === 2 ? `${rawFirstTwo[1]} ${rawFirstTwo[0]}` : '';
+
+  const scoreCandidate = (
+    emp: Pick<RatingEmployeeRef, 'id' | 'displayName' | 'storeId'>
+  ): number => {
+    const empTokens = normalizePersonNameTokens(emp.displayName);
+    if (empTokens.length === 0) return 0;
+
+    const sameStoreBonus =
+      preferredStoreId && emp.storeId === preferredStoreId ? 50 : 0;
+
+    const empFirstTwo = empTokens.slice(0, 2);
+    const empKey = empFirstTwo.join(' ');
+
+    // 1. Точний збіг усіх токенів або перших двох токенів («Прізвище Ім'я»)
+    if (empKey === rawKey) {
+      return 100 + sameStoreBonus;
+    }
+
+    // 2. Збіг у зворотному порядку («Ім'я Прізвище»)
+    if (rawReversed && empKey === rawReversed) {
+      return 95 + sameStoreBonus;
+    }
+
+    // 3. Збіг прізвища + еквівалентного імені (укр/рос варіант на кшталт «Дмитро»/«Дмитрій»)
+    if (rawFirstTwo.length >= 2 && empFirstTwo.length >= 2) {
+      if (
+        rawFirstTwo[0] === empFirstTwo[0] &&
+        canonicalFirstName(rawFirstTwo[1]) ===
+          canonicalFirstName(empFirstTwo[1])
+      ) {
+        return 85 + sameStoreBonus;
+      }
+      if (
+        rawFirstTwo[1] === empFirstTwo[0] &&
+        canonicalFirstName(rawFirstTwo[0]) ===
+          canonicalFirstName(empFirstTwo[1])
+      ) {
+        return 80 + sameStoreBonus;
+      }
+    }
+
+    // 4. Один токен: лише якщо точно збігається прізвище в межах того ж магазину
+    if (
+      rawTokens.length === 1 &&
+      preferredStoreId &&
+      emp.storeId === preferredStoreId &&
+      empTokens[0] === rawTokens[0]
+    ) {
+      return 70;
+    }
+
+    return 0;
+  };
+
+  let bestId: string | null = null;
+  let bestScore = 0;
+  let tie = false;
+
+  for (const emp of employees) {
+    const score = scoreCandidate(emp);
+    if (score <= 0) continue;
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = emp.id;
+      tie = false;
+    } else if (score === bestScore) {
+      tie = true;
+    }
+  }
+
+  // Якщо є неоднозначний збіг із однаковим балом — не прив'язуємо навмання
+  return tie ? null : bestId;
+}
+
+export function formatMotivationMetricNumber(
+  value: number,
+  format: MotivationColumnFormat
+): string {
+  if (!Number.isFinite(value)) return '—';
+  if (format === 'percent') {
+    const rounded = Math.round(value * 100) / 100;
+    return `${formatNumericUk(rounded)}%`;
+  }
+  if (format === 'money') {
+    return `${formatNumericUk(Math.round(value))} грн`;
+  }
+  if (format === 'number') {
+    const rounded = Math.round(value * 100) / 100;
+    return formatNumericUk(rounded);
+  }
+  return String(value);
+}
+
+export interface MotivationPrizeStats {
+  totalParticipants: number;
+  prizeCutoffValue: string;
+  prizeCutoffNumeric: number | null;
+  prizeRewardSummary: string;
+}
+
+/**
+ * Обчислює знеособлену статистику призової зони ТОП-N для дошки мотивації,
+ * щоб працівники й магазини бачили поріг призу без доступу до чужих рядків.
+ */
+export function computeMotivationBoardPrizeStats(
+  entries: ReadonlyArray<{
+    rankPosition: number | null;
+    primaryValue: string;
+    primaryNumeric: number | null;
+    rewardText: string;
+    isWinner: boolean;
+  }>,
+  prizePlacesCount: number | null
+): MotivationPrizeStats {
+  const totalParticipants = entries.length;
+  const normalizedPrizeCount =
+    prizePlacesCount !== null && prizePlacesCount > 0
+      ? Math.floor(prizePlacesCount)
+      : null;
+
+  // Збираємо унікальний короткий опис нагороди з призерів
+  const rewardCounts = new Map<string, number>();
+  for (const e of entries) {
+    const r = e.rewardText.trim();
+    if (!r) continue;
+    rewardCounts.set(r, (rewardCounts.get(r) ?? 0) + 1);
+  }
+  let prizeRewardSummary = '';
+  let bestCount = 0;
+  for (const [reward, count] of rewardCounts.entries()) {
+    if (count > bestCount) {
+      bestCount = count;
+      prizeRewardSummary = reward;
+    }
+  }
+
+  // Знаходимо останнє призове місце для порогу (cutoff)
+  const winners = entries
+    .filter(
+      (e) =>
+        e.isWinner ||
+        (normalizedPrizeCount !== null &&
+          e.rankPosition !== null &&
+          e.rankPosition <= normalizedPrizeCount)
+    )
+    .sort((a, b) => {
+      if (a.rankPosition !== null && b.rankPosition !== null) {
+        return a.rankPosition - b.rankPosition;
+      }
+      if (a.primaryNumeric !== null && b.primaryNumeric !== null) {
+        return b.primaryNumeric - a.primaryNumeric;
+      }
+      return 0;
+    });
+
+  let cutoffEntry: (typeof entries)[number] | null = null;
+  if (normalizedPrizeCount !== null) {
+    cutoffEntry =
+      entries.find((e) => e.rankPosition === normalizedPrizeCount) ??
+      winners[winners.length - 1] ??
+      null;
+  } else if (winners.length > 0) {
+    cutoffEntry = winners[winners.length - 1];
+  }
+
+  return {
+    totalParticipants,
+    prizeCutoffValue: cutoffEntry?.primaryValue?.trim() ?? '',
+    prizeCutoffNumeric:
+      cutoffEntry?.primaryNumeric !== null &&
+      cutoffEntry?.primaryNumeric !== undefined &&
+      Number.isFinite(cutoffEntry.primaryNumeric)
+        ? Math.round(cutoffEntry.primaryNumeric * 10000) / 10000
+        : null,
+    prizeRewardSummary,
+  };
+}
+
+export interface ComputedMotivationPrizeHint {
+  status: 'winner' | 'chasing' | 'unranked' | 'neutral';
+  text: string | null;
+  gapFormatted: string | null;
+}
+
+/**
+ * Формує зрозумілий знеособлений індикатор для працівника або магазину
+ * («У призовій зоні» або «До призового ТОП-5 (87,86%) не вистачає 0,02%»).
+ */
+export function computeMotivationPrizeHint(
+  board: Pick<
+    RatingMotivationBoard,
+    | 'columns'
+    | 'prizePlacesCount'
+    | 'prizeCutoffValue'
+    | 'prizeCutoffNumeric'
+    | 'prizeRewardSummary'
+  >,
+  entry: Pick<
+    RatingMotivationEntry,
+    'rankPosition' | 'rankLabel' | 'primaryNumeric' | 'rewardText' | 'isWinner'
+  >
+): ComputedMotivationPrizeHint {
+  const isInPrize =
+    entry.isWinner ||
+    (board.prizePlacesCount !== null &&
+      board.prizePlacesCount > 0 &&
+      entry.rankPosition !== null &&
+      entry.rankPosition <= board.prizePlacesCount);
+
+  if (isInPrize) {
+    const reward = entry.rewardText.trim() || board.prizeRewardSummary.trim();
+    const topLabel =
+      board.prizePlacesCount && board.prizePlacesCount > 0
+        ? `У призовому ТОП-${board.prizePlacesCount}`
+        : 'У призовій зоні';
+    return {
+      status: 'winner',
+      text: reward ? `${topLabel} · ${reward}` : topLabel,
+      gapFormatted: null,
+    };
+  }
+
+  if (entry.rankPosition === null && entry.rankLabel.trim()) {
+    return {
+      status: 'unranked',
+      text: entry.rankLabel.trim(),
+      gapFormatted: null,
+    };
+  }
+
+  if (
+    board.prizePlacesCount !== null &&
+    board.prizePlacesCount > 0 &&
+    board.prizeCutoffValue.trim()
+  ) {
+    const primaryCol =
+      board.columns.find((c) => c.isPrimary) ??
+      board.columns[board.columns.length - 1] ??
+      null;
+    const format: MotivationColumnFormat = primaryCol?.format ?? 'number';
+
+    if (
+      board.prizeCutoffNumeric !== null &&
+      entry.primaryNumeric !== null &&
+      Number.isFinite(board.prizeCutoffNumeric) &&
+      Number.isFinite(entry.primaryNumeric)
+    ) {
+      const diff = board.prizeCutoffNumeric - entry.primaryNumeric;
+      if (diff > 0.0001) {
+        const gapFormatted = formatMotivationMetricNumber(diff, format);
+        return {
+          status: 'chasing',
+          gapFormatted,
+          text: `До призового ТОП-${board.prizePlacesCount} (${board.prizeCutoffValue}) не вистачає ${gapFormatted}`,
+        };
+      }
+    }
+
+    return {
+      status: 'chasing',
+      gapFormatted: null,
+      text: `Поріг призового ТОП-${board.prizePlacesCount}: ${board.prizeCutoffValue}`,
+    };
+  }
+
+  return {
+    status: 'neutral',
+    text: null,
+    gapFormatted: null,
+  };
+}
+
+/**
+ * Обирає дату активного зрізу дощок мотивацій для обраного місяця й дати зрізу:
+ * точний збіг дати → підсумок місяця (для архіву) → найсвіжіший зріз місяця.
+ */
+export function pickCanonicalMotivationSliceDate(
+  boards: ReadonlyArray<
+    Pick<
+      RatingMotivationBoard,
+      'periodMonth' | 'snapshotDate' | 'isMonthlySummary'
+    >
+  >,
+  periodMonth: string,
+  preferredSnapshotDate?: string | null,
+  preferSummaryOnly = false
+): string | null {
+  const inMonth = boards.filter((b) => b.periodMonth === periodMonth);
+  if (inMonth.length === 0) return null;
+
+  if (preferSummaryOnly) {
+    const summaryDates = Array.from(
+      new Set(
+        inMonth.filter((b) => b.isMonthlySummary).map((b) => b.snapshotDate)
+      )
+    ).sort((a, b) => b.localeCompare(a));
+    if (summaryDates[0]) return summaryDates[0];
+  }
+
+  if (
+    preferredSnapshotDate &&
+    inMonth.some((b) => b.snapshotDate === preferredSnapshotDate)
+  ) {
+    return preferredSnapshotDate;
+  }
+
+  const dates = Array.from(new Set(inMonth.map((b) => b.snapshotDate))).sort(
+    (a, b) => b.localeCompare(a)
+  );
+  return dates[0] ?? null;
+}

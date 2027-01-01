@@ -30,6 +30,7 @@ import {
   formatRatingDelta,
   formatRatingValue,
   getKyivCurrentPeriodMonth,
+  pickCanonicalMotivationSliceDate,
   pickCanonicalNetworkSliceDate,
   pickDefaultSnapshotForMonth,
   resolveStoreCategoryShares,
@@ -41,6 +42,8 @@ import {
   type RatingMetric,
   type RatingMonthlyPlanShares,
   type RatingMotivation,
+  type RatingMotivationBoard,
+  type RatingMotivationEntry,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
   type RatingPlanActual,
@@ -58,6 +61,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AppSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import {
+  NetworkMotivationsAdminBoard,
+  PersonalMotivationsCards,
+  StoreMotivationsBoard,
+} from "./network-motivations-section";
 import { NpsMetricCell, NpsSummaryCards } from "./nps-summary-cards";
 import { PlanCompletionCell } from "./plan-summary-block";
 import { StorePlanBoard } from "./store-plan-board";
@@ -73,6 +81,8 @@ interface RatingsHistoryViewProps {
   snapshots: RatingSnapshot[];
   values: RatingValue[];
   motivations: RatingMotivation[];
+  motivationBoards: RatingMotivationBoard[];
+  motivationEntries: RatingMotivationEntry[];
   npsEntries: RatingNpsEntry[];
   networkNpsEntries: RatingNetworkNpsEntry[];
   planCategories: RatingPlanCategory[];
@@ -175,6 +185,8 @@ export function RatingsHistoryView({
   snapshots,
   values,
   motivations,
+  motivationBoards,
+  motivationEntries,
   npsEntries,
   networkNpsEntries,
   planCategories,
@@ -1106,6 +1118,39 @@ export function RatingsHistoryView({
     currentUserId,
   ]);
 
+  const archiveMotivationEntriesByBoardId = React.useMemo(() => {
+    const map = new Map<string, RatingMotivationEntry[]>();
+    for (const entry of motivationEntries) {
+      const list = map.get(entry.boardId) ?? [];
+      list.push(entry);
+      map.set(entry.boardId, list);
+    }
+    return map;
+  }, [motivationEntries]);
+
+  const archiveMotivationBoards = React.useMemo(() => {
+    if (!activeArchiveMonth) return [];
+    const date = pickCanonicalMotivationSliceDate(
+      motivationBoards,
+      activeArchiveMonth,
+      archiveStoreDetail?.snapshot?.snapshotDate ?? null,
+      true
+    );
+    if (!date) return [];
+    return motivationBoards
+      .filter(
+        (b) => b.periodMonth === activeArchiveMonth && b.snapshotDate === date
+      )
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [motivationBoards, activeArchiveMonth, archiveStoreDetail]);
+
+  const archiveStoreEmployeeIds = React.useMemo(() => {
+    if (!archiveStoreId) return new Set<string>();
+    return new Set(
+      employees.filter((e) => e.storeId === archiveStoreId).map((e) => e.id)
+    );
+  }, [employees, archiveStoreId]);
+
   return (
     <div className="space-y-5">
       {/* Панель вибору об'єкта динаміки */}
@@ -1726,11 +1771,38 @@ export function RatingsHistoryView({
                 </div>
               ) : null}
 
-              {/* 4. Підсумки мотивацій */}
+              {/* 4. Підсумки додаткових мотивацій (мережеві + локальні) */}
+              {archiveMotivationBoards.length > 0 ? (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Додаткові мережеві мотивації (архів)
+                  </p>
+                  {isEmployee || effectiveScope.startsWith("employee:") ? (
+                    <PersonalMotivationsCards
+                      boards={archiveMotivationBoards}
+                      entriesByBoardId={archiveMotivationEntriesByBoardId}
+                      employeeId={
+                        effectiveScope.startsWith("employee:")
+                          ? effectiveScope.slice(9)
+                          : currentUserId
+                      }
+                      ownStoreId={archiveStoreId}
+                    />
+                  ) : (
+                    <StoreMotivationsBoard
+                      boards={archiveMotivationBoards}
+                      entriesByBoardId={archiveMotivationEntriesByBoardId}
+                      storeId={archiveStoreDetail.store.id}
+                      storeEmployeeIds={archiveStoreEmployeeIds}
+                    />
+                  )}
+                </div>
+              ) : null}
+
               {archiveStoreDetail.motivations.length > 0 ? (
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-muted-foreground">
-                    Результати мотивацій ({archiveStoreDetail.motivations.length})
+                    Локальні мотивації ({archiveStoreDetail.motivations.length})
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {archiveStoreDetail.motivations.map((mot) => {
@@ -1760,6 +1832,36 @@ export function RatingsHistoryView({
                   </div>
                 </div>
               ) : null}
+            </section>
+          ) : null}
+
+          {/* Повний мережевий архів додаткових мотивацій (для адміна на мережевому зрізі) */}
+          {isAdmin &&
+          effectiveScope.startsWith("net:") &&
+          activeArchiveMonth &&
+          archiveMotivationBoards.length > 0 ? (
+            <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm dark:shadow-black/25">
+              <div className="flex items-center gap-2">
+                <Award className="h-4 w-4 text-primary" />
+                <h3 className="text-sm font-semibold text-foreground">
+                  Архів додаткових мотивацій мережі —{" "}
+                  {formatPeriodMonthUk(activeArchiveMonth)}
+                </h3>
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                  {archiveMotivationBoards.length}
+                </Badge>
+              </div>
+              <NetworkMotivationsAdminBoard
+                boards={archiveMotivationBoards}
+                entriesByBoardId={archiveMotivationEntriesByBoardId}
+                periodMonth={activeArchiveMonth}
+                snapshotDate={archiveMotivationBoards[0].snapshotDate}
+                snapshotLabel={archiveMotivationBoards[0].label}
+                isMonthlySummary={archiveMotivationBoards[0].isMonthlySummary}
+                stores={stores}
+                employees={employees}
+                readOnly
+              />
             </section>
           ) : null}
         </>

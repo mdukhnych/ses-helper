@@ -3,8 +3,11 @@ import type { Metadata } from "next";
 import {
   formatEmployeeFullName,
   getKyivTodayIsoDate,
+  parseMotivationBoardColumns,
+  parseMotivationEntryCells,
   parseStorePlanCategoryShares,
   parseStoreRatingsSettings,
+  type MotivationAudience,
   type NetworkNpsRowKind,
   type RatingEmployeePlanAllocation,
   type RatingEmployeeRef,
@@ -12,6 +15,8 @@ import {
   type RatingMetricScope,
   type RatingMonthlyPlanShares,
   type RatingMotivation,
+  type RatingMotivationBoard,
+  type RatingMotivationEntry,
   type RatingMotivationStatus,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
@@ -91,6 +96,8 @@ async function RatingsContent() {
     { data: snapshotRows },
     { data: valueRows },
     { data: motivationRows },
+    { data: motivationBoardRows },
+    { data: motivationEntryRows },
     { data: npsRows },
     { data: networkNpsRows },
     { data: planCategoryRows },
@@ -121,6 +128,17 @@ async function RatingsContent() {
       .select("*")
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true }),
+    supabase
+      .from("rating_motivation_boards")
+      .select("*")
+      .order("period_month", { ascending: false })
+      .order("snapshot_date", { ascending: false })
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("rating_motivation_entries")
+      .select("*")
+      .order("sort_order", { ascending: true }),
     supabase.from("rating_nps_entries").select("*"),
     supabase
       .from("rating_network_nps_entries")
@@ -191,6 +209,57 @@ async function RatingsContent() {
     rewardText: row.reward_text,
     status: row.status as RatingMotivationStatus,
     comment: row.comment,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const motivationBoards: RatingMotivationBoard[] = (
+    motivationBoardRows ?? []
+  ).map((row) => ({
+    id: row.id,
+    periodMonth: row.period_month,
+    snapshotDate: row.snapshot_date,
+    label: row.label,
+    isMonthlySummary: row.is_monthly_summary,
+    programName: row.program_name,
+    title: row.title,
+    audience: (
+      row.audience === "store" || row.audience === "dm" ? row.audience : "employee"
+    ) as MotivationAudience,
+    visibleToEmployees: row.visible_to_employees ?? true,
+    columns: parseMotivationBoardColumns(row.columns),
+    prizePlacesCount: row.prize_places_count ?? null,
+    prizeCutoffValue: row.prize_cutoff_value ?? "",
+    prizeCutoffNumeric:
+      row.prize_cutoff_numeric !== null ? Number(row.prize_cutoff_numeric) : null,
+    prizeRewardSummary: row.prize_reward_summary ?? "",
+    totalParticipants: row.total_participants ?? 0,
+    sourceFileName: row.source_file_name ?? "",
+    notes: row.notes ?? "",
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const motivationEntries: RatingMotivationEntry[] = (
+    motivationEntryRows ?? []
+  ).map((row) => ({
+    id: row.id,
+    boardId: row.board_id,
+    rankPosition: row.rank_position ?? null,
+    rankLabel: row.rank_label ?? "",
+    storeName: row.store_name ?? "",
+    canonicalStoreKey: row.canonical_store_key ?? "",
+    storeId: row.store_id ?? null,
+    employeeName: row.employee_name ?? "",
+    employeeId: row.employee_id ?? null,
+    primaryValue: row.primary_value ?? "",
+    primaryNumeric:
+      row.primary_numeric !== null ? Number(row.primary_numeric) : null,
+    cells: parseMotivationEntryCells(row.cells),
+    rewardText: row.reward_text ?? "",
+    isWinner: row.is_winner,
     sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -346,6 +415,10 @@ async function RatingsContent() {
 
     for (const rawEmp of (empRows ??
       []) as unknown as RawEmployeeDirectoryRow[]) {
+      const profObj = Array.isArray(rawEmp.profile)
+        ? rawEmp.profile[0]
+        : rawEmp.profile;
+      if (profObj?.role === "store") continue;
       employeesMap.set(rawEmp.profile_id, mapEmployeeDirectoryRow(rawEmp));
     }
   } else {
@@ -612,6 +685,8 @@ async function RatingsContent() {
       snapshots={snapshots}
       values={values}
       motivations={motivations}
+      motivationBoards={motivationBoards}
+      motivationEntries={motivationEntries}
       npsEntries={npsEntries}
       networkNpsEntries={networkNpsEntries}
       planCategories={planCategories}

@@ -924,6 +924,180 @@ export type Database = {
           },
         ]
       }
+      rating_motivation_boards: {
+        Row: {
+          audience: string
+          columns: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          id: string
+          is_monthly_summary: boolean
+          label: string
+          notes: string
+          period_month: string
+          prize_cutoff_numeric: number | null
+          prize_cutoff_value: string
+          prize_places_count: number | null
+          prize_reward_summary: string
+          program_name: string
+          snapshot_date: string
+          sort_order: number
+          source_file_name: string
+          title: string
+          total_participants: number
+          updated_at: string
+          updated_by: string | null
+          visible_to_employees: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          audience?: string
+          columns?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_monthly_summary?: boolean
+          label?: string
+          notes?: string
+          period_month: string
+          prize_cutoff_numeric?: number | null
+          prize_cutoff_value?: string
+          prize_places_count?: number | null
+          prize_reward_summary?: string
+          program_name: string
+          snapshot_date: string
+          sort_order?: number
+          source_file_name?: string
+          title: string
+          total_participants?: number
+          updated_at?: string
+          updated_by?: string | null
+          visible_to_employees?: boolean
+        }
+        Update: {
+          audience?: string
+          columns?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_monthly_summary?: boolean
+          label?: string
+          notes?: string
+          period_month?: string
+          prize_cutoff_numeric?: number | null
+          prize_cutoff_value?: string
+          prize_places_count?: number | null
+          prize_reward_summary?: string
+          program_name?: string
+          snapshot_date?: string
+          sort_order?: number
+          source_file_name?: string
+          title?: string
+          total_participants?: number
+          updated_at?: string
+          updated_by?: string | null
+          visible_to_employees?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_motivation_boards_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_boards_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_motivation_entries: {
+        Row: {
+          board_id: string
+          canonical_store_key: string
+          cells: NonNullable<Json>
+          created_at: string
+          employee_id: string | null
+          employee_name: string
+          id: string
+          is_winner: boolean
+          primary_numeric: number | null
+          primary_value: string
+          rank_label: string
+          rank_position: number | null
+          reward_text: string
+          sort_order: number
+          store_id: string | null
+          store_name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          board_id: string
+          canonical_store_key?: string
+          cells?: NonNullable<Json>
+          created_at?: string
+          employee_id?: string | null
+          employee_name?: string
+          id?: string
+          is_winner?: boolean
+          primary_numeric?: number | null
+          primary_value?: string
+          rank_label?: string
+          rank_position?: number | null
+          reward_text?: string
+          sort_order?: number
+          store_id?: string | null
+          store_name?: string
+          updated_at?: string
+        }
+        Update: {
+          board_id?: string
+          canonical_store_key?: string
+          cells?: NonNullable<Json>
+          created_at?: string
+          employee_id?: string | null
+          employee_name?: string
+          id?: string
+          is_winner?: boolean
+          primary_numeric?: number | null
+          primary_value?: string
+          rank_label?: string
+          rank_position?: number | null
+          reward_text?: string
+          sort_order?: number
+          store_id?: string | null
+          store_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_motivation_entries_board_id_fkey"
+            columns: ["board_id"]
+            isOneToOne: false
+            referencedRelation: "rating_motivation_boards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_entries_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_entries_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
+          },
+        ]
+      }
       rating_motivations: {
         Row: {
           comment: string
@@ -2045,4 +2219,3 @@ export const Constants = {
     Enums: {},
   },
 } as const
-

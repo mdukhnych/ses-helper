@@ -57,6 +57,7 @@ import {
   getKyivTodayIsoDate,
   getNextSuggestedOpenMonth,
   getPlanCompletionTone,
+  pickCanonicalMotivationSliceDate,
   pickCanonicalNetworkSliceDate,
   pickDefaultSnapshotForMonth,
   resolveNetworkMonthlyCategoryShares,
@@ -70,6 +71,8 @@ import {
   type RatingMetric,
   type RatingMonthlyPlanShares,
   type RatingMotivation,
+  type RatingMotivationBoard,
+  type RatingMotivationEntry,
   type RatingMotivationStatus,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
@@ -104,11 +107,18 @@ import {
 import { EditNpsDialog } from "./edit-nps-dialog";
 import { EditStorePlanDialog } from "./edit-store-plan-dialog";
 import { EditValuesDialog } from "./edit-values-dialog";
+import { ImportMotivationsDialog } from "./import-motivations-dialog";
 import { ImportRatingsDialog } from "./import-ratings-dialog";
 import { ImportSalesPlanDialog } from "./import-sales-plan-dialog";
 import { ManageMetricsDialog } from "./manage-metrics-dialog";
+import { ManageMotivationBoardDialog } from "./manage-motivation-board-dialog";
 import { ManagePlanCategoriesDialog } from "./manage-plan-categories-dialog";
 import { MotivationDialog } from "./motivation-dialog";
+import {
+  NetworkMotivationsAdminBoard,
+  PersonalMotivationsCards,
+  StoreMotivationsBoard,
+} from "./network-motivations-section";
 import { NetworkNpsImportDialog } from "./network-nps-import-dialog";
 import { NpsSettingsDialog } from "./nps-settings-dialog";
 import { NpsMetricCell, NpsSummaryCards } from "./nps-summary-cards";
@@ -133,6 +143,8 @@ interface RatingsViewProps {
   snapshots: RatingSnapshot[];
   values: RatingValue[];
   motivations: RatingMotivation[];
+  motivationBoards: RatingMotivationBoard[];
+  motivationEntries: RatingMotivationEntry[];
   npsEntries: RatingNpsEntry[];
   networkNpsEntries: RatingNetworkNpsEntry[];
   planCategories: RatingPlanCategory[];
@@ -150,6 +162,7 @@ const NETWORK_SECTION_KEYS = [
   "net_kpi",
   "net_stores",
   "net_employees",
+  "net_motivations",
 ] as const;
 
 const STORE_SECTION_KEYS = [
@@ -168,6 +181,7 @@ const DEFAULT_SECTION_OPEN_STATE: Record<string, boolean> = {
   net_kpi: false,
   net_stores: false,
   net_employees: false,
+  net_motivations: false,
   // На сторінці конкретного магазину блоки розгорнуті за замовчуванням, але кожен можна згорнути
   store_nps: true,
   store_plan: true,
@@ -378,6 +392,8 @@ export function RatingsView({
   snapshots,
   values,
   motivations,
+  motivationBoards,
+  motivationEntries,
   npsEntries,
   networkNpsEntries,
   planCategories,
@@ -474,12 +490,31 @@ export function RatingsView({
       }
     }
 
+    for (const board of motivationBoards) {
+      const key = `${board.periodMonth}::${board.snapshotDate}`;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          key,
+          periodMonth: board.periodMonth,
+          snapshotDate: board.snapshotDate,
+          label:
+            board.label || formatDateUk(board.snapshotDate) || board.snapshotDate,
+          isMonthlySummary: board.isMonthlySummary,
+          notes: "",
+          snapshotsByStoreId: new Map(),
+        });
+      } else if (board.isMonthlySummary && !existing.isMonthlySummary) {
+        existing.isMonthlySummary = true;
+      }
+    }
+
     return Array.from(map.values()).sort((a, b) => {
       const mCmp = b.periodMonth.localeCompare(a.periodMonth);
       if (mCmp !== 0) return mCmp;
       return b.snapshotDate.localeCompare(a.snapshotDate);
     });
-  }, [snapshots, networkNpsEntries]);
+  }, [snapshots, networkNpsEntries, motivationBoards]);
 
   // Початковий стан для не-адміна та drill-down для адміна (підтримує глибокі посилання з глобального пошуку)
   const defaultNonAdminStoreId = React.useMemo(() => {
@@ -799,6 +834,99 @@ export function RatingsView({
         : [],
     [effectiveSnapshot, motivations]
   );
+
+  const motivationEntriesByBoardId = React.useMemo(() => {
+    const map = new Map<string, RatingMotivationEntry[]>();
+    for (const entry of motivationEntries) {
+      const list = map.get(entry.boardId) ?? [];
+      list.push(entry);
+      map.set(entry.boardId, list);
+    }
+    return map;
+  }, [motivationEntries]);
+
+  const activeMotivationSliceDate = React.useMemo(
+    () =>
+      pickCanonicalMotivationSliceDate(
+        motivationBoards,
+        effectiveMonth,
+        activeView === "network"
+          ? effectiveAdminSlice?.snapshotDate
+          : effectiveSnapshot?.snapshotDate
+      ),
+    [
+      motivationBoards,
+      effectiveMonth,
+      activeView,
+      effectiveAdminSlice,
+      effectiveSnapshot,
+    ]
+  );
+
+  const activeMotivationBoards = React.useMemo(() => {
+    if (!activeMotivationSliceDate) return [];
+    return motivationBoards
+      .filter(
+        (b) =>
+          b.periodMonth === effectiveMonth &&
+          b.snapshotDate === activeMotivationSliceDate
+      )
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [motivationBoards, effectiveMonth, activeMotivationSliceDate]);
+
+  const activeStoreEmployeeIds = React.useMemo(
+    () => new Set(employees.filter((e) => e.storeId === effectiveStoreId).map((e) => e.id)),
+    [employees, effectiveStoreId]
+  );
+
+  const activeStoreNetworkMotivationsCount = React.useMemo(() => {
+    if (!effectiveStoreId || activeMotivationBoards.length === 0) return 0;
+    let count = 0;
+    for (const b of activeMotivationBoards) {
+      const list = motivationEntriesByBoardId.get(b.id) ?? [];
+      if (b.audience === "store") {
+        if (list.some((e) => e.storeId === effectiveStoreId)) count += 1;
+      } else if (b.audience === "dm") {
+        if (
+          (!isEmployee || b.visibleToEmployees) &&
+          list.some((e) => e.storeId === effectiveStoreId)
+        ) {
+          count += 1;
+        }
+      } else if (!isEmployee) {
+        if (
+          list.some(
+            (e) =>
+              e.storeId === effectiveStoreId ||
+              (e.employeeId !== null && activeStoreEmployeeIds.has(e.employeeId))
+          )
+        ) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }, [
+    effectiveStoreId,
+    activeMotivationBoards,
+    motivationEntriesByBoardId,
+    isEmployee,
+    activeStoreEmployeeIds,
+  ]);
+
+  const hasPersonalNetworkMotivations = React.useMemo(() => {
+    if (activeMotivationBoards.length === 0) return false;
+    return activeMotivationBoards.some((b) => {
+      const list = motivationEntriesByBoardId.get(b.id) ?? [];
+      if (b.audience === "employee") {
+        return list.some((e) => e.employeeId === currentUserId);
+      }
+      if (b.audience === "dm" && !b.visibleToEmployees) {
+        return false;
+      }
+      return ownStoreId !== null && list.some((e) => e.storeId === ownStoreId);
+    });
+  }, [activeMotivationBoards, motivationEntriesByBoardId, currentUserId, ownStoreId]);
 
   const storeEmployees = React.useMemo(
     () => employees.filter((e) => e.storeId === effectiveStoreId),
@@ -2679,6 +2807,8 @@ export function RatingsView({
           snapshots={snapshots}
           values={values}
           motivations={motivations}
+          motivationBoards={motivationBoards}
+          motivationEntries={motivationEntries}
           npsEntries={npsEntries}
           networkNpsEntries={networkNpsEntries}
           planCategories={planCategories}
@@ -3135,51 +3265,65 @@ export function RatingsView({
                     </div>
                   ) : null}
 
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                      <Award className="h-3.5 w-3.5 text-primary" />
-                      <span>
-                        Мої результати мотивацій ({ownPersonalMotivations.length})
-                      </span>
-                    </div>
+                  <div className="space-y-3 pt-1">
+                    <PersonalMotivationsCards
+                      boards={activeMotivationBoards}
+                      entriesByBoardId={motivationEntriesByBoardId}
+                      employeeId={currentUserId}
+                      ownStoreId={ownStoreId}
+                    />
 
-                    {ownPersonalMotivations.length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-border bg-card/70 px-3 py-4 text-center text-xs text-muted-foreground">
-                        Особистих результатів мотивацій у цьому зрізі поки немає.
-                      </p>
-                    ) : (
-                      <div className="grid gap-2.5 sm:grid-cols-2">
-                        {ownPersonalMotivations.map((mot) => (
-                          <div
-                            key={mot.id}
-                            className="rounded-xl border border-border bg-card p-3 shadow-xs"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="text-sm font-semibold text-foreground">
-                                {mot.title}
-                              </span>
-                              <MotivationStatusBadge status={mot.status} />
-                            </div>
-                            {mot.rewardText ? (
-                              <p className="mt-1.5 text-base font-bold text-emerald-700 dark:text-emerald-400">
-                                {mot.rewardText}
-                              </p>
-                            ) : null}
-                            {mot.progressText ? (
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                Прогрес:{" "}
-                                <strong className="font-medium text-foreground">
-                                  {mot.progressText}
-                                </strong>
-                              </p>
-                            ) : null}
-                            {mot.comment ? (
-                              <p className="mt-1 text-[11px] text-muted-foreground">
-                                {mot.comment}
-                              </p>
-                            ) : null}
+                    {(ownPersonalMotivations.length > 0 ||
+                      !hasPersonalNetworkMotivations) && (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                          <Award className="h-3.5 w-3.5 text-primary" />
+                          <span>
+                            {hasPersonalNetworkMotivations
+                              ? `Локальні мотивації (${ownPersonalMotivations.length})`
+                              : `Мої результати мотивацій (${ownPersonalMotivations.length})`}
+                          </span>
+                        </div>
+
+                        {ownPersonalMotivations.length === 0 ? (
+                          <p className="rounded-lg border border-dashed border-border bg-card/70 px-3 py-4 text-center text-xs text-muted-foreground">
+                            Особистих результатів мотивацій у цьому зрізі поки немає.
+                          </p>
+                        ) : (
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            {ownPersonalMotivations.map((mot) => (
+                              <div
+                                key={mot.id}
+                                className="rounded-xl border border-border bg-card p-3 shadow-xs"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-sm font-semibold text-foreground">
+                                    {mot.title}
+                                  </span>
+                                  <MotivationStatusBadge status={mot.status} />
+                                </div>
+                                {mot.rewardText ? (
+                                  <p className="mt-1.5 text-base font-bold text-emerald-700 dark:text-emerald-400">
+                                    {mot.rewardText}
+                                  </p>
+                                ) : null}
+                                {mot.progressText ? (
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    Прогрес:{" "}
+                                    <strong className="font-medium text-foreground">
+                                      {mot.progressText}
+                                    </strong>
+                                  </p>
+                                ) : null}
+                                {mot.comment ? (
+                                  <p className="mt-1 text-[11px] text-muted-foreground">
+                                    {mot.comment}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        )}
                       </div>
                     )}
                   </div>
@@ -4047,15 +4191,18 @@ export function RatingsView({
               </CollapsibleRatingSection>
             ) : null}
 
-            {/* Блок 4: Результати мотивацій (магазин; для admin/store також мотивації всіх продавців) */}
+            {/* Блок 4: Додаткові мотивації (мережеві Excel/ручні + локальні мотивації магазину) */}
             <CollapsibleRatingSection
               icon={<Award className="h-4 w-4" />}
-              title={isEmployee ? "Мотивації магазину" : "Результати мотивацій"}
+              title={
+                isEmployee ? "Додаткові мотивації магазину" : "Додаткові мотивації"
+              }
               badge={
                 <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
-                  {isEmployee
-                    ? storeLevelMotivations.length
-                    : filteredAllMotivations.length}
+                  {activeStoreNetworkMotivationsCount +
+                    (isEmployee
+                      ? storeLevelMotivations.length
+                      : filteredAllMotivations.length)}
                 </Badge>
               }
               isOpen={sections.isOpen("store_motivations")}
@@ -4064,21 +4211,34 @@ export function RatingsView({
                 const list = isEmployee
                   ? storeLevelMotivations
                   : currentMotivations;
-                if (list.length === 0) return <span>Немає записів</span>;
-                const achieved = list.filter(
-                  (m) => m.status === "achieved"
-                ).length;
-                return (
-                  <span>
-                    Виконано:{" "}
-                    <strong className="text-foreground">
-                      {achieved} з {list.length}
-                    </strong>
-                  </span>
-                );
+                const parts: string[] = [];
+                if (activeStoreNetworkMotivationsCount > 0) {
+                  parts.push(`мережевих табл.: ${activeStoreNetworkMotivationsCount}`);
+                }
+                if (list.length > 0) {
+                  const achieved = list.filter(
+                    (m) => m.status === "achieved"
+                  ).length;
+                  parts.push(`локальних: ${achieved}/${list.length}`);
+                }
+                if (parts.length === 0) return <span>Немає записів</span>;
+                return <span>{parts.join(" · ")}</span>;
               })()}
               actions={
                 <>
+                  {isAdmin && effectiveSnapshot ? (
+                    <ImportMotivationsDialog
+                      periodMonth={effectiveSnapshot.periodMonth}
+                      snapshotDate={effectiveSnapshot.snapshotDate}
+                      snapshotLabel={effectiveSnapshot.label}
+                      isMonthlySummary={effectiveSnapshot.isMonthlySummary}
+                      stores={stores}
+                      employees={employees}
+                      storeReportAliases={settings.storeReportAliases}
+                      onSuccess={setFeedback}
+                    />
+                  ) : null}
+
                   {!isEmployee && currentMotivations.length > 0 ? (
                     <>
                       <AppSelect
@@ -4130,25 +4290,47 @@ export function RatingsView({
                 </>
               }
             >
+              <div className="space-y-4">
+                {effectiveStoreId && activeStoreNetworkMotivationsCount > 0 ? (
+                  <StoreMotivationsBoard
+                    boards={activeMotivationBoards}
+                    entriesByBoardId={motivationEntriesByBoardId}
+                    storeId={effectiveStoreId}
+                    storeEmployeeIds={activeStoreEmployeeIds}
+                    storeOnly={isEmployee}
+                  />
+                ) : null}
 
-              {(() => {
-                const visibleMotivations = isEmployee
-                  ? storeLevelMotivations
-                  : filteredAllMotivations;
+                {(() => {
+                  const visibleMotivations = isEmployee
+                    ? storeLevelMotivations
+                    : filteredAllMotivations;
 
-                if (visibleMotivations.length === 0) {
+                  if (visibleMotivations.length === 0) {
+                    if (activeStoreNetworkMotivationsCount > 0) {
+                      return null;
+                    }
+                    return (
+                      <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
+                        {isEmployee
+                          ? "Додаткових мотивацій магазину в цьому зрізі поки немає."
+                          : "Результатів додаткових мотивацій у цьому зрізі поки немає."}
+                      </p>
+                    );
+                  }
+
                   return (
-                    <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
-                      {isEmployee
-                        ? "Загальних мотивацій магазину в цьому зрізі поки немає."
-                        : "Результатів мотивацій за обраним фільтром поки немає."}
-                    </p>
-                  );
-                }
-
-                return (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {visibleMotivations.map((mot) => {
+                    <div className="space-y-2">
+                      {activeStoreNetworkMotivationsCount > 0 && (
+                        <div className="flex items-center gap-1.5 border-t border-border/70 pt-3 text-xs font-semibold text-foreground">
+                          <Award className="h-3.5 w-3.5 text-primary" />
+                          <span>
+                            Локальні мотивації ({visibleMotivations.length})
+                          </span>
+                        </div>
+                      )}
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {visibleMotivations.map((mot) => {
                       const emp = mot.employeeId
                         ? employeeById.get(mot.employeeId)
                         : null;
@@ -4270,9 +4452,11 @@ export function RatingsView({
                         </article>
                       );
                     })}
-                  </div>
-                );
-              })()}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
             </CollapsibleRatingSection>
           </div>
         )
@@ -5886,6 +6070,79 @@ export function RatingsView({
               </div>
             )}
           </CollapsibleRatingSection>
+
+          {/* Блок 6: Додаткові мотивації мережі (Excel-імпорт + ручне ведення, згортаний) */}
+          {isAdmin && effectiveAdminSlice ? (
+            <CollapsibleRatingSection
+              icon={<Trophy className="h-4 w-4" />}
+              title="Додаткові мотивації мережі"
+              badge={
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                  {activeMotivationBoards.length}
+                </Badge>
+              }
+              isOpen={sections.isOpen("net_motivations")}
+              onToggle={() => sections.toggle("net_motivations")}
+              summary={(() => {
+                if (activeMotivationBoards.length === 0) {
+                  return <span>Ще не завантажено</span>;
+                }
+                const programs = new Set(
+                  activeMotivationBoards.map((b) => b.programName)
+                );
+                return (
+                  <span>
+                    Програм:{" "}
+                    <strong className="text-foreground">{programs.size}</strong> ·
+                    Таблиць:{" "}
+                    <strong className="text-foreground">
+                      {activeMotivationBoards.length}
+                    </strong>
+                  </span>
+                );
+              })()}
+              actions={
+                <>
+                  <ImportMotivationsDialog
+                    periodMonth={effectiveAdminSlice.periodMonth}
+                    snapshotDate={effectiveAdminSlice.snapshotDate}
+                    snapshotLabel={effectiveAdminSlice.label}
+                    isMonthlySummary={effectiveAdminSlice.isMonthlySummary}
+                    stores={stores}
+                    employees={employees}
+                    storeReportAliases={settings.storeReportAliases}
+                    onSuccess={setFeedback}
+                  />
+                  <ManageMotivationBoardDialog
+                    mode="create"
+                    periodMonth={effectiveAdminSlice.periodMonth}
+                    snapshotDate={effectiveAdminSlice.snapshotDate}
+                    snapshotLabel={effectiveAdminSlice.label}
+                    isMonthlySummary={effectiveAdminSlice.isMonthlySummary}
+                    stores={stores}
+                    employees={employees}
+                    storeReportAliases={settings.storeReportAliases}
+                    templateBoards={motivationBoards}
+                    entriesByBoardId={motivationEntriesByBoardId}
+                    onSuccess={setFeedback}
+                  />
+                </>
+              }
+            >
+              <NetworkMotivationsAdminBoard
+                boards={activeMotivationBoards}
+                entriesByBoardId={motivationEntriesByBoardId}
+                periodMonth={effectiveAdminSlice.periodMonth}
+                snapshotDate={effectiveAdminSlice.snapshotDate}
+                snapshotLabel={effectiveAdminSlice.label}
+                isMonthlySummary={effectiveAdminSlice.isMonthlySummary}
+                stores={stores}
+                employees={employees}
+                storeReportAliases={settings.storeReportAliases}
+                onFeedback={setFeedback}
+              />
+            </CollapsibleRatingSection>
+          ) : null}
         </div>
       )}
     </div>
