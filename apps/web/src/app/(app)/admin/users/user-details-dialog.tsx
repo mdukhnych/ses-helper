@@ -158,6 +158,14 @@ export function UserDetailsDialog({
                   icon={Briefcase}
                 />
                 <DetailItem
+                  label="Зайнятість / ДЗП"
+                  value={
+                    profile.employee
+                      ? `${Math.round(profile.employee.employmentRate * 100)}% ставки${profile.employee.isPartTime ? " · Парт-таймер (K = 1,0)" : " · Штатна шкала (0,8–1,1)"}`
+                      : null
+                  }
+                />
+                <DetailItem
                   label="Телефон"
                   value={profile.employee?.phone}
                   icon={Phone}

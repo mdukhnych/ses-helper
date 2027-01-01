@@ -18,6 +18,8 @@ import {
   ChevronsUpDown,
   Clock,
   EyeOff,
+  FileDown,
+  FileSpreadsheet,
   Globe2,
   History,
   Loader2,
@@ -41,6 +43,7 @@ import {
   STORE_RATINGS_VISIBILITY_OPTIONS,
   buildEmployeePlanActualsTotalMap,
   calculateTargetCompletionPercent,
+  canGeneratePdf,
   computeEmployeePlanTargets,
   computeNpsMetrics,
   computeOverallStoreRating,
@@ -95,6 +98,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AppSelect } from "@/components/ui/select";
+import { type RatingsPdfPayload } from "@/lib/pdf/ratings-pdf";
+import { downloadStoreSalesPlanExcel } from "@/lib/ratings/sales-plan-excel-export";
 import { cn } from "@/lib/utils";
 import {
   closeRatingMonthAction,
@@ -130,6 +135,7 @@ import { NpsMetricCell, NpsSummaryCards } from "./nps-summary-cards";
 import { OverallRatingSettingsDialog } from "./overall-rating-settings-dialog";
 import { PlanCompletionCell, PlanSummaryBlock } from "./plan-summary-block";
 import { RatingsHistoryView } from "./ratings-history-view";
+import { RatingsPdfPreviewDialog } from "./ratings-pdf-preview-dialog";
 import { SalarySettingsDialog } from "./salary-settings-dialog";
 import { SnapshotDialog } from "./snapshot-dialog";
 import { StorePlanBoard } from "./store-plan-board";
@@ -1194,12 +1200,23 @@ export function RatingsView({
     [storeSalesDashboard, currentUserId]
   );
 
+  const employeeDefaultRateMap = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of employees) {
+      if (e.employmentRate !== undefined) {
+        map.set(e.id, e.employmentRate);
+      }
+    }
+    return map;
+  }, [employees]);
+
   const currentStoreEmployeeTargets = React.useMemo(
     () =>
       computeEmployeePlanTargets({
         storeTotalPlan: currentStorePlan?.totalPlanAmount ?? 0,
         employeeIds: storeEmployees.map((e) => e.id),
         allocations: currentStoreAllocations,
+        defaultRateByEmployeeId: employeeDefaultRateMap,
         storeWeightAggregate: effectiveStoreId
           ? storeWeightAggByStoreMonth.get(
               `${effectiveStoreId}::${effectiveMonth}`
@@ -1210,6 +1227,7 @@ export function RatingsView({
       currentStorePlan,
       storeEmployees,
       currentStoreAllocations,
+      employeeDefaultRateMap,
       effectiveStoreId,
       effectiveMonth,
       storeWeightAggByStoreMonth,
@@ -1232,6 +1250,7 @@ export function RatingsView({
       storeTotalPlan: prevPlan?.totalPlanAmount ?? 0,
       employeeIds: storeEmployees.map((e) => e.id),
       allocations: prevAllocs,
+      defaultRateByEmployeeId: employeeDefaultRateMap,
       storeWeightAggregate: storeWeightAggByStoreMonth.get(
         `${effectiveStoreId}::${previousSnapshot.periodMonth}`
       ),
@@ -1244,6 +1263,7 @@ export function RatingsView({
     storePlanByStoreMonth,
     allocationsByStoreMonth,
     storeEmployees,
+    employeeDefaultRateMap,
     storeWeightAggByStoreMonth,
   ]);
 
@@ -2132,6 +2152,7 @@ export function RatingsView({
         storeTotalPlan: sp?.totalPlanAmount ?? 0,
         employeeIds: storeEmpIds,
         allocations: storeAllocs,
+        defaultRateByEmployeeId: employeeDefaultRateMap,
       });
 
       const byEmp = new Map<string, Map<string, RatingValue>>();
@@ -2222,6 +2243,7 @@ export function RatingsView({
     planCategories,
     monthlyPlanShares,
     employees,
+    employeeDefaultRateMap,
     settings.npsThresholds,
     employeeById,
     storeById,
@@ -2248,6 +2270,431 @@ export function RatingsView({
   const [feedback, setFeedback] = React.useState<RatingsActionState | null>(
     null
   );
+  const allowPdfExport = canGeneratePdf(currentUserRole);
+  const [pdfPayload, setPdfPayload] = React.useState<RatingsPdfPayload | null>(
+    null
+  );
+  const [isExportingExcel, setIsExportingExcel] = React.useState(false);
+
+  const motivationEntriesRecord = React.useMemo(
+    () => Object.fromEntries(motivationEntriesByBoardId.entries()),
+    [motivationEntriesByBoardId]
+  );
+
+  const activeSliceLabel = React.useMemo(() => {
+    if (effectiveSnapshot) {
+      return `${effectiveSnapshot.label} (${formatDateUk(effectiveSnapshot.snapshotDate)})`;
+    }
+    if (effectiveAdminSlice) {
+      return `${effectiveAdminSlice.label} (${formatDateUk(effectiveAdminSlice.snapshotDate)})`;
+    }
+    if (activeNetworkSliceMeta) {
+      return `${activeNetworkSliceMeta.label} (${formatDateUk(activeNetworkSliceMeta.snapshotDate)})`;
+    }
+    return formatPeriodMonthUk(effectiveMonth);
+  }, [
+    effectiveSnapshot,
+    effectiveAdminSlice,
+    activeNetworkSliceMeta,
+    effectiveMonth,
+  ]);
+
+  const handleExportStorePlanExcel = async () => {
+    if (!allowPdfExport || !selectedStore || !storeSalesDashboard || isExportingExcel) {
+      return;
+    }
+    setIsExportingExcel(true);
+    try {
+      await downloadStoreSalesPlanExcel({
+        storeName: selectedStore.storeName,
+        snapshotLabel: effectiveSnapshot?.label,
+        dashboard: storeSalesDashboard,
+        salaryConfig: settings.salaryConfig,
+      });
+    } catch (err) {
+      setFeedback({
+        status: "error",
+        message:
+          err instanceof Error
+            ? `Не вдалося сформувати Excel: ${err.message}`
+            : "Не вдалося сформувати Excel-файл.",
+      });
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  const handleOpenStoreNpsPdf = () => {
+    if (!allowPdfExport || !selectedStore) return;
+    const empNpsRows = storeEmployeeRows.map((row) => ({
+      displayName: row.displayName,
+      positionName: row.positionName,
+      entry: row.npsEntry,
+      computed: row.npsComputed,
+    }));
+    setPdfPayload({
+      kind: "store_nps",
+      storeName: selectedStore.storeName,
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      thresholds: settings.npsThresholds,
+      storeEntry: storeNpsEntry,
+      storeComputed: storeNpsComputed,
+      employeeRows: empNpsRows,
+    });
+  };
+
+  const handleOpenStorePlanPdf = () => {
+    if (!allowPdfExport || !selectedStore || !storeSalesDashboard) return;
+    setPdfPayload({
+      kind: "store_plan",
+      storeName: selectedStore.storeName,
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      dashboard: storeSalesDashboard,
+      planNotes: currentStorePlan?.notes,
+    });
+  };
+
+  const handleOpenStoreKpiPdf = () => {
+    if (!allowPdfExport || !selectedStore) return;
+    const storeKpis = storeMetrics.map((metric) => {
+      const val = storeValueMap.get(metric.id);
+      const prevVal = prevStoreValueMap.get(metric.id);
+      const completionPercent =
+        val && metric.hasTarget && val.targetValue !== null
+          ? calculateTargetCompletionPercent(
+              val.actualValue,
+              val.targetValue,
+              metric.higherIsBetter
+            )
+          : null;
+      const delta =
+        val && prevVal ? val.actualValue - prevVal.actualValue : null;
+      return {
+        metric,
+        actualValue: val ? val.actualValue : null,
+        targetValue: val ? val.targetValue : null,
+        completionPercent,
+        deltaText:
+          delta !== null && Math.abs(delta) > 1e-9
+            ? formatRatingDelta(delta, metric.unit)
+            : null,
+      };
+    });
+    const empRowsForKpi = storeEmployeeRows.map((row) => {
+      const kpiByMetricId: Record<string, number | null> = {};
+      for (const m of employeeMetrics) {
+        kpiByMetricId[m.id] = row.values.get(m.id)?.actualValue ?? null;
+      }
+      return { displayName: row.displayName, kpiByMetricId };
+    });
+    setPdfPayload({
+      kind: "store_kpi",
+      storeName: selectedStore.storeName,
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      storeKpis,
+      employeeMetrics,
+      employeeRows: empRowsForKpi,
+    });
+  };
+
+  const handleOpenStoreEmployeesPdf = () => {
+    if (!allowPdfExport || !selectedStore) return;
+    const sortLabel =
+      empSortMetricId === "nps"
+        ? "NPS %"
+        : empSortMetricId === "nps_loyalty"
+          ? "Доля ПЛ %"
+          : empSortMetricId === "nps_response"
+            ? "Проникнення %"
+            : empSortMetricId === "plan"
+              ? "План %"
+              : empSortMetricId === "name"
+                ? "За алфавітом"
+                : (employeeMetrics.find((m) => m.id === empSortMetricId)?.name ??
+                  "Показник");
+    setPdfPayload({
+      kind: "store_employees",
+      storeName: selectedStore.storeName,
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      sortLabel,
+      employeeMetrics,
+      rows: storeEmployeeRows.map((row) => {
+        const kpiByMetricId: Record<string, number | null> = {};
+        for (const m of employeeMetrics) {
+          kpiByMetricId[m.id] = row.values.get(m.id)?.actualValue ?? null;
+        }
+        return {
+          displayName: row.displayName,
+          positionName: row.positionName,
+          planPercent: row.planSummary.totalCompletionPercent,
+          planTone: row.planSummary.tone,
+          npsComputed: row.npsComputed,
+          kpiByMetricId,
+        };
+      }),
+    });
+  };
+
+  const handleOpenStoreMotivationsPdf = () => {
+    if (!allowPdfExport || !selectedStore) return;
+    const storePrograms = motivationPrograms.filter(
+      (p) =>
+        p.isActive &&
+        p.periodMonth === effectiveMonth &&
+        (p.scope === "network" || p.storeId === selectedStore.id)
+    );
+    setPdfPayload({
+      kind: "store_motivations",
+      storeName: selectedStore.storeName,
+      storeId: selectedStore.id,
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      programs: storePrograms,
+      logs: motivationProgramLogs,
+      boards: activeMotivationBoards,
+      entriesByBoardId: motivationEntriesRecord,
+      legacyMotivations: filteredAllMotivations,
+      stores,
+      employees,
+      planCategories,
+      salaryTaxPercent: settings.salaryConfig.taxPercent,
+      storeDashboard: storeSalesDashboard,
+      storeNpsEntry,
+      storeEmployeeNpsEntries: currentSnapshotNpsEntries.filter(
+        (n) => n.employeeId !== null
+      ),
+      npsThresholds: settings.npsThresholds,
+    });
+  };
+
+  const handleOpenNetworkNpsPdf = () => {
+    if (!allowPdfExport) return;
+    const rankedStores = [...networkImportedStoreRows]
+      .map((entry) => ({
+        entry,
+        computed: computeNpsMetrics(entry, settings.npsThresholds),
+      }))
+      .sort((a, b) => {
+        const npsA = a.computed.effectiveNpsPercent ?? -999;
+        const npsB = b.computed.effectiveNpsPercent ?? -999;
+        if (npsB !== npsA) return npsB - npsA;
+        return a.entry.storeName.localeCompare(b.entry.storeName, "uk");
+      });
+    setPdfPayload({
+      kind: "network_nps",
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      thresholds: settings.npsThresholds,
+      totalRow: networkTotalBenchmark,
+      regionRows: networkRegionBenchmarks.map((r) => ({
+        entry: r.entry,
+        computed: r.computed,
+      })),
+      storeRows: rankedStores,
+    });
+  };
+
+  const handleOpenNetworkPlanPdf = () => {
+    if (!allowPdfExport) return;
+    const storeRows = networkStoreRows
+      .filter((r) => r.storeId !== null && r.planSummary !== null)
+      .map((r) => ({
+        storeName: r.linkedStoreName || r.storeName,
+        regionName: r.regionName || null,
+        totalPlan: r.planSummary?.totalPlanAmount ?? null,
+        totalActual: r.planSummary?.totalActualAmount ?? null,
+        totalPercent: r.planSummary?.totalCompletionPercent ?? null,
+        totalTone: r.planSummary?.tone ?? getPlanCompletionTone(null),
+        categories: (r.planSummary?.categories ?? []).map((c) => ({
+          categoryId: c.categoryId,
+          name: c.name,
+          plan: c.planAmount,
+          actual: c.actualAmount,
+          percent: c.completionPercent,
+          tone: c.tone,
+        })),
+      }));
+    setPdfPayload({
+      kind: "network_plan",
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      sharesLabel: activeMonthSharesLabel || null,
+      totalPlan: networkPlanSummary.totalPlan ?? 0,
+      totalActual: networkPlanSummary.totalActual,
+      totalPercent: networkPlanSummary.completionPercent,
+      totalTone: networkPlanSummary.tone,
+      storesWithPlan: networkPlanSummary.storesWithPlan,
+      totalConnectedStores: networkPlanSummary.totalConnectedStores,
+      categorySummaries: networkPlanSummary.categories.map((c) => ({
+        categoryId: c.categoryId,
+        name: c.name,
+        sharePercent: activeMonthNetworkShares.shares[c.categoryId] ?? 0,
+        plan: c.plan ?? 0,
+        actual: c.actual,
+        percent: c.percent,
+        tone: c.tone,
+      })),
+      storeRows,
+    });
+  };
+
+  const handleOpenNetworkKpiPdf = () => {
+    if (!allowPdfExport) return;
+    const storeMatrix = stores.map((st) => {
+      const snap = networkCanonicalSnapshotByStore.get(st.id);
+      const vals = snap ? (valuesBySnapshot.get(snap.id) ?? []) : [];
+      const valuesByMetricId: Record<string, number | null> = {};
+      for (const m of storeMetrics) {
+        const found = vals.find((v) => v.employeeId === null && v.metricId === m.id);
+        valuesByMetricId[m.id] = found ? found.actualValue : null;
+      }
+      return { storeName: st.storeName, valuesByMetricId };
+    });
+    setPdfPayload({
+      kind: "network_kpi",
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      items: networkKpiSummary.map((item) => ({
+        ...item,
+        totalStores: stores.length,
+      })),
+      storeMatrix,
+    });
+  };
+
+  const handleOpenNetworkStoresPdf = () => {
+    if (!allowPdfExport) return;
+    const filterParts: string[] = [
+      networkOnlyConnected
+        ? `Підключені (${visibleNetworkStoreRows.length})`
+        : `Усі (${visibleNetworkStoreRows.length})`,
+    ];
+    if (effectiveRegionFilter !== "all") {
+      filterParts.push(effectiveRegionFilter);
+    }
+    const sortLabel =
+      netStoreSortKey === "overall"
+        ? "Загальний рейтинг"
+        : netStoreSortKey === "plan"
+          ? "План (Оборот)"
+          : netStoreSortKey === "nps"
+            ? "NPS %"
+            : netStoreSortKey === "nps_loyalty"
+              ? "Доля ПЛ %"
+              : netStoreSortKey === "nps_response"
+                ? "Проникнення %"
+                : netStoreSortKey === "name"
+                  ? "Назва"
+                  : netStoreSortKey.startsWith("plan_cat:")
+                    ? (activePlanRootCategories.find(
+                        (c) => c.id === netStoreSortKey.slice(9)
+                      )?.name ?? "Категорія плану")
+                    : (storeMetrics.find((m) => m.id === netStoreSortKey)?.name ??
+                      "KPI");
+    setPdfPayload({
+      kind: "network_stores",
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      filterLabel: filterParts.join(" · "),
+      sortLabel,
+      planCategories: activePlanRootCategories,
+      storeMetrics,
+      rows: visibleNetworkStoreRows.map((r) => {
+        const kpiByMetricId: Record<string, number | null> = {};
+        for (const m of storeMetrics) {
+          kpiByMetricId[m.id] = r.values.get(m.id)?.actualValue ?? null;
+        }
+        return {
+          storeName: r.storeName,
+          regionName: r.regionName || null,
+          isConnected: r.storeId !== null,
+          overallScore: r.overallRating.score,
+          overallTone: r.overallRating.tone,
+          planPercent: r.planSummary?.totalCompletionPercent ?? null,
+          planTone: r.planSummary?.tone ?? getPlanCompletionTone(null),
+          planActual: r.planSummary?.totalActualAmount ?? null,
+          planTarget: r.planSummary?.totalPlanAmount ?? null,
+          planCategories: activePlanRootCategories.map((cat) => {
+            const c = r.planSummary?.categories.find(
+              (x) => x.categoryId === cat.id
+            );
+            return {
+              categoryId: cat.id,
+              percent: c?.completionPercent ?? null,
+              tone: c?.tone ?? getPlanCompletionTone(null),
+              actual: c?.actualAmount ?? null,
+              plan: c?.planAmount ?? null,
+            };
+          }),
+          npsComputed: r.npsComputed,
+          kpiByMetricId,
+        };
+      }),
+    });
+  };
+
+  const handleOpenNetworkEmployeesPdf = () => {
+    if (!allowPdfExport) return;
+    const sortLabel =
+      netEmpSortKey === "plan"
+        ? "План %"
+        : netEmpSortKey === "nps"
+          ? "NPS %"
+          : netEmpSortKey === "nps_loyalty"
+            ? "Доля ПЛ %"
+            : netEmpSortKey === "nps_response"
+              ? "Проникнення %"
+              : netEmpSortKey === "name"
+                ? "Працівник"
+                : (employeeMetrics.find((m) => m.id === netEmpSortKey)?.name ??
+                  "KPI");
+    setPdfPayload({
+      kind: "network_employees",
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      sortLabel,
+      employeeMetrics,
+      rows: networkEmployeeRows.map((r) => {
+        const kpiByMetricId: Record<string, number | null> = {};
+        for (const m of employeeMetrics) {
+          kpiByMetricId[m.id] = r.values.get(m.id)?.actualValue ?? null;
+        }
+        return {
+          displayName: r.displayName,
+          positionName: r.positionName,
+          storeName: r.storeName,
+          planPercent: r.planSummary.totalCompletionPercent,
+          planTone: r.planSummary.tone,
+          npsComputed: r.npsComputed,
+          kpiByMetricId,
+        };
+      }),
+    });
+  };
+
+  const handleOpenNetworkMotivationsPdf = () => {
+    if (!allowPdfExport) return;
+    const monthPrograms = motivationPrograms.filter(
+      (p) => p.isActive && p.periodMonth === effectiveMonth
+    );
+    setPdfPayload({
+      kind: "network_motivations",
+      periodMonth: effectiveMonth,
+      sliceLabel: activeSliceLabel,
+      programs: monthPrograms,
+      logs: motivationProgramLogs,
+      boards: activeMotivationBoards,
+      entriesByBoardId: motivationEntriesRecord,
+      stores,
+      employees,
+      planCategories,
+      salaryTaxPercent: settings.salaryConfig.taxPercent,
+    });
+  };
   const [isUpdatingVisibility, setIsUpdatingVisibility] = React.useState(false);
   const [confirmDeleteMotId, setConfirmDeleteMotId] = React.useState<
     string | null
@@ -3484,6 +3931,19 @@ export function RatingsView({
                       onSuccess={setFeedback}
                     />
                   ) : null}
+                  {allowPdfExport && selectedStore ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="bg-card"
+                      onClick={handleOpenStoreNpsPdf}
+                      title="Згенерувати PDF-звіт по NPS магазину та працівників"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                      <span>PDF</span>
+                    </Button>
+                  ) : null}
                 </>
               }
             >
@@ -3611,6 +4071,37 @@ export function RatingsView({
                         />
                       </>
                     ) : null}
+                    {allowPdfExport && storeSalesDashboard ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="bg-card"
+                          disabled={isExportingExcel}
+                          onClick={() => void handleExportStorePlanExcel()}
+                          title="Завантажити таблицю показників продавців в Excel (.xlsx) із формулами"
+                        >
+                          {isExportingExcel ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <FileSpreadsheet className="h-3.5 w-3.5" />
+                          )}
+                          <span>Excel</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="bg-card"
+                          onClick={handleOpenStorePlanPdf}
+                          title="Згенерувати PDF по виконанню плану та ЗП"
+                        >
+                          <FileDown className="h-3.5 w-3.5" />
+                          <span>PDF</span>
+                        </Button>
+                      </>
+                    ) : null}
                   </>
                 ) : null
               }
@@ -3670,25 +4161,42 @@ export function RatingsView({
                 );
               })()}
               actions={
-                canEditOwnStoreData && selectedStore ? (
+                selectedStore ? (
                   <>
-                    <ImportRatingsDialog
-                      snapshot={effectiveSnapshot}
-                      storeName={selectedStore.storeName}
-                      metrics={metrics}
-                      storeEmployees={storeEmployees}
-                      npsThresholds={settings.npsThresholds}
-                      allowStoreNpsEdit={isAdmin}
-                      onSuccess={setFeedback}
-                    />
-                    <EditValuesDialog
-                      snapshot={effectiveSnapshot}
-                      metrics={metrics}
-                      storeEmployees={storeEmployees}
-                      currentValues={currentSnapshotValues}
-                      initialTab="store"
-                      onSuccess={setFeedback}
-                    />
+                    {canEditOwnStoreData ? (
+                      <>
+                        <ImportRatingsDialog
+                          snapshot={effectiveSnapshot}
+                          storeName={selectedStore.storeName}
+                          metrics={metrics}
+                          storeEmployees={storeEmployees}
+                          npsThresholds={settings.npsThresholds}
+                          allowStoreNpsEdit={isAdmin}
+                          onSuccess={setFeedback}
+                        />
+                        <EditValuesDialog
+                          snapshot={effectiveSnapshot}
+                          metrics={metrics}
+                          storeEmployees={storeEmployees}
+                          currentValues={currentSnapshotValues}
+                          initialTab="store"
+                          onSuccess={setFeedback}
+                        />
+                      </>
+                    ) : null}
+                    {allowPdfExport ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="bg-card"
+                        onClick={handleOpenStoreKpiPdf}
+                        title="Згенерувати PDF по інших показниках (KPI) магазину"
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        <span>PDF</span>
+                      </Button>
+                    ) : null}
                   </>
                 ) : null
               }
@@ -3800,6 +4308,19 @@ export function RatingsView({
                           onSuccess={setFeedback}
                         />
                       </>
+                    ) : null}
+                    {allowPdfExport && selectedStore ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="bg-card"
+                        onClick={handleOpenStoreEmployeesPdf}
+                        title="Згенерувати PDF рейтингу працівників магазину"
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        <span>PDF</span>
+                      </Button>
                     ) : null}
                   </>
                 }
@@ -4350,6 +4871,19 @@ export function RatingsView({
                       />
                     </>
                   ) : null}
+                  {allowPdfExport && selectedStore ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="bg-card"
+                      onClick={handleOpenStoreMotivationsPdf}
+                      title="Згенерувати PDF по додаткових мотиваціях магазину"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                      <span>PDF</span>
+                    </Button>
+                  ) : null}
                 </>
               }
             >
@@ -4751,20 +5285,35 @@ export function RatingsView({
               )
             }
             actions={
-              isAdmin && effectiveAdminSlice ? (
-                <NetworkNpsImportDialog
-                  slice={{
-                    periodMonth: effectiveAdminSlice.periodMonth,
-                    snapshotDate: effectiveAdminSlice.snapshotDate,
-                    label: effectiveAdminSlice.label,
-                    isMonthlySummary: effectiveAdminSlice.isMonthlySummary,
-                  }}
-                  stores={stores}
-                  storeReportAliases={settings.storeReportAliases}
-                  npsThresholds={settings.npsThresholds}
-                  onSuccess={handleNetworkImportSuccess}
-                />
-              ) : null
+              <>
+                {isAdmin && effectiveAdminSlice ? (
+                  <NetworkNpsImportDialog
+                    slice={{
+                      periodMonth: effectiveAdminSlice.periodMonth,
+                      snapshotDate: effectiveAdminSlice.snapshotDate,
+                      label: effectiveAdminSlice.label,
+                      isMonthlySummary: effectiveAdminSlice.isMonthlySummary,
+                    }}
+                    stores={stores}
+                    storeReportAliases={settings.storeReportAliases}
+                    npsThresholds={settings.npsThresholds}
+                    onSuccess={handleNetworkImportSuccess}
+                  />
+                ) : null}
+                {allowPdfExport ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    onClick={handleOpenNetworkNpsPdf}
+                    title="Згенерувати PDF по NPS та програмі лояльності мережі"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>PDF</span>
+                  </Button>
+                ) : null}
+              </>
             }
           >
 
@@ -5049,36 +5598,55 @@ export function RatingsView({
                 )
               }
               actions={
-                isAdmin && effectiveAdminSlice ? (
-                  <>
-                    <ImportSalesPlanDialog
-                      periodMonth={effectiveAdminSlice.periodMonth}
-                      snapshotDate={effectiveAdminSlice.snapshotDate}
-                      sliceLabel={effectiveAdminSlice.label}
-                      stores={stores}
-                      storeReportAliases={settings.storeReportAliases}
-                      snapshotsByStoreId={effectiveAdminSlice.snapshotsByStoreId}
-                      planCategories={planCategories}
-                      monthlyPlanShares={monthlyPlanShares}
-                      storePlans={storePlans}
-                      closedMonths={settings.closedMonths}
-                      onSuccess={handlePlanSaveSuccess}
-                    />
-                    <EditStorePlanDialog
-                      periodMonth={effectiveAdminSlice.periodMonth}
-                      snapshotDate={effectiveAdminSlice.snapshotDate}
-                      sliceLabel={effectiveAdminSlice.label}
-                      stores={stores}
-                      snapshotsByStoreId={effectiveAdminSlice.snapshotsByStoreId}
-                      planCategories={planCategories}
-                      monthlyPlanShares={monthlyPlanShares}
-                      storePlans={storePlans}
-                      planActuals={planActuals}
-                      closedMonths={settings.closedMonths}
-                      onSuccess={handlePlanSaveSuccess}
-                    />
-                  </>
-                ) : null
+                <>
+                  {isAdmin && effectiveAdminSlice ? (
+                    <>
+                      <ImportSalesPlanDialog
+                        periodMonth={effectiveAdminSlice.periodMonth}
+                        snapshotDate={effectiveAdminSlice.snapshotDate}
+                        sliceLabel={effectiveAdminSlice.label}
+                        stores={stores}
+                        storeReportAliases={settings.storeReportAliases}
+                        snapshotsByStoreId={
+                          effectiveAdminSlice.snapshotsByStoreId
+                        }
+                        planCategories={planCategories}
+                        monthlyPlanShares={monthlyPlanShares}
+                        storePlans={storePlans}
+                        closedMonths={settings.closedMonths}
+                        onSuccess={handlePlanSaveSuccess}
+                      />
+                      <EditStorePlanDialog
+                        periodMonth={effectiveAdminSlice.periodMonth}
+                        snapshotDate={effectiveAdminSlice.snapshotDate}
+                        sliceLabel={effectiveAdminSlice.label}
+                        stores={stores}
+                        snapshotsByStoreId={
+                          effectiveAdminSlice.snapshotsByStoreId
+                        }
+                        planCategories={planCategories}
+                        monthlyPlanShares={monthlyPlanShares}
+                        storePlans={storePlans}
+                        planActuals={planActuals}
+                        closedMonths={settings.closedMonths}
+                        onSuccess={handlePlanSaveSuccess}
+                      />
+                    </>
+                  ) : null}
+                  {allowPdfExport ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="bg-card"
+                      onClick={handleOpenNetworkPlanPdf}
+                      title="Згенерувати PDF по виконанню плану мережі"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                      <span>PDF</span>
+                    </Button>
+                  ) : null}
+                </>
               }
             >
               {networkPlanSummary.hasAny ? (
@@ -5287,6 +5855,21 @@ export function RatingsView({
                   </>
                 );
               })()}
+              actions={
+                allowPdfExport ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    onClick={handleOpenNetworkKpiPdf}
+                    title="Згенерувати PDF по інших показниках (KPI) мережі"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>PDF</span>
+                  </Button>
+                ) : null
+              }
             >
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {networkKpiSummary.map((item) => {
@@ -5480,6 +6063,19 @@ export function RatingsView({
                       <X className="h-3 w-3" />
                     </button>
                   </Badge>
+                ) : null}
+                {allowPdfExport ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    onClick={handleOpenNetworkStoresPdf}
+                    title="Згенерувати PDF рейтингу магазинів мережі"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>PDF</span>
+                  </Button>
                 ) : null}
               </div>
             }
@@ -5936,6 +6532,21 @@ export function RatingsView({
                 <span>Показники ще не внесено</span>
               )
             }
+            actions={
+              allowPdfExport ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="bg-card"
+                  onClick={handleOpenNetworkEmployeesPdf}
+                  title="Згенерувати PDF рейтингу працівників усієї мережі"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  <span>PDF</span>
+                </Button>
+              ) : null
+            }
           >
 
             {networkEmployeeRows.length === 0 ? (
@@ -6235,6 +6846,19 @@ export function RatingsView({
                     }
                     onSuccess={setFeedback}
                   />
+                  {allowPdfExport ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="bg-card"
+                      onClick={handleOpenNetworkMotivationsPdf}
+                      title="Згенерувати PDF по додаткових мотиваціях мережі"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                      <span>PDF</span>
+                    </Button>
+                  ) : null}
                 </>
               }
             >
@@ -6301,6 +6925,14 @@ export function RatingsView({
           ) : null}
         </div>
       )}
+
+      {allowPdfExport ? (
+        <RatingsPdfPreviewDialog
+          payload={pdfPayload}
+          onClose={() => setPdfPayload(null)}
+          onError={(msg) => setFeedback({ status: "error", message: msg })}
+        />
+      ) : null}
     </div>
   );
 }

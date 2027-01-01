@@ -3275,6 +3275,7 @@ export interface EmployeePlanAllocationInput {
   workingDays: number;
   manualPlanAmount: number | null;
   salaryTier?: SalaryTier | null;
+  isPartTime?: boolean | null;
   notes?: string;
 }
 
@@ -3327,6 +3328,7 @@ export async function saveEmployeePlanAllocationsAction(input: {
     working_days: number;
     manual_plan_amount: number | null;
     salary_tier: SalaryTier | null;
+    is_part_time: boolean | null;
     notes: string;
     created_by: string;
     updated_by: string;
@@ -3355,6 +3357,11 @@ export async function saveEmployeePlanAllocationsAction(input: {
         ? alloc.salaryTier
         : null;
 
+    const cleanIsPartTime: boolean | null =
+      alloc.isPartTime === null || alloc.isPartTime === undefined
+        ? null
+        : Boolean(alloc.isPartTime);
+
     upsertRows.push({
       store_id: input.storeId,
       period_month: periodMonth,
@@ -3363,6 +3370,7 @@ export async function saveEmployeePlanAllocationsAction(input: {
       working_days: cleanDays,
       manual_plan_amount: cleanManual,
       salary_tier: cleanTier,
+      is_part_time: cleanIsPartTime,
       notes: String(alloc.notes ?? "").trim().slice(0, 300),
       created_by: user.id,
       updated_by: user.id,

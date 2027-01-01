@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   Clock,
   Eye,
+  FileDown,
+  FileSpreadsheet,
   Globe2,
   History,
   Loader2,
@@ -24,6 +26,8 @@ import {
 import {
   RATING_MOTIVATION_STATUS_LABELS,
   buildEmployeePlanActualsTotalMap,
+  calculateTargetCompletionPercent,
+  canGeneratePdf,
   computeEmployeePlanTargets,
   computeNpsMetrics,
   computeSalesPlanSummary,
@@ -76,6 +80,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { AppSelect } from "@/components/ui/select";
+import { type RatingsPdfPayload } from "@/lib/pdf/ratings-pdf";
+import { downloadStoreSalesPlanExcel } from "@/lib/ratings/sales-plan-excel-export";
 import { cn } from "@/lib/utils";
 import {
   deleteHistoryMonthsAction,
@@ -89,6 +95,7 @@ import {
 } from "./network-motivations-section";
 import { NpsMetricCell, NpsSummaryCards } from "./nps-summary-cards";
 import { PlanCompletionCell } from "./plan-summary-block";
+import { RatingsPdfPreviewDialog } from "./ratings-pdf-preview-dialog";
 import { StorePlanBoard } from "./store-plan-board";
 
 interface RatingsHistoryViewProps {
@@ -662,10 +669,16 @@ export function RatingsHistoryView({
         const monthAllocations = empStoreId
           ? (allocationsByStoreMonth.get(`${empStoreId}::${month}`) ?? [])
           : [];
+        const defaultRateMap = new Map(
+          employees
+            .filter((e) => e.employmentRate !== undefined)
+            .map((e) => [e.id, e.employmentRate!])
+        );
         const targets = computeEmployeePlanTargets({
           storeTotalPlan: monthStorePlan?.totalPlanAmount ?? 0,
           employeeIds: storeEmpIds,
           allocations: monthAllocations,
+          defaultRateByEmployeeId: defaultRateMap,
           storeWeightAggregate: empStoreId
             ? storeWeightAggByStoreMonth.get(`${empStoreId}::${month}`)
             : undefined,
@@ -1216,6 +1229,225 @@ export function RatingsHistoryView({
     string | null
   >(null);
 
+  const allowPdfExport = canGeneratePdf(currentUserRole);
+  const [pdfPayload, setPdfPayload] = React.useState<RatingsPdfPayload | null>(
+    null
+  );
+  const [isExportingExcel, setIsExportingExcel] = React.useState(false);
+
+  const currentScopeLabel = React.useMemo(
+    () =>
+      scopeOptions.find((o) => o.value === effectiveScope)?.label ??
+      "Історія показників",
+    [scopeOptions, effectiveScope]
+  );
+
+  const handleOpenHistorySummaryPdf = () => {
+    if (!allowPdfExport) return;
+    setPdfPayload({
+      kind: "history_summary",
+      scopeLabel: currentScopeLabel,
+      metrics: historyKpiMetrics,
+      rows: tableRowsNewestFirst.map((pt) => {
+        const kpiByMetricId: Record<string, number | null> = {};
+        for (const m of historyKpiMetrics) {
+          kpiByMetricId[m.id] = pt.kpiValues.get(m.id) ?? null;
+        }
+        return {
+          periodMonth: pt.periodMonth,
+          isClosed: closedMonthsSet.has(pt.periodMonth),
+          snapshotLabel: pt.label || null,
+          planPercent: pt.planCompletionPercent,
+          planTone: pt.planTone,
+          planActual: pt.planActualAmount,
+          planTarget: pt.planTotalAmount,
+          npsComputed: pt.npsComputed,
+          kpiByMetricId,
+          motivationsSummary:
+            pt.motivationsTotal > 0
+              ? `${pt.motivationsAchieved}/${pt.motivationsTotal}`
+              : null,
+        };
+      }),
+    });
+  };
+
+  const handleExportArchivePlanExcel = async () => {
+    if (!allowPdfExport || !archiveStoreDetail || isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      await downloadStoreSalesPlanExcel({
+        storeName: archiveStoreDetail.store.storeName,
+        snapshotLabel: archiveStoreDetail.isMonthClosed
+          ? "Архів"
+          : archiveStoreDetail.snapshot?.label,
+        dashboard: archiveStoreDetail.dashboard,
+        salaryConfig: settings.salaryConfig,
+      });
+    } catch (err) {
+      onFeedback?.({
+        status: "error",
+        message:
+          err instanceof Error
+            ? `Не вдалося сформувати Excel: ${err.message}`
+            : "Не вдалося сформувати Excel-файл.",
+      });
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  const handleOpenArchiveStoreNpsPdf = () => {
+    if (!allowPdfExport || !archiveStoreDetail || !activeArchiveMonth) return;
+    const snapNps = archiveStoreDetail.snapshot
+      ? (npsBySnapshot.get(archiveStoreDetail.snapshot.id) ?? [])
+      : [];
+    const storeEmps = employees.filter(
+      (e) => e.storeId === archiveStoreDetail.store.id
+    );
+    setPdfPayload({
+      kind: "store_nps",
+      storeName: archiveStoreDetail.store.storeName,
+      periodMonth: activeArchiveMonth,
+      sliceLabel: archiveStoreDetail.isMonthClosed
+        ? "Закритий архів"
+        : (archiveStoreDetail.snapshot?.label ?? formatPeriodMonthUk(activeArchiveMonth)),
+      thresholds,
+      storeEntry: archiveStoreDetail.storeNpsEntry,
+      storeComputed: computeNpsMetrics(archiveStoreDetail.storeNpsEntry, thresholds),
+      employeeRows: storeEmps.map((emp) => {
+        const entry = snapNps.find((n) => n.employeeId === emp.id);
+        return {
+          displayName: emp.displayName,
+          positionName: emp.positionName,
+          entry,
+          computed: computeNpsMetrics(entry, thresholds),
+        };
+      }),
+    });
+  };
+
+  const handleOpenArchiveStorePlanPdf = () => {
+    if (!allowPdfExport || !archiveStoreDetail || !activeArchiveMonth) return;
+    setPdfPayload({
+      kind: "store_plan",
+      storeName: archiveStoreDetail.store.storeName,
+      periodMonth: activeArchiveMonth,
+      sliceLabel: archiveStoreDetail.isMonthClosed
+        ? "Закритий архів"
+        : (archiveStoreDetail.snapshot?.label ?? formatPeriodMonthUk(activeArchiveMonth)),
+      dashboard: archiveStoreDetail.dashboard,
+      isArchived: archiveStoreDetail.isMonthClosed,
+      planNotes: archiveStoreDetail.storePlan?.notes,
+    });
+  };
+
+  const handleOpenArchiveStoreKpiPdf = () => {
+    if (!allowPdfExport || !archiveStoreDetail || !activeArchiveMonth) return;
+    const empMetrics = metrics.filter(
+      (m) => m.isActive && (m.scope === "employee" || m.scope === "both")
+    );
+    const snapVals = archiveStoreDetail.snapshot
+      ? (valuesBySnapshot.get(archiveStoreDetail.snapshot.id) ?? [])
+      : [];
+    const storeEmps = employees.filter(
+      (e) => e.storeId === archiveStoreDetail.store.id
+    );
+    setPdfPayload({
+      kind: "store_kpi",
+      storeName: archiveStoreDetail.store.storeName,
+      periodMonth: activeArchiveMonth,
+      sliceLabel: archiveStoreDetail.isMonthClosed
+        ? "Закритий архів"
+        : (archiveStoreDetail.snapshot?.label ?? formatPeriodMonthUk(activeArchiveMonth)),
+      storeKpis: archiveStoreDetail.storeKpis.map(({ metric, val }) => ({
+        metric,
+        actualValue: val ? val.actualValue : null,
+        targetValue: val ? val.targetValue : null,
+        completionPercent:
+          val && metric.hasTarget && val.targetValue !== null
+            ? calculateTargetCompletionPercent(
+                val.actualValue,
+                val.targetValue,
+                metric.higherIsBetter
+              )
+            : null,
+        deltaText: null,
+      })),
+      employeeMetrics: empMetrics,
+      employeeRows: storeEmps.map((emp) => {
+        const kpiByMetricId: Record<string, number | null> = {};
+        for (const m of empMetrics) {
+          const found = snapVals.find(
+            (v) => v.employeeId === emp.id && v.metricId === m.id
+          );
+          kpiByMetricId[m.id] = found ? found.actualValue : null;
+        }
+        return { displayName: emp.displayName, kpiByMetricId };
+      }),
+    });
+  };
+
+  const handleOpenArchiveStoreMotivationsPdf = () => {
+    if (!allowPdfExport || !archiveStoreDetail || !activeArchiveMonth) return;
+    const snapNps = archiveStoreDetail.snapshot
+      ? (npsBySnapshot.get(archiveStoreDetail.snapshot.id) ?? [])
+      : [];
+    const monthPrograms = motivationPrograms.filter(
+      (p) =>
+        p.periodMonth === activeArchiveMonth &&
+        (p.scope === "network" || p.storeId === archiveStoreDetail.store.id)
+    );
+    setPdfPayload({
+      kind: "store_motivations",
+      storeName: archiveStoreDetail.store.storeName,
+      storeId: archiveStoreDetail.store.id,
+      periodMonth: activeArchiveMonth,
+      sliceLabel: archiveStoreDetail.isMonthClosed
+        ? "Закритий архів"
+        : (archiveStoreDetail.snapshot?.label ?? formatPeriodMonthUk(activeArchiveMonth)),
+      programs: monthPrograms,
+      logs: motivationProgramLogs,
+      boards: archiveMotivationBoards,
+      entriesByBoardId: Object.fromEntries(
+        archiveMotivationEntriesByBoardId.entries()
+      ),
+      legacyMotivations: archiveStoreDetail.motivations,
+      stores,
+      employees,
+      planCategories,
+      salaryTaxPercent: settings.salaryConfig.taxPercent,
+      storeDashboard: archiveStoreDetail.dashboard,
+      storeNpsEntry: archiveStoreDetail.storeNpsEntry,
+      storeEmployeeNpsEntries: snapNps.filter((n) => n.employeeId !== null),
+      npsThresholds: thresholds,
+    });
+  };
+
+  const handleOpenArchiveNetworkMotivationsPdf = () => {
+    if (!allowPdfExport || !activeArchiveMonth) return;
+    const monthPrograms = motivationPrograms.filter(
+      (p) => p.periodMonth === activeArchiveMonth
+    );
+    setPdfPayload({
+      kind: "network_motivations",
+      periodMonth: activeArchiveMonth,
+      sliceLabel: closedMonthsSet.has(activeArchiveMonth)
+        ? "Закритий архів"
+        : formatPeriodMonthUk(activeArchiveMonth),
+      programs: monthPrograms,
+      logs: motivationProgramLogs,
+      boards: archiveMotivationBoards,
+      entriesByBoardId: Object.fromEntries(
+        archiveMotivationEntriesByBoardId.entries()
+      ),
+      stores,
+      employees,
+      planCategories,
+      salaryTaxPercent: settings.salaryConfig.taxPercent,
+    });
+  };
+
   const handleOpenCleanupDialog = (nextOpen: boolean) => {
     setCleanupDialogOpen(nextOpen);
     if (!nextOpen) return;
@@ -1344,6 +1576,20 @@ export function RatingsHistoryView({
               className="w-full sm:w-64"
               options={scopeOptions}
             />
+          ) : null}
+
+          {allowPdfExport && tableRowsNewestFirst.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="bg-card"
+              onClick={handleOpenHistorySummaryPdf}
+              title="Згенерувати PDF помісячної історії показників"
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              <span>PDF історії</span>
+            </Button>
           ) : null}
 
           {isAdmin && allDeletableMonths.length > 0 ? (
@@ -2115,9 +2361,23 @@ export function RatingsHistoryView({
               {/* 1. NPS магазину в архіві */}
               {archiveStoreDetail.storeNpsEntry ? (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground">
-                    NPS та програма лояльності
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      NPS та програма лояльності
+                    </p>
+                    {allowPdfExport ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 bg-card px-2 text-xs"
+                        onClick={handleOpenArchiveStoreNpsPdf}
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        <span>PDF</span>
+                      </Button>
+                    ) : null}
+                  </div>
                   <NpsSummaryCards
                     entry={archiveStoreDetail.storeNpsEntry}
                     thresholds={thresholds}
@@ -2128,9 +2388,40 @@ export function RatingsHistoryView({
 
               {/* 2. Повна таблиця виконання плану, УТ/Бопіс та підсумкової ЗП (read-only) */}
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-muted-foreground">
-                  Виконання плану, УТ / Бопіс та ЗП
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Виконання плану, УТ / Бопіс та ЗП
+                  </p>
+                  {allowPdfExport ? (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 bg-card px-2 text-xs"
+                        disabled={isExportingExcel}
+                        onClick={() => void handleExportArchivePlanExcel()}
+                      >
+                        {isExportingExcel ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <FileSpreadsheet className="h-3.5 w-3.5" />
+                        )}
+                        <span>Excel</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 bg-card px-2 text-xs"
+                        onClick={handleOpenArchiveStorePlanPdf}
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        <span>PDF</span>
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
                 <StorePlanBoard
                   dashboard={archiveStoreDetail.dashboard}
                   summary={archiveStoreDetail.planSummary}
@@ -2147,9 +2438,23 @@ export function RatingsHistoryView({
               {/* 3. Інші KPI магазину */}
               {archiveStoreDetail.storeKpis.length > 0 ? (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground">
-                    Інші показники (KPI)
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      Інші показники (KPI)
+                    </p>
+                    {allowPdfExport ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 bg-card px-2 text-xs"
+                        onClick={handleOpenArchiveStoreKpiPdf}
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        <span>PDF</span>
+                      </Button>
+                    ) : null}
+                  </div>
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                     {archiveStoreDetail.storeKpis.map(({ metric, val }) => (
                       <div
@@ -2169,6 +2474,33 @@ export function RatingsHistoryView({
               ) : null}
 
               {/* 4. Підсумки додаткових мотивацій (конструктор + мережеві + локальні) */}
+              {allowPdfExport &&
+              activeArchiveMonth &&
+              (motivationPrograms.some(
+                (p) =>
+                  p.periodMonth === activeArchiveMonth &&
+                  (p.scope === "network" ||
+                    p.storeId === archiveStoreDetail.store.id)
+              ) ||
+                archiveMotivationBoards.length > 0 ||
+                archiveStoreDetail.motivations.length > 0) ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Додаткові мотивації (архів)
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 bg-card px-2 text-xs"
+                    onClick={handleOpenArchiveStoreMotivationsPdf}
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>PDF мотивацій</span>
+                  </Button>
+                </div>
+              ) : null}
+
               {activeArchiveMonth &&
               motivationPrograms.some(
                 (p) =>
@@ -2276,15 +2608,29 @@ export function RatingsHistoryView({
           activeArchiveMonth &&
           archiveMotivationBoards.length > 0 ? (
             <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm dark:shadow-black/25">
-              <div className="flex items-center gap-2">
-                <Award className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-semibold text-foreground">
-                  Архів додаткових мотивацій мережі —{" "}
-                  {formatPeriodMonthUk(activeArchiveMonth)}
-                </h3>
-                <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
-                  {archiveMotivationBoards.length}
-                </Badge>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Award className="h-4 w-4 text-primary" />
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Архів додаткових мотивацій мережі —{" "}
+                    {formatPeriodMonthUk(activeArchiveMonth)}
+                  </h3>
+                  <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
+                    {archiveMotivationBoards.length}
+                  </Badge>
+                </div>
+                {allowPdfExport ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    onClick={handleOpenArchiveNetworkMotivationsPdf}
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>PDF</span>
+                  </Button>
+                ) : null}
               </div>
               <NetworkMotivationsAdminBoard
                 boards={archiveMotivationBoards}
@@ -2301,6 +2647,14 @@ export function RatingsHistoryView({
           ) : null}
         </>
       )}
+
+      {allowPdfExport ? (
+        <RatingsPdfPreviewDialog
+          payload={pdfPayload}
+          onClose={() => setPdfPayload(null)}
+          onError={(msg) => onFeedback?.({ status: "error", message: msg })}
+        />
+      ) : null}
     </div>
   );
 }

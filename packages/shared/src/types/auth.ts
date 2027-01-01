@@ -69,6 +69,10 @@ export interface EmployeeDetails {
   positionId: string | null;
   positionName: string | null;
   residentialAddress: string | null;
+  /** Коефіцієнт зайнятості при оформленні (1.0 / 0.75 / 0.5 / 0.25). */
+  employmentRate: number;
+  /** Оформлений як парт-таймер: фіксований коефіцієнт ДЗП K = 1,0 (без 0,8..1,1). */
+  isPartTime: boolean;
 }
 
 export type OrderStatus = "new" | "in_progress" | "completed" | "cancelled";

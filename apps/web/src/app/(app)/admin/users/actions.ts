@@ -5,6 +5,7 @@ import {
   formatEmployeeFullName,
   isUserRole,
   normalizeUaPhone,
+  parseStoreRatingsSettings,
 } from "@ses-helper/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
@@ -93,6 +94,19 @@ function parseOptionalDate(
     };
   }
   return { value: trimmed };
+}
+
+function parseEmploymentRate(raw: FormDataEntryValue | null): number {
+  const num = Number(String(raw ?? "1").replace(",", ".").trim());
+  if (!Number.isFinite(num) || num <= 0 || num > 2) {
+    return 1;
+  }
+  return Math.round(num * 100) / 100;
+}
+
+function parseCheckboxFlag(raw: FormDataEntryValue | null): boolean {
+  const str = String(raw ?? "").trim().toLowerCase();
+  return str === "true" || str === "on" || str === "1";
 }
 
 function mapAdminUserError(
@@ -313,6 +327,8 @@ export async function createUserAction(
 
   const storeId = String(formData.get("storeId") ?? "").trim() || null;
   const positionId = String(formData.get("positionId") ?? "").trim() || null;
+  const employmentRate = parseEmploymentRate(formData.get("employmentRate"));
+  const isPartTime = parseCheckboxFlag(formData.get("isPartTime"));
 
   if (storeId) {
     const { data: storeRow } = await supabaseAdmin
@@ -398,6 +414,8 @@ export async function createUserAction(
         store_id: storeId,
         position_id: positionId,
         residential_address: residentialAddress.value,
+        employment_rate: employmentRate,
+        is_part_time: isPartTime,
       },
       { onConflict: "profile_id" }
     );
@@ -411,6 +429,7 @@ export async function createUserAction(
 
   revalidatePath("/admin/users");
   revalidatePath("/store/employees");
+  revalidatePath("/info/ratings");
   return {
     status: "success",
     message: `Користувача ${displayName} (${email}) успішно створено.`,
@@ -484,6 +503,8 @@ export async function updateUserProfileAction(
     store_id: string | null;
     position_id: string | null;
     residential_address: string | null;
+    employment_rate: number;
+    is_part_time: boolean;
   } | null = null;
   let userMetadataPatch: Record<string, unknown> = {};
 
@@ -613,6 +634,8 @@ export async function updateUserProfileAction(
     const rawStoreId = String(formData.get("storeId") ?? "").trim() || null;
     const storeId = rawStoreId !== userId ? rawStoreId : null;
     const positionId = String(formData.get("positionId") ?? "").trim() || null;
+    const employmentRate = parseEmploymentRate(formData.get("employmentRate"));
+    const isPartTime = parseCheckboxFlag(formData.get("isPartTime"));
 
     if (storeId) {
       const { data: storeRow } = await supabaseAdmin
@@ -654,6 +677,8 @@ export async function updateUserProfileAction(
       store_id: storeId,
       position_id: positionId,
       residential_address: residentialAddress.value,
+      employment_rate: employmentRate,
+      is_part_time: isPartTime,
     };
     userMetadataPatch = {
       full_name: displayName,
@@ -807,12 +832,42 @@ export async function updateUserProfileAction(
         .delete()
         .eq("profile_id", userId);
     }
+
+    // Синхронізуємо ставку зайнятості й статус парт-таймера у відкритих (незакритих) місяцях плану
+    const { data: settingsRow } = await supabaseAdmin
+      .from("app_page_settings")
+      .select("settings")
+      .eq("page_key", "store_ratings")
+      .maybeSingle();
+    const closedMonths = new Set(
+      parseStoreRatingsSettings(settingsRow?.settings).closedMonths
+    );
+    const { data: existingAllocs } = await supabaseAdmin
+      .from("rating_employee_plan_allocations")
+      .select("id, period_month")
+      .eq("employee_id", userId);
+
+    const openAllocIds = (existingAllocs ?? [])
+      .filter((row) => !closedMonths.has(row.period_month))
+      .map((row) => row.id);
+
+    if (openAllocIds.length > 0) {
+      await supabaseAdmin
+        .from("rating_employee_plan_allocations")
+        .update({
+          employment_rate: employeePayload.employment_rate,
+          is_part_time: employeePayload.is_part_time,
+          updated_by: currentAdmin.id,
+        })
+        .in("id", openAllocIds);
+    }
   }
 
   revalidatePath("/", "layout");
   revalidatePath("/admin/users");
   revalidatePath("/store/employees");
   revalidatePath("/settings");
+  revalidatePath("/info/ratings");
   return {
     status: "success",
     message: emailChanged

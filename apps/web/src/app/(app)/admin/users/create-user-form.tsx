@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Eye, EyeOff, Loader2, RefreshCw, UserPlus } from "lucide-react";
 import {
+  EMPLOYMENT_RATE_PRESETS,
   USER_ROLES,
   USER_ROLE_LABELS,
   type PositionItem,
@@ -308,6 +309,48 @@ export function CreateUserForm({
                       Спочатку додайте посади через кнопку «Посади» вгорі.
                     </p>
                   ) : null}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-employment-rate">
+                    Зайнятість (ставка оформлення)
+                  </Label>
+                  <AppSelect
+                    id="create-employment-rate"
+                    name="employmentRate"
+                    defaultValue="1"
+                    disabled={disabled}
+                    options={EMPLOYMENT_RATE_PRESETS.map((preset) => ({
+                      value: String(preset.value),
+                      label: preset.label,
+                    }))}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Впливає на розрахунок окладу та особистого плану продажів.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-part-time">Умови ДЗП</Label>
+                  <label className="flex cursor-pointer select-none items-start gap-2.5 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-foreground">
+                    <input
+                      id="create-part-time"
+                      name="isPartTime"
+                      type="checkbox"
+                      value="true"
+                      disabled={disabled}
+                      className="mt-0.5 h-3.5 w-3.5 rounded border-input accent-primary"
+                    />
+                    <span className="leading-snug">
+                      <span className="font-medium">
+                        Парт-таймер (завжди K = 1,0)
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        Коефіцієнт ДЗП фіксований 1,0 без мінусів (0,8–0,9) і
+                        плюсів (до 1,1).
+                      </span>
+                    </span>
+                  </label>
                 </div>
 
                 <div className="space-y-2">

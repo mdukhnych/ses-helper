@@ -40,6 +40,8 @@ type EmployeeProfileSubset = Pick<
   | "store_id"
   | "position_id"
   | "residential_address"
+  | "employment_rate"
+  | "is_part_time"
 > & {
   store_profiles?: StoreProfileSubset | StoreProfileSubset[] | null;
   positions?: PositionSubset | PositionSubset[] | null;
@@ -76,6 +78,8 @@ export const PROFILE_WITH_DETAILS_SELECT = `
     store_id,
     position_id,
     residential_address,
+    employment_rate,
+    is_part_time,
     positions:position_id (
       id,
       name
@@ -128,6 +132,8 @@ export function mapProfileRow(row: ProfileWithDetailsRow): UserProfile {
           positionId: rawEmployee.position_id,
           positionName: rawPosition?.name ?? null,
           residentialAddress: rawEmployee.residential_address,
+          employmentRate: Number(rawEmployee.employment_rate ?? 1) || 1,
+          isPartTime: Boolean(rawEmployee.is_part_time),
         }
       : null;
 

@@ -870,6 +870,10 @@ export interface RatingEmployeeRef {
   displayName: string;
   positionName: string | null;
   isActive: boolean;
+  /** Коефіцієнт зайнятості з профілю (1.0 / 0.75 / 0.5 / 0.25). */
+  employmentRate?: number;
+  /** Ознака оформлення як парт-таймер із профілю (фіксований K = 1,0). */
+  isPartTime?: boolean;
 }
 
 const UK_MONTHS = [
@@ -1132,6 +1136,8 @@ export interface RatingEmployeePlanAllocation {
   manualPlanAmount: number | null;
   /** Тарифна група ЗП (`dm` | `senior` | `seller`); `null` = автовизначення з посади. */
   salaryTier: SalaryTier | null;
+  /** Помісячне перевизначення статусу парт-таймера (K = 1,0); `null` = брати з профілю. */
+  isPartTime?: boolean | null;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -1420,6 +1426,7 @@ export function computeEmployeePlanTargets(input: {
       'employeeId' | 'employmentRate' | 'workingDays' | 'manualPlanAmount'
     >
   >;
+  defaultRateByEmployeeId?: ReadonlyMap<string, number>;
   storeWeightAggregate?: Pick<
     StorePlanMonthWeightAggregate,
     'totalAutoWeight' | 'totalManualPlanAmount'
@@ -1439,9 +1446,17 @@ export function computeEmployeePlanTargets(input: {
 
   const prelim = allEmpIds.map((empId) => {
     const alloc = allocByEmp.get(empId);
+    const defaultRate = input.defaultRateByEmployeeId?.get(empId);
+    const fallbackRate =
+      defaultRate !== undefined &&
+      Number.isFinite(defaultRate) &&
+      defaultRate > 0 &&
+      defaultRate <= 2
+        ? defaultRate
+        : 1;
     const employmentRate = alloc
       ? Math.max(0, Math.min(2, Number(alloc.employmentRate) || 0))
-      : 1;
+      : fallbackRate;
     const workingDays = alloc
       ? Math.max(0, Math.min(31, Number(alloc.workingDays) || 0))
       : 0;
@@ -2039,6 +2054,8 @@ export interface StoreSalesDashboardEmployeeRow {
   positionName: string | null;
   salaryTier: SalaryTier;
   employmentRate: number;
+  /** Чи оформлений як парт-таймер (фіксований коефіцієнт ДЗП K = 1,0). */
+  isPartTime: boolean;
   workingDays: number;
   shareOfStorePercent: number;
   isManualPlan: boolean;
@@ -2235,10 +2252,23 @@ export function computeStoreSalesDashboard(input: {
   }
   const allEmpIds = Array.from(empIdsSet);
 
+  const defaultRateByEmployeeId = new Map<string, number>();
+  for (const emp of input.employees) {
+    if (
+      emp.employmentRate !== undefined &&
+      Number.isFinite(emp.employmentRate) &&
+      emp.employmentRate > 0 &&
+      emp.employmentRate <= 2
+    ) {
+      defaultRateByEmployeeId.set(emp.id, emp.employmentRate);
+    }
+  }
+
   const targets = computeEmployeePlanTargets({
     storeTotalPlan: storeTotalPlan ?? 0,
     employeeIds: allEmpIds,
     allocations: input.allocations,
+    defaultRateByEmployeeId,
     storeWeightAggregate: input.storeWeightAggregate,
   });
 
@@ -2266,7 +2296,12 @@ export function computeStoreSalesDashboard(input: {
           ? input.salaryConfig.dmBopisMultiplierPercent
           : input.salaryConfig.sellerBopisMultiplierPercent) / 100;
 
-      const employmentRate = target?.employmentRate ?? 1;
+      const employmentRate =
+        target?.employmentRate ?? defaultRateByEmployeeId.get(empId) ?? 1;
+      const isPartTime =
+        alloc?.isPartTime !== undefined && alloc.isPartTime !== null
+          ? Boolean(alloc.isPartTime)
+          : Boolean(emp?.isPartTime);
       const workingDays = target?.workingDays ?? 0;
       const empTotalPlan =
         target && target.targetAmount > 0 ? Math.round(target.targetAmount) : null;
@@ -2364,8 +2399,12 @@ export function computeStoreSalesDashboard(input: {
           hasActual: rolled.hasActual,
           factPct,
           forecastPct,
-          factK: computeSalaryKpiMultiplier(factPct, input.salaryConfig),
-          forecastK: computeSalaryKpiMultiplier(forecastPct, input.salaryConfig),
+          factK: isPartTime
+            ? 1
+            : computeSalaryKpiMultiplier(factPct, input.salaryConfig),
+          forecastK: isPartTime
+            ? 1
+            : computeSalaryKpiMultiplier(forecastPct, input.salaryConfig),
           actualSharePct,
         });
       }
@@ -2378,12 +2417,14 @@ export function computeStoreSalesDashboard(input: {
       const empFactCells: StoreSalesDashboardFactCategoryCell[] = prelimFacts.map(
         (item) => {
           const rootKpi = rootKpiById.get(item.rootId);
-          const factK =
-            rootKpi?.factK ??
-            computeSalaryKpiMultiplier(null, input.salaryConfig);
-          const forecastK =
-            rootKpi?.forecastK ??
-            computeSalaryKpiMultiplier(null, input.salaryConfig);
+          const factK = isPartTime
+            ? 1
+            : (rootKpi?.factK ??
+              computeSalaryKpiMultiplier(null, input.salaryConfig));
+          const forecastK = isPartTime
+            ? 1
+            : (rootKpi?.forecastK ??
+              computeSalaryKpiMultiplier(null, input.salaryConfig));
 
           const bonusRatePercent = resolveCategoryBonusRate(
             item.cat,
@@ -2501,6 +2542,7 @@ export function computeStoreSalesDashboard(input: {
         positionName: emp?.positionName ?? null,
         salaryTier,
         employmentRate,
+        isPartTime,
         workingDays,
         shareOfStorePercent: target?.sharePercent ?? 0,
         isManualPlan: Boolean(target?.isManual),

@@ -491,7 +491,7 @@ export function StorePlanBoard({
                               isMe ? "bg-primary/[0.08]" : "bg-card"
                             )}
                           >
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="truncate">{row.displayName}</span>
                               {isMe ? (
                                 <Badge
@@ -499,6 +499,15 @@ export function StorePlanBoard({
                                   className="h-4 px-1 text-[10px]"
                                 >
                                   Ви
+                                </Badge>
+                              ) : null}
+                              {row.isPartTime ? (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 border-sky-500/40 bg-sky-500/10 px-1 text-[10px] font-medium text-sky-700 dark:text-sky-300"
+                                  title="Парт-таймер: фіксований коефіцієнт ДЗП K = 1,0 (без 0,8–1,1)"
+                                >
+                                  ПТ · K=1
                                 </Badge>
                               ) : null}
                             </div>

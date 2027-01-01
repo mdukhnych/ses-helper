@@ -66,6 +66,7 @@ interface AllocationDraft {
   workingDays: string;
   manualPlanAmount: string;
   salaryTier: "auto" | SalaryTier;
+  isPartTime: boolean;
 }
 
 interface ChannelAmountDraft {
@@ -152,14 +153,26 @@ export function AllocateEmployeePlanDialog({
 
     for (const emp of storeEmployees) {
       const existing = allocByEmp.get(emp.id);
+      const profileRate =
+        emp.employmentRate !== undefined &&
+        Number.isFinite(emp.employmentRate) &&
+        emp.employmentRate > 0
+          ? emp.employmentRate
+          : 1;
       nextAlloc[emp.id] = {
-        employmentRate: existing ? String(existing.employmentRate) : "1",
+        employmentRate: existing
+          ? String(existing.employmentRate)
+          : String(profileRate),
         workingDays: existing ? String(existing.workingDays) : "",
         manualPlanAmount:
           existing && existing.manualPlanAmount !== null
             ? String(Math.round(existing.manualPlanAmount))
             : "",
         salaryTier: existing?.salaryTier ?? "auto",
+        isPartTime:
+          existing?.isPartTime !== undefined && existing.isPartTime !== null
+            ? Boolean(existing.isPartTime)
+            : Boolean(emp.isPartTime),
       };
     }
 
@@ -271,10 +284,11 @@ export function AllocateEmployeePlanDialog({
       for (const emp of storeEmployees) {
         next[emp.id] = {
           ...(next[emp.id] ?? {
-            employmentRate: "1",
+            employmentRate: String(emp.employmentRate ?? 1),
             workingDays: "",
             manualPlanAmount: "",
             salaryTier: "auto",
+            isPartTime: Boolean(emp.isPartTime),
           }),
           workingDays: daysValue,
         };
@@ -291,11 +305,14 @@ export function AllocateEmployeePlanDialog({
         const d = allocDrafts[emp.id];
         return {
           employeeId: emp.id,
-          employmentRate: parseNonNegNumber(d?.employmentRate ?? "1") ?? 1,
+          employmentRate:
+            parseNonNegNumber(d?.employmentRate ?? String(emp.employmentRate ?? 1)) ??
+            (emp.employmentRate ?? 1),
           workingDays: parseNonNegNumber(d?.workingDays ?? "0") ?? 0,
           manualPlanAmount: parseNonNegNumber(d?.manualPlanAmount ?? ""),
           salaryTier:
             d?.salaryTier && d.salaryTier !== "auto" ? d.salaryTier : null,
+          isPartTime: Boolean(d?.isPartTime ?? emp.isPartTime),
         };
       });
 
@@ -536,6 +553,12 @@ export function AllocateEmployeePlanDialog({
                         <th className="w-36 border-b border-r border-border px-2 py-2 font-semibold text-muted-foreground">
                           Зайнятість
                         </th>
+                        <th
+                          className="w-20 border-b border-r border-border px-2 py-2 text-center font-semibold text-muted-foreground"
+                          title="Парт-таймер: фіксований коефіцієнт ДЗП K = 1,0 без 0,8–1,1"
+                        >
+                          ПТ (K=1)
+                        </th>
                         <th className="w-24 border-b border-r border-border px-2 py-2 text-right font-semibold text-muted-foreground">
                           Роб. дні
                         </th>
@@ -563,10 +586,11 @@ export function AllocateEmployeePlanDialog({
                     <tbody className="divide-y divide-border/70">
                       {storeEmployees.map((emp) => {
                         const d = allocDrafts[emp.id] ?? {
-                          employmentRate: "1",
+                          employmentRate: String(emp.employmentRate ?? 1),
                           workingDays: "",
                           manualPlanAmount: "",
                           salaryTier: "auto" as const,
+                          isPartTime: Boolean(emp.isPartTime),
                         };
                         const target = liveTargets.get(emp.id);
                         const inferredTier = inferSalaryTierFromPosition(
@@ -634,6 +658,28 @@ export function AllocateEmployeePlanDialog({
                                 className="h-7 w-full text-[11px]"
                                 options={rateOptions}
                               />
+                            </td>
+                            <td className="border-r border-border/60 px-2 py-1.5 text-center">
+                              <label
+                                className="inline-flex cursor-pointer items-center justify-center gap-1"
+                                title="Парт-таймер: фіксований коефіцієнт ДЗП K = 1,0"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={d.isPartTime}
+                                  onChange={(e) =>
+                                    setAllocDrafts((prev) => ({
+                                      ...prev,
+                                      [emp.id]: {
+                                        ...d,
+                                        isPartTime: e.target.checked,
+                                      },
+                                    }))
+                                  }
+                                  aria-label={`Парт-таймер (K=1) ${emp.displayName}`}
+                                  className="h-3.5 w-3.5 rounded border-input accent-primary"
+                                />
+                              </label>
                             </td>
                             <td className="border-r border-border/60 px-2 py-1.5">
                               <Input

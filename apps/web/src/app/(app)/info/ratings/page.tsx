@@ -53,6 +53,8 @@ interface RawEmployeeDirectoryRow {
   store_id: string | null;
   last_name: string;
   first_name: string;
+  employment_rate?: number | string | null;
+  is_part_time?: boolean | null;
   position: { name: string } | { name: string }[] | null;
   profile:
     | { is_active: boolean; role: string }
@@ -67,6 +69,7 @@ function mapEmployeeDirectoryRow(
   const profObj = Array.isArray(row.profile) ? row.profile[0] : row.profile;
   const displayName =
     formatEmployeeFullName(row.last_name, row.first_name) || "Працівник";
+  const rawRate = Number(row.employment_rate ?? 1);
 
   return {
     id: row.profile_id,
@@ -74,6 +77,9 @@ function mapEmployeeDirectoryRow(
     displayName,
     positionName: posObj?.name ?? null,
     isActive: profObj?.is_active ?? true,
+    employmentRate:
+      Number.isFinite(rawRate) && rawRate > 0 && rawRate <= 2 ? rawRate : 1,
+    isPartTime: Boolean(row.is_part_time),
   };
 }
 
@@ -425,6 +431,10 @@ async function RatingsContent() {
     manualPlanAmount:
       row.manual_plan_amount !== null ? Number(row.manual_plan_amount) : null,
     salaryTier: (row.salary_tier as SalaryTier | null) ?? null,
+    isPartTime:
+      row.is_part_time === null || row.is_part_time === undefined
+        ? null
+        : Boolean(row.is_part_time),
     notes: row.notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -459,7 +469,7 @@ async function RatingsContent() {
       supabase
         .from("employee_profiles")
         .select(
-          "profile_id, store_id, last_name, first_name, position:positions(name), profile:profiles(is_active, role)"
+          "profile_id, store_id, last_name, first_name, employment_rate, is_part_time, position:positions(name), profile:profiles(is_active, role)"
         )
         .order("last_name", { ascending: true })
         .order("first_name", { ascending: true }),
@@ -490,7 +500,7 @@ async function RatingsContent() {
       const { data: ownEmpRows } = await supabase
         .from("employee_profiles")
         .select(
-          "profile_id, store_id, last_name, first_name, position:positions(name), profile:profiles(is_active, role)"
+          "profile_id, store_id, last_name, first_name, employment_rate, is_part_time, position:positions(name), profile:profiles(is_active, role)"
         )
         .eq("store_id", user.id)
         .order("last_name", { ascending: true })
@@ -520,6 +530,8 @@ async function RatingsContent() {
           "Я",
         positionName: user.employee?.positionName ?? null,
         isActive: user.isActive,
+        employmentRate: user.employee?.employmentRate ?? 1,
+        isPartTime: Boolean(user.employee?.isPartTime),
       });
     }
 

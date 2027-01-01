@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Loader2, Pencil, Save } from "lucide-react";
 import {
+  EMPLOYMENT_RATE_PRESETS,
   USER_ROLES,
   USER_ROLE_LABELS,
   formatUaPhoneInput,
@@ -95,6 +96,12 @@ function EditUserForm({
   const [positionId, setPositionId] = React.useState(
     profile.employee?.positionId ?? ""
   );
+  const [employmentRate, setEmploymentRate] = React.useState(
+    String(profile.employee?.employmentRate ?? 1)
+  );
+  const [isPartTime, setIsPartTime] = React.useState(
+    Boolean(profile.employee?.isPartTime)
+  );
   const [residentialAddress, setResidentialAddress] = React.useState(
     profile.employee?.residentialAddress ?? ""
   );
@@ -141,6 +148,8 @@ function EditUserForm({
       (hiredAt.trim() || null) !== (profile.employee?.hiredAt ?? null) ||
       (storeId || null) !== (profile.employee?.storeId ?? null) ||
       (positionId || null) !== (profile.employee?.positionId ?? null) ||
+      Number(employmentRate) !== (profile.employee?.employmentRate ?? 1) ||
+      isPartTime !== Boolean(profile.employee?.isPartTime) ||
       (residentialAddress.trim() || null) !==
         (profile.employee?.residentialAddress ?? null)
     );
@@ -160,6 +169,8 @@ function EditUserForm({
     hiredAt,
     storeId,
     positionId,
+    employmentRate,
+    isPartTime,
     residentialAddress,
   ]);
 
@@ -390,6 +401,45 @@ function EditUserForm({
                 })),
               ]}
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-employment-rate-${profile.id}`}>
+              Зайнятість (ставка оформлення)
+            </Label>
+            <AppSelect
+              id={`edit-employment-rate-${profile.id}`}
+              name="employmentRate"
+              value={employmentRate}
+              onValueChange={setEmploymentRate}
+              disabled={disabled}
+              options={EMPLOYMENT_RATE_PRESETS.map((preset) => ({
+                value: String(preset.value),
+                label: preset.label,
+              }))}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`edit-part-time-${profile.id}`}>Умови ДЗП</Label>
+            <label className="flex cursor-pointer select-none items-start gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-foreground">
+              <input
+                id={`edit-part-time-${profile.id}`}
+                name="isPartTime"
+                type="checkbox"
+                value="true"
+                checked={isPartTime}
+                onChange={(e) => setIsPartTime(e.target.checked)}
+                disabled={disabled}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-input accent-primary"
+              />
+              <span className="leading-snug">
+                <span className="font-medium">Парт-таймер (K = 1,0)</span>
+                <span className="block text-[11px] text-muted-foreground">
+                  Без коефіцієнтів 0,8–1,1 (завжди 1,0)
+                </span>
+              </span>
+            </label>
           </div>
 
           <div className="space-y-2">

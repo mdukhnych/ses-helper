@@ -82,6 +82,21 @@ export function UserRow({
             >
               {profile.isActive ? "Активний" : "Деактивований"}
             </Badge>
+            {profile.role !== "store" &&
+            profile.employee &&
+            profile.employee.employmentRate !== 1 ? (
+              <Badge variant="outline" className="tabular-nums text-[11px]">
+                {Math.round(profile.employee.employmentRate * 100)}% ставки
+              </Badge>
+            ) : null}
+            {profile.role !== "store" && profile.employee?.isPartTime ? (
+              <Badge
+                variant="outline"
+                className="border-sky-500/40 bg-sky-500/10 text-[11px] text-sky-700 dark:text-sky-300"
+              >
+                Парт-таймер (K=1)
+              </Badge>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

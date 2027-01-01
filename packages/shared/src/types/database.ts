@@ -269,8 +269,10 @@ export type Database = {
         Row: {
           birth_date: string | null
           created_at: string
+          employment_rate: number
           first_name: string
           hired_at: string | null
+          is_part_time: boolean
           last_name: string
           phone: string | null
           position_id: string | null
@@ -283,8 +285,10 @@ export type Database = {
         Insert: {
           birth_date?: string | null
           created_at?: string
+          employment_rate?: number
           first_name?: string
           hired_at?: string | null
+          is_part_time?: boolean
           last_name?: string
           phone?: string | null
           position_id?: string | null
@@ -296,8 +300,10 @@ export type Database = {
         Update: {
           birth_date?: string | null
           created_at?: string
+          employment_rate?: number
           first_name?: string
           hired_at?: string | null
+          is_part_time?: boolean
           last_name?: string
           phone?: string | null
           position_id?: string | null
@@ -829,6 +835,7 @@ export type Database = {
           employee_id: string
           employment_rate: number
           id: string
+          is_part_time: boolean | null
           manual_plan_amount: number | null
           notes: string
           period_month: string
@@ -845,6 +852,7 @@ export type Database = {
           employee_id: string
           employment_rate?: number
           id?: string
+          is_part_time?: boolean | null
           manual_plan_amount?: number | null
           notes?: string
           period_month: string
@@ -860,6 +868,7 @@ export type Database = {
           employee_id?: string
           employment_rate?: number
           id?: string
+          is_part_time?: boolean | null
           manual_plan_amount?: number | null
           notes?: string
           period_month?: string
