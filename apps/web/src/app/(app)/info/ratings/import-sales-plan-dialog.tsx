@@ -733,7 +733,7 @@ export function ImportSalesPlanDialog({
                   </div>
 
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {activeCategories.map((cat) => {
+                    {planRootCategories.map((cat) => {
                       const val = extractedShares.networkShares[cat.id];
                       if (val === undefined) return null;
                       return (
@@ -887,10 +887,10 @@ export function ImportSalesPlanDialog({
                                 </th>
                               </>
                             ) : (
-                              activeCategories.map((cat) => (
+                              planRootCategories.map((cat) => (
                                 <th
                                   key={cat.id}
-                                  className="border-b border-r border-border px-2.5 py-2 text-right font-semibold text-muted-foreground last:border-r-0"
+                                  className="min-w-[100px] border-b border-r border-border px-2.5 py-2 text-right font-semibold leading-tight text-muted-foreground whitespace-normal last:border-r-0"
                                 >
                                   {cat.name}
                                 </th>

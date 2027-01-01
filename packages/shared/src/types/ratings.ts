@@ -163,6 +163,30 @@ export const DEFAULT_SALARY_CONFIG: SalaryConfig = {
   },
 };
 
+export interface OverallRatingConfig {
+  /** Вага загального виконання плану (Оборот), % (за замовч. 35). */
+  totalPlanWeight: number;
+  /** Ваги планових категорій (`categoryId -> %`; за замовч. 15% для Основного товару, Аксесуарів і Послуг). */
+  categoryWeights: Record<string, number>;
+  /** Вага NPS, % (за замовч. 10). */
+  npsWeight: number;
+  /** Вага Долі ПЛ, % (за замовч. 5). */
+  loyaltyWeight: number;
+  /** Вага Проникнення (відгуків), % (за замовч. 5). */
+  responseWeight: number;
+  /** Верхня стеля балу по кожному окремому показнику (за замовч. 120). */
+  maxComponentScore: number;
+}
+
+export const DEFAULT_OVERALL_RATING_CONFIG: OverallRatingConfig = {
+  totalPlanWeight: 35,
+  categoryWeights: {},
+  npsWeight: 10,
+  loyaltyWeight: 5,
+  responseWeight: 5,
+  maxComponentScore: 120,
+};
+
 export interface StoreRatingsSettings {
   colleagueVisibility: StoreRatingsVisibility;
   npsThresholds: NpsThresholds;
@@ -170,6 +194,8 @@ export interface StoreRatingsSettings {
   storeReportAliases: Record<string, string>;
   /** Налаштування ставок, відсотків бонусів, Бопіс та податку для розрахунку ЗП. */
   salaryConfig: SalaryConfig;
+  /** Налаштування ваг для колонки «Загальний рейтинг магазину». */
+  overallRatingConfig: OverallRatingConfig;
   /** Закриті та заархівовані місяці (`YYYY-MM`, лише для перегляду в «Історії»). */
   closedMonths: string[];
 }
@@ -179,6 +205,7 @@ export const DEFAULT_STORE_RATINGS_SETTINGS: StoreRatingsSettings = {
   npsThresholds: DEFAULT_NPS_THRESHOLDS,
   storeReportAliases: {},
   salaryConfig: DEFAULT_SALARY_CONFIG,
+  overallRatingConfig: DEFAULT_OVERALL_RATING_CONFIG,
   closedMonths: [],
 };
 
@@ -337,6 +364,45 @@ export function parseStoreRatingsSettings(raw: unknown): StoreRatingsSettings {
     },
   };
 
+  const rawOverall =
+    obj.overallRatingConfig && typeof obj.overallRatingConfig === 'object'
+      ? (obj.overallRatingConfig as Record<string, unknown>)
+      : {};
+
+  const overallRatingConfig: OverallRatingConfig = {
+    totalPlanWeight: clampFiniteNumber(
+      rawOverall.totalPlanWeight,
+      DEFAULT_OVERALL_RATING_CONFIG.totalPlanWeight,
+      0,
+      100
+    ),
+    categoryWeights: parseCategoryRatesMap(rawOverall.categoryWeights),
+    npsWeight: clampFiniteNumber(
+      rawOverall.npsWeight,
+      DEFAULT_OVERALL_RATING_CONFIG.npsWeight,
+      0,
+      100
+    ),
+    loyaltyWeight: clampFiniteNumber(
+      rawOverall.loyaltyWeight,
+      DEFAULT_OVERALL_RATING_CONFIG.loyaltyWeight,
+      0,
+      100
+    ),
+    responseWeight: clampFiniteNumber(
+      rawOverall.responseWeight,
+      DEFAULT_OVERALL_RATING_CONFIG.responseWeight,
+      0,
+      100
+    ),
+    maxComponentScore: clampFiniteNumber(
+      rawOverall.maxComponentScore,
+      DEFAULT_OVERALL_RATING_CONFIG.maxComponentScore,
+      100,
+      200
+    ),
+  };
+
   const closedMonthsSet = new Set<string>();
   if (Array.isArray(obj.closedMonths)) {
     for (const item of obj.closedMonths) {
@@ -377,6 +443,7 @@ export function parseStoreRatingsSettings(raw: unknown): StoreRatingsSettings {
     },
     storeReportAliases,
     salaryConfig,
+    overallRatingConfig,
     closedMonths,
   };
 }
@@ -2732,5 +2799,211 @@ export function computeStoreSalesDashboard(input: {
       dmForecastGrossSalary: dmForecastGross,
       dmForecastNetSalary: dmForecastNet,
     },
+  };
+}
+
+/* ============================================================================
+ * Загальний інтегральний рейтинг магазину (зважений індекс 0..maxCap)
+ * ============================================================================ */
+
+export function getDefaultOverallCategoryWeight(categoryName: string): number {
+  const lower = categoryName.trim().toLowerCase();
+  if (
+    lower.includes('основн') ||
+    lower.includes('товар') ||
+    lower.includes('аксесуар') ||
+    lower.includes('акс') ||
+    lower.includes('послуг') ||
+    lower.includes('сервіс')
+  ) {
+    return 15;
+  }
+  return 0;
+}
+
+export function resolveOverallCategoryWeight(
+  category: Pick<RatingPlanCategory, 'id' | 'name'>,
+  config: OverallRatingConfig
+): number {
+  if (
+    Object.prototype.hasOwnProperty.call(config.categoryWeights, category.id) &&
+    Number.isFinite(config.categoryWeights[category.id])
+  ) {
+    return Math.max(0, Math.min(100, config.categoryWeights[category.id]));
+  }
+  return getDefaultOverallCategoryWeight(category.name);
+}
+
+export interface OverallRatingBreakdownItem {
+  key: string;
+  label: string;
+  weight: number;
+  rawValuePercent: number | null;
+  score: number | null;
+}
+
+export interface ComputedOverallStoreRating {
+  /** Зважений бал (0..maxCap), або `null` якщо у магазину немає даних виконання плану (Підхід А). */
+  score: number | null;
+  tone: PlanCompletionTone;
+  usedMetricsCount: number;
+  totalConfiguredMetricsCount: number;
+  usedWeightPercent: number;
+  missingPlan: boolean;
+  breakdown: OverallRatingBreakdownItem[];
+  tooltipText: string;
+}
+
+/**
+ * Обчислює «Загальний рейтинг магазину» як зважений індекс досягнення цілей (Варіант 1 + Підхід А):
+ * - Якщо у магазину немає даних виконання плану (`totalCompletionPercent === null`), повертає `score: null`.
+ * - Кожен показник (Оборот, планові категорії, NPS, Доля ПЛ, Проникнення) переводиться у бал
+ *   відносно своєї цілі (`100%` плану або поріг NPS/ПЛ/Проникнення = `100` балів, стеля `maxComponentScore`).
+ * - Підсумковий бал = зважене середнє по всіх фактично заповнених показниках із вагою `> 0`.
+ */
+export function computeOverallStoreRating(input: {
+  planSummary: ComputedSalesPlanSummary | null;
+  planRootCategories: ReadonlyArray<Pick<RatingPlanCategory, 'id' | 'name'>>;
+  npsComputed: ComputedNpsMetrics | null;
+  npsThresholds: NpsThresholds;
+  config: OverallRatingConfig;
+}): ComputedOverallStoreRating {
+  const maxCap = Math.max(100, Math.min(200, input.config.maxComponentScore || 120));
+  const clampScore = (val: number) =>
+    Math.round(Math.max(0, Math.min(maxCap, val)) * 10) / 10;
+
+  const breakdown: OverallRatingBreakdownItem[] = [];
+
+  if (input.config.totalPlanWeight > 0) {
+    const raw = input.planSummary?.totalCompletionPercent ?? null;
+    breakdown.push({
+      key: 'plan_total',
+      label: 'План (Оборот)',
+      weight: input.config.totalPlanWeight,
+      rawValuePercent: raw,
+      score: raw !== null ? clampScore(raw) : null,
+    });
+  }
+
+  for (const cat of input.planRootCategories) {
+    const w = resolveOverallCategoryWeight(cat, input.config);
+    if (w <= 0) continue;
+    const catSummary = input.planSummary?.categories.find(
+      (c) => c.categoryId === cat.id
+    );
+    const raw = catSummary?.completionPercent ?? null;
+    breakdown.push({
+      key: `plan_cat:${cat.id}`,
+      label: cat.name,
+      weight: w,
+      rawValuePercent: raw,
+      score: raw !== null ? clampScore(raw) : null,
+    });
+  }
+
+  if (input.config.npsWeight > 0) {
+    const raw = input.npsComputed?.effectiveNpsPercent ?? null;
+    const target = input.npsThresholds.minNpsPercent;
+    const score =
+      raw !== null && target > 0 ? clampScore((raw / target) * 100) : null;
+    breakdown.push({
+      key: 'nps',
+      label: 'NPS',
+      weight: input.config.npsWeight,
+      rawValuePercent: raw,
+      score,
+    });
+  }
+
+  if (input.config.loyaltyWeight > 0) {
+    const raw = input.npsComputed?.effectiveLoyaltySharePercent ?? null;
+    const target = input.npsThresholds.minLoyaltySharePercent;
+    const score =
+      raw !== null && target > 0 ? clampScore((raw / target) * 100) : null;
+    breakdown.push({
+      key: 'loyalty',
+      label: 'Доля ПЛ',
+      weight: input.config.loyaltyWeight,
+      rawValuePercent: raw,
+      score,
+    });
+  }
+
+  if (input.config.responseWeight > 0) {
+    const raw = input.npsComputed?.effectiveResponseSharePercent ?? null;
+    const target = input.npsThresholds.minResponseSharePercent;
+    const score =
+      raw !== null && target > 0 ? clampScore((raw / target) * 100) : null;
+    breakdown.push({
+      key: 'response',
+      label: 'Проникнення',
+      weight: input.config.responseWeight,
+      rawValuePercent: raw,
+      score,
+    });
+  }
+
+  const totalConfiguredMetricsCount = breakdown.length;
+
+  // Підхід А: без даних виконання плану загальний рейтинг не рахується
+  if (
+    !input.planSummary ||
+    input.planSummary.totalCompletionPercent === null
+  ) {
+    return {
+      score: null,
+      tone: 'none',
+      usedMetricsCount: 0,
+      totalConfiguredMetricsCount,
+      usedWeightPercent: 0,
+      missingPlan: true,
+      breakdown,
+      tooltipText:
+        'Для розрахунку загального рейтингу потрібні дані виконання плану продажів',
+    };
+  }
+
+  let weightedSum = 0;
+  let usedWeight = 0;
+  let usedMetricsCount = 0;
+
+  for (const item of breakdown) {
+    if (item.score !== null && item.weight > 0) {
+      weightedSum += item.score * item.weight;
+      usedWeight += item.weight;
+      usedMetricsCount += 1;
+    }
+  }
+
+  if (usedWeight <= 0) {
+    return {
+      score: null,
+      tone: 'none',
+      usedMetricsCount: 0,
+      totalConfiguredMetricsCount,
+      usedWeightPercent: 0,
+      missingPlan: false,
+      breakdown,
+      tooltipText: 'Задайте ваги показників у «Ваги рейтингу»',
+    };
+  }
+
+  const finalScore = Math.round((weightedSum / usedWeight) * 10) / 10;
+  const lines = breakdown.map((item) =>
+    item.score !== null && item.rawValuePercent !== null
+      ? `${item.label}: ${formatNumericUk(Math.round(item.rawValuePercent * 10) / 10)}% → ${formatNumericUk(item.score)} б. (вага ${item.weight}%)`
+      : `${item.label}: немає даних (вага ${item.weight}%)`
+  );
+  lines.push(`Разом: ${formatNumericUk(finalScore)} б. (по ${usedMetricsCount} з ${totalConfiguredMetricsCount} пок.)`);
+
+  return {
+    score: finalScore,
+    tone: getPlanCompletionTone(finalScore),
+    usedMetricsCount,
+    totalConfiguredMetricsCount,
+    usedWeightPercent: Math.round(usedWeight * 100) / 100,
+    missingPlan: false,
+    breakdown,
+    tooltipText: lines.join('\n'),
   };
 }

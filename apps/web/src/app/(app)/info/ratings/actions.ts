@@ -15,6 +15,7 @@ import {
   type Json,
   type NetworkNpsRowKind,
   type NpsThresholds,
+  type OverallRatingConfig,
   type RatingMetricScope,
   type RatingMotivationStatus,
   type SalaryConfig,
@@ -55,6 +56,14 @@ function serializeStoreRatingsSettings(
         midTierMultiplier: s.salaryConfig.kpiMultiplier.midTierMultiplier,
         lowTierMultiplier: s.salaryConfig.kpiMultiplier.lowTierMultiplier,
       },
+    },
+    overallRatingConfig: {
+      totalPlanWeight: s.overallRatingConfig.totalPlanWeight,
+      categoryWeights: s.overallRatingConfig.categoryWeights,
+      npsWeight: s.overallRatingConfig.npsWeight,
+      loyaltyWeight: s.overallRatingConfig.loyaltyWeight,
+      responseWeight: s.overallRatingConfig.responseWeight,
+      maxComponentScore: s.overallRatingConfig.maxComponentScore,
     },
     closedMonths: s.closedMonths,
   };
@@ -428,7 +437,120 @@ export async function updateSalaryConfigAction(
   revalidateRatingsPath();
   return {
     status: "success",
-    message: "Налаштування ставок, бонусів та Бопіс для розрахунку ЗП збережено.",
+    message:
+      "Налаштування ставок, бонусів та Бопіс для розрахунку ЗП збережено.",
+  };
+}
+
+export async function updateOverallRatingConfigAction(
+  payload: OverallRatingConfig
+): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const validateWeight = (val: unknown): number | null => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+    return Math.round(n * 100) / 100;
+  };
+
+  const totalPlanWeight = validateWeight(payload?.totalPlanWeight);
+  const npsWeight = validateWeight(payload?.npsWeight);
+  const loyaltyWeight = validateWeight(payload?.loyaltyWeight);
+  const responseWeight = validateWeight(payload?.responseWeight);
+  const maxComponentScore = Number(payload?.maxComponentScore);
+
+  if (
+    totalPlanWeight === null ||
+    npsWeight === null ||
+    loyaltyWeight === null ||
+    responseWeight === null
+  ) {
+    return {
+      status: "error",
+      message: "Вага кожного показника має бути числом від 0 до 100%.",
+    };
+  }
+  if (
+    !Number.isFinite(maxComponentScore) ||
+    maxComponentScore < 100 ||
+    maxComponentScore > 200
+  ) {
+    return {
+      status: "error",
+      message: "Максимальна стеля балу має бути в межах 100–200.",
+    };
+  }
+
+  const cleanCatWeights: Record<string, number> = {};
+  if (payload?.categoryWeights && typeof payload.categoryWeights === "object") {
+    for (const [catId, rawVal] of Object.entries(payload.categoryWeights)) {
+      if (!UUID_PATTERN.test(catId)) continue;
+      const w = validateWeight(rawVal);
+      if (w === null) {
+        return {
+          status: "error",
+          message: "Вага кожної категорії має бути від 0 до 100%.",
+        };
+      }
+      cleanCatWeights[catId] = w;
+    }
+  }
+
+  const totalSum =
+    totalPlanWeight +
+    npsWeight +
+    loyaltyWeight +
+    responseWeight +
+    Object.values(cleanCatWeights).reduce((acc, v) => acc + v, 0);
+
+  if (totalSum <= 0) {
+    return {
+      status: "error",
+      message: "Задайте хоча б одну вагу більше 0%.",
+    };
+  }
+
+  const nextOverallConfig: OverallRatingConfig = {
+    totalPlanWeight,
+    categoryWeights: cleanCatWeights,
+    npsWeight,
+    loyaltyWeight,
+    responseWeight,
+    maxComponentScore: Math.round(maxComponentScore),
+  };
+
+  const supabase = await createClient();
+  const { data: existingRow } = await supabase
+    .from("app_page_settings")
+    .select("settings")
+    .eq("page_key", "store_ratings")
+    .maybeSingle();
+
+  const currentSettings = parseStoreRatingsSettings(existingRow?.settings);
+
+  const { error } = await supabase.from("app_page_settings").upsert(
+    {
+      page_key: "store_ratings",
+      settings: serializeStoreRatingsSettings({
+        ...currentSettings,
+        overallRatingConfig: nextOverallConfig,
+      }),
+      updated_by: admin.id,
+    },
+    { onConflict: "page_key" }
+  );
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Не вдалося зберегти ваги рейтингу: ${error.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Ваги «Загального рейтингу» оновлено (стеля ${nextOverallConfig.maxComponentScore} б.).`,
   };
 }
 

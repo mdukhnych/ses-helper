@@ -408,10 +408,23 @@ export function PlanCompletionCell({
         </span>
       )}
       {planAmount !== null && planAmount !== undefined ? (
-        <div className="text-[10px] tabular-nums text-muted-foreground">
-          {actualAmount !== null && actualAmount !== undefined
-            ? `${formatUahAmount(actualAmount)} / ${formatUahAmount(planAmount)}`
-            : formatUahAmount(planAmount)}
+        actualAmount !== null && actualAmount !== undefined ? (
+          <div className="space-y-0 text-[10px] leading-tight tabular-nums">
+            <div className="font-medium text-foreground/85">
+              {formatUahAmount(actualAmount)}
+            </div>
+            <div className="text-muted-foreground">
+              з {formatUahAmount(planAmount)}
+            </div>
+          </div>
+        ) : (
+          <div className="text-[10px] tabular-nums text-muted-foreground">
+            {formatUahAmount(planAmount)}
+          </div>
+        )
+      ) : actualAmount !== null && actualAmount !== undefined ? (
+        <div className="text-[10px] font-medium tabular-nums text-foreground/85">
+          {formatUahAmount(actualAmount)}
         </div>
       ) : null}
       {filledCats.length > 0 ? (

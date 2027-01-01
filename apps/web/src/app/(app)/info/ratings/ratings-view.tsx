@@ -43,9 +43,11 @@ import {
   calculateTargetCompletionPercent,
   computeEmployeePlanTargets,
   computeNpsMetrics,
+  computeOverallStoreRating,
   computeSalesPlanSummary,
   computeStoreSalesDashboard,
   formatDateUk,
+  formatNumericUk,
   formatPeriodMonthUk,
   formatRatingDelta,
   formatRatingValue,
@@ -61,6 +63,7 @@ import {
   resolveStoreCategoryShares,
   resolveStorePlanActualsByCategory,
   type ComputedEmployeePlanTarget,
+  type ComputedOverallStoreRating,
   type ComputedSalesPlanSummary,
   type RatingEmployeePlanAllocation,
   type RatingEmployeeRef,
@@ -109,6 +112,7 @@ import { MotivationDialog } from "./motivation-dialog";
 import { NetworkNpsImportDialog } from "./network-nps-import-dialog";
 import { NpsSettingsDialog } from "./nps-settings-dialog";
 import { NpsMetricCell, NpsSummaryCards } from "./nps-summary-cards";
+import { OverallRatingSettingsDialog } from "./overall-rating-settings-dialog";
 import { PlanCompletionCell, PlanSummaryBlock } from "./plan-summary-block";
 import { RatingsHistoryView } from "./ratings-history-view";
 import { SalarySettingsDialog } from "./salary-settings-dialog";
@@ -1306,7 +1310,7 @@ export function RatingsView({
   /* ============================================================================
    * Огляд мережі (головний екран для admin; вкладка «Рейтинг мережі» для store/employee)
    * ============================================================================ */
-  const [netStoreSortKey, setNetStoreSortKey] = React.useState<string>("nps");
+  const [netStoreSortKey, setNetStoreSortKey] = React.useState<string>("overall");
   const [netStoreSortDir, setNetStoreSortDir] = React.useState<"asc" | "desc">(
     "desc"
   );
@@ -1318,6 +1322,12 @@ export function RatingsView({
     React.useState<string>("");
   const [networkRegionFilter, setNetworkRegionFilter] =
     React.useState<string>("all");
+  const [networkOnlyConnected, setNetworkOnlyConnected] = React.useState(false);
+
+  const activePlanRootCategories = React.useMemo(
+    () => getActivePlanRootCategories(planCategories),
+    [planCategories]
+  );
 
   const networkCanonicalSnapshotByStore = React.useMemo(() => {
     if (isAdmin) {
@@ -1506,6 +1516,7 @@ export function RatingsView({
       > | null;
       npsComputed: ReturnType<typeof computeNpsMetrics>;
       planSummary: ComputedSalesPlanSummary | null;
+      overallRating: ComputedOverallStoreRating;
     };
 
     const computeStorePlanForRow = (
@@ -1568,6 +1579,16 @@ export function RatingsView({
         ? (storeById.get(netEntry.storeId)?.storeName ?? null)
         : null;
 
+      const npsComputed = computeNpsMetrics(netEntry, settings.npsThresholds);
+      const planSummary = computeStorePlanForRow(netEntry.storeId, linkedSnap);
+      const overallRating = computeOverallStoreRating({
+        planSummary,
+        planRootCategories: activePlanRootCategories,
+        npsComputed,
+        npsThresholds: settings.npsThresholds,
+        config: settings.overallRatingConfig,
+      });
+
       rows.push({
         rowKey: netEntry.canonicalKey,
         storeId: netEntry.storeId,
@@ -1579,8 +1600,9 @@ export function RatingsView({
           : `${netEntry.label || "Звіт мережі"} · ${formatDateUk(netEntry.snapshotDate)}`,
         values: valMap,
         npsData: netEntry,
-        npsComputed: computeNpsMetrics(netEntry, settings.npsThresholds),
-        planSummary: computeStorePlanForRow(netEntry.storeId, linkedSnap),
+        npsComputed,
+        planSummary,
+        overallRating,
       });
     }
 
@@ -1598,6 +1620,16 @@ export function RatingsView({
             (n) => n.employeeId === null
           ) ?? null;
 
+        const npsComputed = computeNpsMetrics(npsEntry, settings.npsThresholds);
+        const planSummary = computeStorePlanForRow(storeId, snap);
+        const overallRating = computeOverallStoreRating({
+          planSummary,
+          planRootCategories: activePlanRootCategories,
+          npsComputed,
+          npsThresholds: settings.npsThresholds,
+          config: settings.overallRatingConfig,
+        });
+
         rows.push({
           rowKey: `registered:${storeId}`,
           storeId,
@@ -1607,8 +1639,9 @@ export function RatingsView({
           subtitle: `${snap.label} · ${formatDateUk(snap.snapshotDate)}`,
           values: valMap,
           npsData: npsEntry,
-          npsComputed: computeNpsMetrics(npsEntry, settings.npsThresholds),
-          planSummary: computeStorePlanForRow(storeId, snap),
+          npsComputed,
+          planSummary,
+          overallRating,
         });
       }
     }
@@ -1617,6 +1650,7 @@ export function RatingsView({
       row: UnifiedNetworkStoreRow,
       key: string
     ): number | undefined => {
+      if (key === "overall") return row.overallRating.score ?? undefined;
       if (key === "nps") return row.npsComputed.effectiveNpsPercent ?? undefined;
       if (key === "nps_loyalty")
         return row.npsComputed.effectiveLoyaltySharePercent ?? undefined;
@@ -1624,6 +1658,13 @@ export function RatingsView({
         return row.npsComputed.effectiveResponseSharePercent ?? undefined;
       if (key === "plan")
         return row.planSummary?.totalCompletionPercent ?? undefined;
+      if (key.startsWith("plan_cat:")) {
+        const catId = key.slice("plan_cat:".length);
+        return (
+          row.planSummary?.categories.find((c) => c.categoryId === catId)
+            ?.completionPercent ?? undefined
+        );
+      }
       return row.values.get(key)?.actualValue;
     };
 
@@ -1635,6 +1676,11 @@ export function RatingsView({
       const valA = getSortNumber(a, netStoreSortKey);
       const valB = getSortNumber(b, netStoreSortKey);
       if (valA === undefined && valB === undefined) {
+        const npsA = a.npsComputed.effectiveNpsPercent;
+        const npsB = b.npsComputed.effectiveNpsPercent;
+        if (npsA !== null && npsB !== null && npsA !== npsB) {
+          return npsB - npsA;
+        }
         return a.storeName.localeCompare(b.storeName, "uk");
       }
       if (valA === undefined) return 1;
@@ -1652,13 +1698,28 @@ export function RatingsView({
     storePlanByStoreMonth,
     effectiveMonth,
     planCategories,
+    activePlanRootCategories,
     monthlyPlanShares,
     planActualsBySnapshot,
     settings.npsThresholds,
+    settings.overallRatingConfig,
     storeById,
     netStoreSortKey,
     netStoreSortDir,
   ]);
+
+  const connectedNetworkRowsCount = React.useMemo(
+    () => networkStoreRows.filter((r) => r.storeId !== null).length,
+    [networkStoreRows]
+  );
+
+  const visibleNetworkStoreRows = React.useMemo(
+    () =>
+      networkOnlyConnected
+        ? networkStoreRows.filter((r) => r.storeId !== null)
+        : networkStoreRows,
+    [networkOnlyConnected, networkStoreRows]
+  );
 
   // Зведений підсумок виконання плану по підключених магазинах за поточний зріз
   const networkPlanSummary = React.useMemo(() => {
@@ -4900,7 +4961,7 @@ export function RatingsView({
                 <div className="rounded-xl border border-dashed border-border bg-card px-4 py-4 text-center text-xs text-muted-foreground">
                   Місячні плани магазинів за {formatPeriodMonthUk(effectiveMonth)}{" "}
                   ще не задано — натисніть{" "}
-                  <strong className="text-foreground">«Внести план / факт»</strong>{" "}
+                  <strong className="text-foreground">«План і частки»</strong>{" "}
                   або{" "}
                   <strong className="text-foreground">«Імпорт плану (Excel)»</strong>,
                   після чого магазини зможуть розподілити план між працівниками за
@@ -5055,7 +5116,7 @@ export function RatingsView({
             title="Рейтинг магазинів мережі"
             badge={
               <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
-                {networkStoreRows.length}
+                {visibleNetworkStoreRows.length}
               </Badge>
             }
             isOpen={sections.isOpen("net_stores")}
@@ -5081,37 +5142,84 @@ export function RatingsView({
               )
             }
             actions={
-              effectiveRegionFilter !== "all" ? (
-                <Badge variant="secondary" className="gap-1 text-xs">
-                  <span>{effectiveRegionFilter}</span>
-                  <button
-                    type="button"
-                    onClick={() => setNetworkRegionFilter("all")}
-                    aria-label="Скинути фільтр регіону"
-                    className="ml-0.5 rounded hover:text-foreground"
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin ? (
+                  <OverallRatingSettingsDialog
+                    config={settings.overallRatingConfig}
+                    planCategories={planCategories}
+                    npsThresholds={settings.npsThresholds}
+                    onSuccess={setFeedback}
+                  />
+                ) : null}
+                {networkStoreRows.length > connectedNetworkRowsCount &&
+                connectedNetworkRowsCount > 0 ? (
+                  <div
+                    role="tablist"
+                    aria-label="Фільтр магазинів мережі"
+                    className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5"
                   >
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ) : null
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={!networkOnlyConnected}
+                      onClick={() => setNetworkOnlyConnected(false)}
+                      className={cn(
+                        "h-6 rounded-md px-2 text-[11px] font-medium transition-colors",
+                        !networkOnlyConnected
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      Усі ({networkStoreRows.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={networkOnlyConnected}
+                      onClick={() => setNetworkOnlyConnected(true)}
+                      className={cn(
+                        "h-6 rounded-md px-2 text-[11px] font-medium transition-colors",
+                        networkOnlyConnected
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      Підключені ({connectedNetworkRowsCount})
+                    </button>
+                  </div>
+                ) : null}
+                {effectiveRegionFilter !== "all" ? (
+                  <Badge variant="secondary" className="gap-1 text-xs">
+                    <span>{effectiveRegionFilter}</span>
+                    <button
+                      type="button"
+                      onClick={() => setNetworkRegionFilter("all")}
+                      aria-label="Скинути фільтр регіону"
+                      className="ml-0.5 rounded hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ) : null}
+              </div>
             }
           >
 
-            {networkStoreRows.length === 0 ? (
+            {visibleNetworkStoreRows.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-xs text-muted-foreground">
                 За {formatPeriodMonthUk(effectiveMonth)} ще немає зрізів по
                 магазинах.
               </p>
             ) : (
               <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm dark:shadow-black/30">
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-sm">
-                    <thead>
+                <div className="max-h-[72dvh] overflow-auto">
+                  <table className="w-full border-separate border-spacing-0 text-left text-sm">
+                    <thead className="sticky top-0 z-20">
                       <tr>
-                        <th className="w-12 border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-center text-xs font-semibold text-muted-foreground">
+                        <th className="sticky left-0 top-0 z-30 w-11 min-w-11 max-w-11 border-b-2 border-r border-border bg-muted px-2 py-2.5 text-center text-xs font-semibold text-muted-foreground">
                           #
                         </th>
-                        <th className="min-w-[200px] border-b border-r border-border border-r-border/70 bg-muted/60 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                        <th className="sticky left-11 top-0 z-30 min-w-[205px] border-b-2 border-r border-border bg-muted px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground shadow-[2px_0_4px_-2px_rgba(0,0,0,0.2)]">
                           <button
                             type="button"
                             onClick={() => {
@@ -5132,17 +5240,15 @@ export function RatingsView({
                         </th>
                         {(
                           [
-                            ["nps", "NPS %"],
-                            ["nps_loyalty", "Доля ПЛ %"],
-                            ["nps_response", "Проникнення %"],
-                            ["plan", "План %"],
+                            ["overall", "Загальний рейтинг"],
+                            ["plan", "План (Оборот)"],
                           ] as const
                         ).map(([colKey, colLabel]) => {
                           const isActive = netStoreSortKey === colKey;
                           return (
                             <th
                               key={colKey}
-                              className="min-w-[115px] border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0"
+                              className="sticky top-0 z-20 min-w-[110px] max-w-[132px] border-b-2 border-r border-border bg-muted px-2.5 py-2 text-right text-xs font-semibold leading-tight text-muted-foreground whitespace-normal last:border-r-0"
                             >
                               <button
                                 type="button"
@@ -5157,19 +5263,102 @@ export function RatingsView({
                                   }
                                 }}
                                 className={cn(
-                                  "inline-flex items-center justify-end gap-1 hover:text-foreground",
+                                  "inline-flex items-center justify-end gap-1 text-right hover:text-foreground",
                                   isActive && "text-foreground"
                                 )}
                               >
                                 <span>{colLabel}</span>
                                 {isActive ? (
                                   netStoreSortDir === "asc" ? (
-                                    <ArrowUp className="h-3.5 w-3.5" />
+                                    <ArrowUp className="h-3.5 w-3.5 shrink-0" />
                                   ) : (
-                                    <ArrowDown className="h-3.5 w-3.5" />
+                                    <ArrowDown className="h-3.5 w-3.5 shrink-0" />
                                   )
                                 ) : (
-                                  <ArrowUpDown className="h-3 w-3 opacity-50" />
+                                  <ArrowUpDown className="h-3 w-3 shrink-0 opacity-50" />
+                                )}
+                              </button>
+                            </th>
+                          );
+                        })}
+                        {activePlanRootCategories.map((cat) => {
+                          const colKey = `plan_cat:${cat.id}`;
+                          const isActive = netStoreSortKey === colKey;
+                          return (
+                            <th
+                              key={colKey}
+                              className="sticky top-0 z-20 min-w-[112px] max-w-[138px] border-b-2 border-r border-border bg-muted px-2.5 py-2 text-right text-xs font-semibold leading-tight text-muted-foreground whitespace-normal last:border-r-0"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (netStoreSortKey === colKey) {
+                                    setNetStoreSortDir((d) =>
+                                      d === "asc" ? "desc" : "asc"
+                                    );
+                                  } else {
+                                    setNetStoreSortKey(colKey);
+                                    setNetStoreSortDir("desc");
+                                  }
+                                }}
+                                className={cn(
+                                  "inline-flex items-center justify-end gap-1 text-right hover:text-foreground",
+                                  isActive && "text-foreground"
+                                )}
+                              >
+                                <span>{cat.name}</span>
+                                {isActive ? (
+                                  netStoreSortDir === "asc" ? (
+                                    <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                                  )
+                                ) : (
+                                  <ArrowUpDown className="h-3 w-3 shrink-0 opacity-50" />
+                                )}
+                              </button>
+                            </th>
+                          );
+                        })}
+                        {(
+                          [
+                            ["nps", "NPS %"],
+                            ["nps_loyalty", "Доля ПЛ %"],
+                            ["nps_response", "Проникнення %"],
+                          ] as const
+                        ).map(([colKey, colLabel]) => {
+                          const isActive = netStoreSortKey === colKey;
+                          return (
+                            <th
+                              key={colKey}
+                              className="sticky top-0 z-20 min-w-[112px] border-b-2 border-r border-border bg-muted px-2.5 py-2 text-right text-xs font-semibold leading-tight text-muted-foreground whitespace-normal last:border-r-0"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (netStoreSortKey === colKey) {
+                                    setNetStoreSortDir((d) =>
+                                      d === "asc" ? "desc" : "asc"
+                                    );
+                                  } else {
+                                    setNetStoreSortKey(colKey);
+                                    setNetStoreSortDir("desc");
+                                  }
+                                }}
+                                className={cn(
+                                  "inline-flex items-center justify-end gap-1 text-right hover:text-foreground",
+                                  isActive && "text-foreground"
+                                )}
+                              >
+                                <span>{colLabel}</span>
+                                {isActive ? (
+                                  netStoreSortDir === "asc" ? (
+                                    <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                                  )
+                                ) : (
+                                  <ArrowUpDown className="h-3 w-3 shrink-0 opacity-50" />
                                 )}
                               </button>
                             </th>
@@ -5180,7 +5369,7 @@ export function RatingsView({
                           return (
                             <th
                               key={metric.id}
-                              className="min-w-[120px] border-b border-r border-border border-r-border/70 bg-muted/60 px-3 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0"
+                              className="sticky top-0 z-20 min-w-[112px] border-b-2 border-r border-border bg-muted px-2.5 py-2 text-right text-xs font-semibold leading-tight text-muted-foreground whitespace-normal last:border-r-0"
                             >
                               <button
                                 type="button"
@@ -5197,19 +5386,19 @@ export function RatingsView({
                                   }
                                 }}
                                 className={cn(
-                                  "inline-flex items-center justify-end gap-1 hover:text-foreground",
+                                  "inline-flex items-center justify-end gap-1 text-right hover:text-foreground",
                                   isActive && "text-foreground"
                                 )}
                               >
                                 <span>{metric.name}</span>
                                 {isActive ? (
                                   netStoreSortDir === "asc" ? (
-                                    <ArrowUp className="h-3.5 w-3.5" />
+                                    <ArrowUp className="h-3.5 w-3.5 shrink-0" />
                                   ) : (
-                                    <ArrowDown className="h-3.5 w-3.5" />
+                                    <ArrowDown className="h-3.5 w-3.5 shrink-0" />
                                   )
                                 ) : (
-                                  <ArrowUpDown className="h-3 w-3 opacity-50" />
+                                  <ArrowUpDown className="h-3 w-3 shrink-0 opacity-50" />
                                 )}
                               </button>
                             </th>
@@ -5217,22 +5406,34 @@ export function RatingsView({
                         })}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/80">
-                      {networkStoreRows.map((row, idx) => {
+                    <tbody>
+                      {visibleNetworkStoreRows.map((row, idx) => {
                         const isOwnStore =
                           row.storeId !== null && row.storeId === ownStoreId;
                         return (
                           <tr
                             key={row.rowKey}
                             className={cn(
-                              "transition-colors hover:bg-accent/45",
+                              "group transition-colors hover:bg-accent/45",
                               isOwnStore && "bg-primary/8"
                             )}
                           >
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-center align-middle">
+                            <td
+                              className={cn(
+                                "sticky left-0 z-10 w-11 min-w-11 max-w-11 border-b border-r border-border/70 px-2 py-2.5 text-center align-middle group-last:border-b-0 group-hover:bg-accent",
+                                isOwnStore
+                                  ? "border-l-2 border-l-primary bg-muted"
+                                  : "bg-card"
+                              )}
+                            >
                               <RankBadge rank={idx + 1} />
                             </td>
-                            <td className="border-r border-border/70 px-3 py-2.5 align-middle">
+                            <td
+                              className={cn(
+                                "sticky left-11 z-10 border-b border-r border-border/70 px-3 py-2.5 align-middle shadow-[2px_0_4px_-2px_rgba(0,0,0,0.16)] group-last:border-b-0 group-hover:bg-accent",
+                                isOwnStore ? "bg-muted" : "bg-card"
+                              )}
+                            >
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-1.5">
@@ -5288,7 +5489,76 @@ export function RatingsView({
                                 ) : null}
                               </div>
                             </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
+                            <td
+                              className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0"
+                              title={row.overallRating.tooltipText}
+                            >
+                              {row.overallRating.score !== null ? (
+                                <div className="space-y-0.5">
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-bold tabular-nums",
+                                      row.overallRating.tone === "good" &&
+                                        "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                                      row.overallRating.tone === "warn" &&
+                                        "border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+                                      row.overallRating.tone === "bad" &&
+                                        "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                    )}
+                                  >
+                                    {formatNumericUk(row.overallRating.score)}
+                                  </span>
+                                  <div className="text-[10px] tabular-nums text-muted-foreground">
+                                    {row.overallRating.usedMetricsCount}/
+                                    {row.overallRating.totalConfiguredMetricsCount}{" "}
+                                    пок.
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">
+                                  —
+                                </span>
+                              )}
+                            </td>
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0">
+                              <PlanCompletionCell
+                                percent={
+                                  row.planSummary?.totalCompletionPercent ??
+                                  null
+                                }
+                                tone={row.planSummary?.tone ?? "none"}
+                                actualAmount={
+                                  row.planSummary?.totalActualAmount ?? null
+                                }
+                                planAmount={
+                                  row.planSummary?.totalPlanAmount ?? null
+                                }
+                              />
+                            </td>
+                            {activePlanRootCategories.map((cat) => {
+                              const catSummary =
+                                row.planSummary?.categories.find(
+                                  (c) => c.categoryId === cat.id
+                                );
+                              return (
+                                <td
+                                  key={`net-cat-${cat.id}`}
+                                  className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0"
+                                >
+                                  <PlanCompletionCell
+                                    percent={
+                                      catSummary?.completionPercent ?? null
+                                    }
+                                    tone={catSummary?.tone ?? "none"}
+                                    actualAmount={
+                                      catSummary?.actualAmount ?? null
+                                    }
+                                    planAmount={catSummary?.planAmount ?? null}
+                                  />
+                                </td>
+                              );
+                            })}
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0">
                               <NpsMetricCell
                                 percent={row.npsComputed.effectiveNpsPercent}
                                 pass={row.npsComputed.npsPass}
@@ -5299,7 +5569,7 @@ export function RatingsView({
                                 }
                               />
                             </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0">
                               <NpsMetricCell
                                 percent={
                                   row.npsComputed.effectiveLoyaltySharePercent
@@ -5315,7 +5585,7 @@ export function RatingsView({
                                 }
                               />
                             </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0 last:border-r-0">
                               <NpsMetricCell
                                 percent={
                                   row.npsComputed.effectiveResponseSharePercent
@@ -5336,28 +5606,12 @@ export function RatingsView({
                                 })()}
                               />
                             </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
-                              <PlanCompletionCell
-                                percent={
-                                  row.planSummary?.totalCompletionPercent ??
-                                  null
-                                }
-                                tone={row.planSummary?.tone ?? "none"}
-                                actualAmount={
-                                  row.planSummary?.totalActualAmount ?? null
-                                }
-                                planAmount={
-                                  row.planSummary?.totalPlanAmount ?? null
-                                }
-                                categories={row.planSummary?.categories}
-                              />
-                            </td>
                             {storeMetrics.map((metric) => {
                               const val = row.values.get(metric.id);
                               return (
                                 <td
                                   key={metric.id}
-                                  className="border-r border-border/70 px-3 py-2.5 text-right font-semibold tabular-nums last:border-r-0"
+                                  className="border-b border-r border-border/70 px-3 py-2.5 text-right font-semibold tabular-nums group-last:border-b-0 last:border-r-0"
                                 >
                                   {val
                                     ? formatRatingValue(
@@ -5411,32 +5665,32 @@ export function RatingsView({
               </p>
             ) : (
               <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm dark:shadow-black/30">
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-sm">
-                    <thead>
+                <div className="max-h-[72dvh] overflow-auto">
+                  <table className="w-full border-separate border-spacing-0 text-left text-sm">
+                    <thead className="sticky top-0 z-20">
                       <tr>
-                        <th className="w-12 border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-center text-xs font-semibold text-muted-foreground">
+                        <th className="sticky left-0 top-0 z-30 w-11 min-w-11 max-w-11 border-b-2 border-r border-border bg-muted px-2 py-2.5 text-center text-xs font-semibold text-muted-foreground">
                           #
                         </th>
-                        <th className="min-w-[180px] border-b border-r border-border border-r-border/70 bg-muted/60 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                        <th className="sticky left-11 top-0 z-30 min-w-[180px] border-b-2 border-r border-border bg-muted px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground shadow-[2px_0_4px_-2px_rgba(0,0,0,0.2)]">
                           Працівник
                         </th>
-                        <th className="min-w-[140px] border-b border-r border-border border-r-border/70 bg-muted/60 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                        <th className="sticky top-0 z-20 min-w-[140px] border-b-2 border-r border-border bg-muted px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground">
                           Магазин
                         </th>
                         {(
                           [
+                            ["plan", "План %"],
                             ["nps", "NPS %"],
                             ["nps_loyalty", "Доля ПЛ %"],
                             ["nps_response", "Відгуки %"],
-                            ["plan", "План %"],
                           ] as const
                         ).map(([colKey, colLabel]) => {
                           const isActive = netEmpSortKey === colKey;
                           return (
                             <th
                               key={colKey}
-                              className="min-w-[110px] border-b border-r border-border border-r-border/70 bg-muted/60 px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0"
+                              className="sticky top-0 z-20 min-w-[110px] border-b-2 border-r border-border bg-muted px-2.5 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0"
                             >
                               <button
                                 type="button"
@@ -5474,7 +5728,7 @@ export function RatingsView({
                           return (
                             <th
                               key={metric.id}
-                              className="min-w-[120px] border-b border-r border-border border-r-border/70 bg-muted/60 px-3 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0"
+                              className="sticky top-0 z-20 min-w-[120px] border-b-2 border-r border-border bg-muted px-3 py-2.5 text-right text-xs font-semibold text-muted-foreground last:border-r-0"
                             >
                               <button
                                 type="button"
@@ -5511,21 +5765,33 @@ export function RatingsView({
                         })}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/80">
+                    <tbody>
                       {networkEmployeeRows.map((row, idx) => {
                         const isMe = row.employeeId === currentUserId;
                         return (
                           <tr
                             key={`${row.storeId}-${row.employeeId}`}
                             className={cn(
-                              "transition-colors hover:bg-accent/45",
+                              "group transition-colors hover:bg-accent/45",
                               isMe && "bg-primary/8"
                             )}
                           >
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-center align-middle">
+                            <td
+                              className={cn(
+                                "sticky left-0 z-10 w-11 min-w-11 max-w-11 border-b border-r border-border/70 px-2 py-2.5 text-center align-middle group-last:border-b-0 group-hover:bg-accent",
+                                isMe
+                                  ? "border-l-2 border-l-primary bg-muted"
+                                  : "bg-card"
+                              )}
+                            >
                               <RankBadge rank={idx + 1} />
                             </td>
-                            <td className="border-r border-border/70 px-3 py-2.5 align-middle">
+                            <td
+                              className={cn(
+                                "sticky left-11 z-10 border-b border-r border-border/70 px-3 py-2.5 align-middle shadow-[2px_0_4px_-2px_rgba(0,0,0,0.16)] group-last:border-b-0 group-hover:bg-accent",
+                                isMe ? "bg-muted" : "bg-card"
+                              )}
+                            >
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-medium text-foreground">
                                   {row.displayName}
@@ -5545,7 +5811,7 @@ export function RatingsView({
                                 </p>
                               ) : null}
                             </td>
-                            <td className="border-r border-border/70 px-3 py-2.5 align-middle">
+                            <td className="border-b border-r border-border/70 px-3 py-2.5 align-middle group-last:border-b-0">
                               <Badge
                                 variant={
                                   row.storeId === ownStoreId
@@ -5557,34 +5823,7 @@ export function RatingsView({
                                 {row.storeName}
                               </Badge>
                             </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
-                              <NpsMetricCell
-                                percent={row.npsComputed.effectiveNpsPercent}
-                                pass={row.npsComputed.npsPass}
-                                subtitle={
-                                  row.npsComputed.totalResponses !== null
-                                    ? `${row.npsEntry?.promotersCount ?? 0} / ${row.npsEntry?.passivesCount ?? 0} / ${row.npsEntry?.detractorsCount ?? 0}`
-                                    : undefined
-                                }
-                              />
-                            </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
-                              <NpsMetricCell
-                                percent={
-                                  row.npsComputed.effectiveLoyaltySharePercent
-                                }
-                                pass={row.npsComputed.loyaltyPass}
-                              />
-                            </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle">
-                              <NpsMetricCell
-                                percent={
-                                  row.npsComputed.effectiveResponseSharePercent
-                                }
-                                pass={row.npsComputed.responsePass}
-                              />
-                            </td>
-                            <td className="border-r border-border/70 px-2.5 py-2.5 text-right align-middle last:border-r-0">
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0">
                               <PlanCompletionCell
                                 percent={
                                   row.planSummary.totalCompletionPercent
@@ -5595,12 +5834,39 @@ export function RatingsView({
                                 categories={row.planSummary.categories}
                               />
                             </td>
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0">
+                              <NpsMetricCell
+                                percent={row.npsComputed.effectiveNpsPercent}
+                                pass={row.npsComputed.npsPass}
+                                subtitle={
+                                  row.npsComputed.totalResponses !== null
+                                    ? `${row.npsEntry?.promotersCount ?? 0} / ${row.npsEntry?.passivesCount ?? 0} / ${row.npsEntry?.detractorsCount ?? 0}`
+                                    : undefined
+                                }
+                              />
+                            </td>
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0">
+                              <NpsMetricCell
+                                percent={
+                                  row.npsComputed.effectiveLoyaltySharePercent
+                                }
+                                pass={row.npsComputed.loyaltyPass}
+                              />
+                            </td>
+                            <td className="border-b border-r border-border/70 px-2.5 py-2.5 text-right align-middle group-last:border-b-0 last:border-r-0">
+                              <NpsMetricCell
+                                percent={
+                                  row.npsComputed.effectiveResponseSharePercent
+                                }
+                                pass={row.npsComputed.responsePass}
+                              />
+                            </td>
                             {employeeMetrics.map((metric) => {
                               const val = row.values.get(metric.id);
                               return (
                                 <td
                                   key={metric.id}
-                                  className="border-r border-border/70 px-3 py-2.5 text-right font-semibold tabular-nums last:border-r-0"
+                                  className="border-b border-r border-border/70 px-3 py-2.5 text-right font-semibold tabular-nums group-last:border-b-0 last:border-r-0"
                                 >
                                   {val
                                     ? formatRatingValue(
