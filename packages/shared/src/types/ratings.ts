@@ -3554,3 +3554,647 @@ export function pickCanonicalMotivationSliceDate(
   );
   return dates[0] ?? null;
 }
+
+// ============================================================================
+// Конструктор програм додаткових мотивацій (мережеві та внутрішні магазинні)
+// ============================================================================
+
+export type MotivationProgramScope = 'network' | 'store';
+
+export const MOTIVATION_PROGRAM_SCOPES: MotivationProgramScope[] = [
+  'network',
+  'store',
+];
+
+export const MOTIVATION_PROGRAM_SCOPE_LABELS: Record<
+  MotivationProgramScope,
+  string
+> = {
+  network: 'Уся мережа',
+  store: 'Конкретний магазин',
+};
+
+export type MotivationMechanicType =
+  | 'per_unit'
+  | 'metric_race'
+  | 'sales_target';
+
+export const MOTIVATION_MECHANIC_TYPES: MotivationMechanicType[] = [
+  'per_unit',
+  'metric_race',
+  'sales_target',
+];
+
+export const MOTIVATION_MECHANIC_LABELS: Record<
+  MotivationMechanicType,
+  string
+> = {
+  per_unit: 'Премія за продаж моделей / товарів',
+  metric_race: 'Конкурс / поріг за часткою чи показником',
+  sales_target: 'Ціль за продаж (штуки або сума)',
+};
+
+export const MOTIVATION_MECHANIC_DESCRIPTIONS: Record<
+  MotivationMechanicType,
+  string
+> = {
+  per_unit:
+    'Перелік моделей зі ставкою премії в грн за кожну продану штуку (напр. A series / S26 National FSM).',
+  metric_race:
+    'Автоматичний розрахунок із даних магазину (частка Послуг/Аксесуарів, план %, оборот, NPS) або ручний показник: призи за ТОП-місця чи поріг.',
+  sales_target:
+    'Фіксована премія за виконання цілі (напр. ≥ 10 шт) або ставка грн за кожну продану штуку конкретного товару/сервісу.',
+};
+
+export type MotivationTaxMode = 'net' | 'gross';
+
+export const MOTIVATION_TAX_MODES: MotivationTaxMode[] = ['net', 'gross'];
+
+export const MOTIVATION_TAX_MODE_LABELS: Record<MotivationTaxMode, string> = {
+  net: 'Після вирахування податків (чистими)',
+  gross: 'До вирахування податків (брутто)',
+};
+
+export const MOTIVATION_TAX_MODE_SHORT_LABELS: Record<
+  MotivationTaxMode,
+  string
+> = {
+  net: 'після податків',
+  gross: 'до податків',
+};
+
+export type MotivationMetricSource =
+  | 'category_share'
+  | 'plan_total'
+  | 'plan_category'
+  | 'sales_total'
+  | 'sales_category'
+  | 'nps_percent'
+  | 'loyalty_share'
+  | 'response_share'
+  | 'manual';
+
+export const MOTIVATION_METRIC_SOURCES: MotivationMetricSource[] = [
+  'category_share',
+  'plan_total',
+  'plan_category',
+  'sales_total',
+  'sales_category',
+  'nps_percent',
+  'loyalty_share',
+  'response_share',
+  'manual',
+];
+
+export const MOTIVATION_METRIC_SOURCE_LABELS: Record<
+  MotivationMetricSource,
+  string
+> = {
+  category_share: 'Частка категорії в обороті (%)',
+  plan_total: 'Загальне виконання плану (%)',
+  plan_category: 'Виконання плану по категорії (%)',
+  sales_total: 'Загальний оборот продажів (грн)',
+  sales_category: 'Продажі по категорії (грн)',
+  nps_percent: 'NPS (%)',
+  loyalty_share: 'Доля чеків із ПЛ (%)',
+  response_share: 'Проникнення відгуків (%)',
+  manual: 'Свій показник (вводиться вручну)',
+};
+
+export interface MotivationPerUnitItem {
+  key: string;
+  modelName: string;
+  bonusAmount: number;
+  note?: string;
+}
+
+export interface MotivationPerUnitConfig {
+  items: MotivationPerUnitItem[];
+}
+
+export interface MotivationMetricRacePrize {
+  place: number;
+  bonusAmount: number | null;
+  rewardText: string;
+}
+
+export interface MotivationMetricRaceConfig {
+  metricSource: MotivationMetricSource;
+  categoryId: string | null;
+  manualUnit: string;
+  winMode: 'top_places' | 'threshold';
+  thresholdValue: number | null;
+  thresholdBonusAmount: number | null;
+  thresholdRewardText: string;
+  prizes: MotivationMetricRacePrize[];
+  minQualificationText: string;
+}
+
+export interface MotivationSalesTargetConfig {
+  itemName: string;
+  unitLabel: string;
+  rewardMode: 'fixed_on_target' | 'per_unit_bonus';
+  targetValue: number;
+  bonusAmount: number;
+  rewardText: string;
+}
+
+export type MotivationProgramConfig =
+  | MotivationPerUnitConfig
+  | MotivationMetricRaceConfig
+  | MotivationSalesTargetConfig;
+
+export interface RatingMotivationProgram {
+  id: string;
+  scope: MotivationProgramScope;
+  storeId: string | null;
+  periodMonth: string; // YYYY-MM
+  startsAt: string | null; // YYYY-MM-DD
+  endsAt: string | null; // YYYY-MM-DD
+  title: string;
+  description: string;
+  mechanicType: MotivationMechanicType;
+  participantTiers: SalaryTier[];
+  taxMode: MotivationTaxMode;
+  allowEmployeeSelfEntry: boolean;
+  config: MotivationProgramConfig;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RatingMotivationProgramLog {
+  id: string;
+  programId: string;
+  storeId: string;
+  employeeId: string | null;
+  itemKey: string;
+  quantity: number;
+  note: string;
+  updatedAt: string;
+}
+
+export const DEFAULT_MOTIVATION_ITEM_KEY = '__default__';
+
+export function parseMotivationProgramConfig(
+  mechanicType: MotivationMechanicType,
+  raw: unknown
+): MotivationProgramConfig {
+  const obj =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  if (mechanicType === 'per_unit') {
+    const rawItems = Array.isArray(obj.items) ? obj.items : [];
+    const items: MotivationPerUnitItem[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < rawItems.length; i += 1) {
+      const it = rawItems[i];
+      if (!it || typeof it !== 'object' || Array.isArray(it)) continue;
+      const rec = it as Record<string, unknown>;
+      const modelName = String(rec.modelName ?? '').trim();
+      const bonus = Number(rec.bonusAmount);
+      if (!modelName || !Number.isFinite(bonus) || bonus < 0) continue;
+      const key =
+        typeof rec.key === 'string' && rec.key.trim()
+          ? rec.key.trim()
+          : `item_${i}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const note = typeof rec.note === 'string' ? rec.note.trim() : '';
+      items.push({
+        key,
+        modelName,
+        bonusAmount: Math.round(bonus * 100) / 100,
+        ...(note ? { note } : {}),
+      });
+    }
+    return { items };
+  }
+
+  if (mechanicType === 'sales_target') {
+    const rewardMode =
+      obj.rewardMode === 'per_unit_bonus'
+        ? 'per_unit_bonus'
+        : 'fixed_on_target';
+    const targetRaw = Number(obj.targetValue);
+    const bonusRaw = Number(obj.bonusAmount);
+    return {
+      itemName: String(obj.itemName ?? '').trim(),
+      unitLabel: String(obj.unitLabel ?? 'шт').trim() || 'шт',
+      rewardMode,
+      targetValue:
+        Number.isFinite(targetRaw) && targetRaw >= 0
+          ? Math.round(targetRaw * 100) / 100
+          : 0,
+      bonusAmount:
+        Number.isFinite(bonusRaw) && bonusRaw >= 0
+          ? Math.round(bonusRaw * 100) / 100
+          : 0,
+      rewardText: String(obj.rewardText ?? '').trim(),
+    };
+  }
+
+  // metric_race
+  const rawSource = String(obj.metricSource ?? 'category_share');
+  const metricSource: MotivationMetricSource =
+    MOTIVATION_METRIC_SOURCES.includes(rawSource as MotivationMetricSource)
+      ? (rawSource as MotivationMetricSource)
+      : 'category_share';
+  const winMode = obj.winMode === 'threshold' ? 'threshold' : 'top_places';
+  const rawPrizes = Array.isArray(obj.prizes) ? obj.prizes : [];
+  const prizes: MotivationMetricRacePrize[] = [];
+  for (let i = 0; i < rawPrizes.length; i += 1) {
+    const pr = rawPrizes[i];
+    if (!pr || typeof pr !== 'object' || Array.isArray(pr)) continue;
+    const rec = pr as Record<string, unknown>;
+    const placeNum = Number(rec.place);
+    const place =
+      Number.isInteger(placeNum) && placeNum >= 1 ? placeNum : i + 1;
+    const bonusVal =
+      rec.bonusAmount !== null &&
+      rec.bonusAmount !== undefined &&
+      rec.bonusAmount !== ''
+        ? Number(rec.bonusAmount)
+        : null;
+    prizes.push({
+      place,
+      bonusAmount:
+        bonusVal !== null && Number.isFinite(bonusVal) && bonusVal >= 0
+          ? Math.round(bonusVal * 100) / 100
+          : null,
+      rewardText: String(rec.rewardText ?? '').trim(),
+    });
+  }
+  prizes.sort((a, b) => a.place - b.place);
+
+  const thVal =
+    obj.thresholdValue !== null &&
+    obj.thresholdValue !== undefined &&
+    obj.thresholdValue !== ''
+      ? Number(obj.thresholdValue)
+      : null;
+  const thBonus =
+    obj.thresholdBonusAmount !== null &&
+    obj.thresholdBonusAmount !== undefined &&
+    obj.thresholdBonusAmount !== ''
+      ? Number(obj.thresholdBonusAmount)
+      : null;
+
+  return {
+    metricSource,
+    categoryId:
+      typeof obj.categoryId === 'string' && obj.categoryId.trim()
+        ? obj.categoryId.trim()
+        : null,
+    manualUnit: String(obj.manualUnit ?? '%').trim() || '%',
+    winMode,
+    thresholdValue:
+      thVal !== null && Number.isFinite(thVal)
+        ? Math.round(thVal * 100) / 100
+        : null,
+    thresholdBonusAmount:
+      thBonus !== null && Number.isFinite(thBonus) && thBonus >= 0
+        ? Math.round(thBonus * 100) / 100
+        : null,
+    thresholdRewardText: String(obj.thresholdRewardText ?? '').trim(),
+    prizes,
+    minQualificationText: String(obj.minQualificationText ?? '').trim(),
+  };
+}
+
+/**
+ * Парсить текстовий список моделей і премій (напр. скопійований із фото/чату/Excel):
+ * - `A18 LTE SM-A185 8GB/256GB Black — 126 грн`
+ * - `S948B/1TB - 1000`
+ * - `S948B/512 -1100`
+ * - `A57 5G\t252`
+ */
+export function parseMotivationPerUnitText(
+  rawText: string
+): MotivationPerUnitItem[] {
+  const lines = rawText
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n');
+  const items: MotivationPerUnitItem[] = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\u00a0/g, ' ').trim();
+    if (!line) continue;
+
+    let modelPart = '';
+    let amountPart = '';
+
+    // 1. Tab або крапка з комою (з Excel)
+    if (line.includes('\t') || line.includes(';')) {
+      const sep = line.includes('\t') ? '\t' : ';';
+      const parts = line
+        .split(sep)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length >= 2) {
+        amountPart = parts[parts.length - 1];
+        modelPart = parts.slice(0, -1).join(' ');
+      }
+    }
+
+    // 2. Тире / дефіс / двокрапка перед сумою наприкінці рядка (включно з `S948B/512 -1100`)
+    if (!modelPart) {
+      const m = line.match(
+        /^(.+?)\s*(?:[—–:]|\s-\s*)\s*(\d[\d\s.,]*)\s*(?:грн\.?|₴|uah)?\s*$/i
+      );
+      if (m) {
+        modelPart = m[1].trim();
+        amountPart = m[2].trim();
+      }
+    }
+
+    if (!modelPart || !amountPart) continue;
+
+    const cleanNumStr = amountPart
+      .replace(/\s+/g, '')
+      .replace(/грн\.?/gi, '')
+      .replace(/₴/g, '')
+      .replace(/,/g, '.');
+    const num = Number(cleanNumStr);
+    if (!Number.isFinite(num) || num <= 0) continue;
+
+    // Прибираємо випадкові провідні маркери списку (`•`, `-`, `1.`)
+    const cleanModel = modelPart
+      .replace(/^(?:[•●▪–—*-]|\d+[.)])\s+/, '')
+      .replace(/[\s—–:-]+$/, '')
+      .trim();
+    if (!cleanModel) continue;
+
+    items.push({
+      key: `item_${items.length}`,
+      modelName: cleanModel,
+      bonusAmount: Math.round(num * 100) / 100,
+    });
+  }
+
+  return items;
+}
+
+export function formatMotivationDateRange(
+  startsAt: string | null,
+  endsAt: string | null
+): string | null {
+  const fmt = (iso: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!m) return iso;
+    return `${m[3]}.${m[2]}`;
+  };
+  if (startsAt && endsAt) return `${fmt(startsAt)} – ${fmt(endsAt)}`;
+  if (startsAt) return `з ${fmt(startsAt)}`;
+  if (endsAt) return `до ${fmt(endsAt)}`;
+  return null;
+}
+
+export function computeNetBonusEstimate(
+  amount: number,
+  taxMode: MotivationTaxMode,
+  taxPercent: number
+): number {
+  if (taxMode === 'net') return Math.round(amount * 100) / 100;
+  const clampedTax = Math.min(60, Math.max(0, taxPercent || 0));
+  return Math.round(amount * (1 - clampedTax / 100) * 100) / 100;
+}
+
+export interface PerUnitParticipantBreakdownItem {
+  key: string;
+  modelName: string;
+  bonusAmount: number;
+  quantity: number;
+  subtotal: number;
+}
+
+export interface ComputedPerUnitSummary {
+  totalUnits: number;
+  totalBonus: number;
+  breakdown: PerUnitParticipantBreakdownItem[];
+}
+
+export function computePerUnitParticipantSummary(
+  config: MotivationPerUnitConfig,
+  logs: ReadonlyArray<Pick<RatingMotivationProgramLog, 'itemKey' | 'quantity'>>
+): ComputedPerUnitSummary {
+  const qtyByKey = new Map<string, number>();
+  for (const l of logs) {
+    if (l.quantity > 0) {
+      qtyByKey.set(l.itemKey, (qtyByKey.get(l.itemKey) ?? 0) + l.quantity);
+    }
+  }
+
+  let totalUnits = 0;
+  let totalBonus = 0;
+  const breakdown: PerUnitParticipantBreakdownItem[] = config.items.map(
+    (item) => {
+      const qty = qtyByKey.get(item.key) ?? 0;
+      const subtotal = Math.round(qty * item.bonusAmount * 100) / 100;
+      totalUnits += qty;
+      totalBonus += subtotal;
+      return {
+        key: item.key,
+        modelName: item.modelName,
+        bonusAmount: item.bonusAmount,
+        quantity: qty,
+        subtotal,
+      };
+    }
+  );
+
+  return {
+    totalUnits: Math.round(totalUnits * 100) / 100,
+    totalBonus: Math.round(totalBonus * 100) / 100,
+    breakdown,
+  };
+}
+
+export interface ComputedSalesTargetSummary {
+  currentValue: number;
+  targetValue: number;
+  progressPercent: number;
+  achieved: boolean;
+  remainingToTarget: number;
+  earnedBonus: number;
+}
+
+export function computeSalesTargetParticipantSummary(
+  config: MotivationSalesTargetConfig,
+  logs: ReadonlyArray<Pick<RatingMotivationProgramLog, 'itemKey' | 'quantity'>>
+): ComputedSalesTargetSummary {
+  let currentValue = 0;
+  for (const l of logs) {
+    if (l.itemKey === DEFAULT_MOTIVATION_ITEM_KEY || logs.length === 1) {
+      currentValue += Math.max(0, l.quantity);
+    }
+  }
+  currentValue = Math.round(currentValue * 100) / 100;
+
+  const targetValue = Math.max(0, config.targetValue);
+  const progressPercent =
+    targetValue > 0
+      ? Math.round((currentValue / targetValue) * 1000) / 10
+      : currentValue > 0
+        ? 100
+        : 0;
+  const achieved =
+    config.rewardMode === 'per_unit_bonus'
+      ? currentValue > 0 && (targetValue <= 0 || currentValue >= targetValue)
+      : targetValue > 0 && currentValue >= targetValue;
+  const remainingToTarget =
+    targetValue > 0
+      ? Math.max(0, Math.round((targetValue - currentValue) * 100) / 100)
+      : 0;
+
+  let earnedBonus = 0;
+  if (config.rewardMode === 'per_unit_bonus') {
+    if (targetValue <= 0 || currentValue >= targetValue) {
+      earnedBonus = Math.round(currentValue * config.bonusAmount * 100) / 100;
+    }
+  } else if (achieved) {
+    earnedBonus = Math.round(config.bonusAmount * 100) / 100;
+  }
+
+  return {
+    currentValue,
+    targetValue,
+    progressPercent,
+    achieved,
+    remainingToTarget,
+    earnedBonus,
+  };
+}
+
+export interface MetricRaceParticipantInput {
+  participantId: string; // employeeId or storeId
+  displayName: string;
+  storeName?: string;
+  tier: SalaryTier;
+  metricValue: number | null;
+}
+
+export interface MetricRaceStandingRow {
+  participantId: string;
+  displayName: string;
+  storeName?: string;
+  tier: SalaryTier;
+  metricValue: number | null;
+  rank: number | null;
+  isWinner: boolean;
+  earnedBonus: number;
+  rewardText: string;
+}
+
+export interface ComputedMetricRaceResult {
+  rows: MetricRaceStandingRow[];
+  cutoffValue: number | null;
+  totalParticipants: number;
+  unitLabel: string;
+}
+
+export function getMetricSourceUnitLabel(
+  config: MotivationMetricRaceConfig
+): string {
+  switch (config.metricSource) {
+    case 'sales_total':
+    case 'sales_category':
+      return 'грн';
+    case 'manual':
+      return config.manualUnit || '';
+    default:
+      return '%';
+  }
+}
+
+export function computeMetricRaceStandings(
+  config: MotivationMetricRaceConfig,
+  participants: ReadonlyArray<MetricRaceParticipantInput>
+): ComputedMetricRaceResult {
+  const unitLabel = getMetricSourceUnitLabel(config);
+  const sorted = [...participants].sort((a, b) => {
+    if (a.metricValue === null && b.metricValue === null) {
+      return a.displayName.localeCompare(b.displayName, 'uk');
+    }
+    if (a.metricValue === null) return 1;
+    if (b.metricValue === null) return -1;
+    if (Math.abs(b.metricValue - a.metricValue) > 1e-6) {
+      return b.metricValue - a.metricValue;
+    }
+    return a.displayName.localeCompare(b.displayName, 'uk');
+  });
+
+  const prizeByPlace = new Map<number, MotivationMetricRacePrize>();
+  for (const p of config.prizes) {
+    prizeByPlace.set(p.place, p);
+  }
+  const maxPrizePlace =
+    config.prizes.length > 0
+      ? Math.max(...config.prizes.map((p) => p.place))
+      : 0;
+
+  let currentRank = 0;
+  const rows: MetricRaceStandingRow[] = sorted.map((p) => {
+    if (p.metricValue === null) {
+      return {
+        ...p,
+        rank: null,
+        isWinner: false,
+        earnedBonus: 0,
+        rewardText: '',
+      };
+    }
+
+    currentRank += 1;
+    let isWinner = false;
+    let earnedBonus = 0;
+    let rewardText = '';
+
+    if (config.winMode === 'threshold') {
+      if (
+        config.thresholdValue !== null &&
+        p.metricValue >= config.thresholdValue
+      ) {
+        isWinner = true;
+        earnedBonus = config.thresholdBonusAmount ?? 0;
+        rewardText = config.thresholdRewardText;
+      }
+    } else {
+      const prize = prizeByPlace.get(currentRank);
+      if (prize) {
+        isWinner = true;
+        earnedBonus = prize.bonusAmount ?? 0;
+        rewardText = prize.rewardText;
+      }
+    }
+
+    return {
+      ...p,
+      rank: currentRank,
+      isWinner,
+      earnedBonus,
+      rewardText,
+    };
+  });
+
+  let cutoffValue: number | null = null;
+  if (config.winMode === 'threshold') {
+    cutoffValue = config.thresholdValue;
+  } else if (maxPrizePlace > 0) {
+    const cutoffRow =
+      rows.find((r) => r.rank === maxPrizePlace) ??
+      rows.filter((r) => r.isWinner).slice(-1)[0];
+    cutoffValue = cutoffRow?.metricValue ?? null;
+  }
+
+  return {
+    rows,
+    cutoffValue,
+    totalParticipants: rows.length,
+    unitLabel,
+  };
+}

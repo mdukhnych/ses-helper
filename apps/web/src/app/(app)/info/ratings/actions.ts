@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import {
   MOTIVATION_AUDIENCES,
   MOTIVATION_COLUMN_FORMATS,
+  MOTIVATION_MECHANIC_TYPES,
+  MOTIVATION_PROGRAM_SCOPES,
+  MOTIVATION_TAX_MODES,
   NPS_RESPONSE_SHARE_BASE_OPTIONS,
   RATING_METRIC_SCOPES,
   RATING_MOTIVATION_STATUSES,
@@ -15,11 +18,18 @@ import {
   getCalendarDaysInMonth,
   getKyivTodayIsoDate,
   normalizeNetworkNpsRowIdentity,
+  parseMotivationProgramConfig,
   parseStoreRatingsSettings,
   type Json,
   type MotivationAudience,
   type MotivationBoardColumn,
   type MotivationColumnFormat,
+  type MotivationMechanicType,
+  type MotivationPerUnitConfig,
+  type MotivationProgramConfig,
+  type MotivationProgramScope,
+  type MotivationSalesTargetConfig,
+  type MotivationTaxMode,
   type NetworkNpsRowKind,
   type NpsThresholds,
   type OverallRatingConfig,
@@ -4202,5 +4212,502 @@ export async function deleteMotivationBoardAction(
   return {
     status: "success",
     message: `Таблицю «${board.program_name} — ${board.title}» видалено.`,
+  };
+}
+
+/* ============================================================================
+ * 11. Конструктор програм мотивацій (мережеві / магазинні + самовнесення продажів)
+ * ============================================================================ */
+
+export interface MotivationProgramPayload {
+  id?: string;
+  scope: MotivationProgramScope;
+  storeId?: string | null;
+  periodMonth: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  title: string;
+  description?: string;
+  mechanicType: MotivationMechanicType;
+  participantTiers: SalaryTier[];
+  taxMode: MotivationTaxMode;
+  allowEmployeeSelfEntry?: boolean;
+  config: MotivationProgramConfig;
+  isActive?: boolean;
+}
+
+export async function saveMotivationProgramAction(
+  payload: MotivationProgramPayload
+): Promise<RatingsActionState> {
+  const user = await requireActiveUser();
+  if (user.role !== "admin" && user.role !== "store") {
+    return {
+      status: "error",
+      message: "Створювати або змінювати мотивації можуть лише адмін і магазин.",
+    };
+  }
+
+  const periodMonth = String(payload.periodMonth ?? "").trim();
+  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { status: "error", message: "Некоректний формат звітного місяця." };
+  }
+
+  const title = String(payload.title ?? "").trim().slice(0, 180);
+  if (!title) {
+    return { status: "error", message: "Вкажіть назву мотивації." };
+  }
+
+  const description = String(payload.description ?? "").trim().slice(0, 1200);
+  const mechanicType: MotivationMechanicType = MOTIVATION_MECHANIC_TYPES.includes(
+    payload.mechanicType
+  )
+    ? payload.mechanicType
+    : "per_unit";
+
+  const taxMode: MotivationTaxMode = MOTIVATION_TAX_MODES.includes(
+    payload.taxMode
+  )
+    ? payload.taxMode
+    : "net";
+
+  const rawTiers = Array.isArray(payload.participantTiers)
+    ? payload.participantTiers
+    : [];
+  const participantTiers = Array.from(
+    new Set(rawTiers.filter((t): t is SalaryTier => SALARY_TIERS.includes(t)))
+  );
+  if (participantTiers.length === 0) {
+    return {
+      status: "error",
+      message: "Оберіть хоча б одну категорію учасників (ДМ, СПК або ПК).",
+    };
+  }
+
+  let scope: MotivationProgramScope = MOTIVATION_PROGRAM_SCOPES.includes(
+    payload.scope
+  )
+    ? payload.scope
+    : "network";
+  let storeId: string | null =
+    payload.storeId && UUID_PATTERN.test(payload.storeId)
+      ? payload.storeId
+      : null;
+
+  if (user.role === "store") {
+    // Директор магазину завжди створює внутрішню мотивацію виключно свого магазину
+    scope = "store";
+    storeId = user.id;
+  } else if (scope === "network") {
+    storeId = null;
+  } else if (!storeId) {
+    return {
+      status: "error",
+      message: "Оберіть конкретний магазин для внутрішньої мотивації.",
+    };
+  }
+
+  const startsAt =
+    payload.startsAt && ISO_DATE_PATTERN.test(payload.startsAt.trim())
+      ? payload.startsAt.trim()
+      : null;
+  const endsAt =
+    payload.endsAt && ISO_DATE_PATTERN.test(payload.endsAt.trim())
+      ? payload.endsAt.trim()
+      : null;
+  if (startsAt && endsAt && endsAt < startsAt) {
+    return {
+      status: "error",
+      message: "Дата завершення мотивації не може бути раніше дати початку.",
+    };
+  }
+
+  const parsedConfig = parseMotivationProgramConfig(mechanicType, payload.config);
+
+  if (mechanicType === "per_unit") {
+    const cfg = parsedConfig as MotivationPerUnitConfig;
+    if (cfg.items.length === 0) {
+      return {
+        status: "error",
+        message: "Додайте хоча б одну модель/позицію із сумою премії.",
+      };
+    }
+  } else if (mechanicType === "sales_target") {
+    const cfg = parsedConfig as MotivationSalesTargetConfig;
+    if (!cfg.itemName) {
+      return {
+        status: "error",
+        message: "Вкажіть назву товару, сервісу або категорії для цілі.",
+      };
+    }
+  }
+
+  const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
+
+  const allowSelfEntry = payload.allowEmployeeSelfEntry !== false;
+  const isActive = payload.isActive !== false;
+
+  if (payload.id && UUID_PATTERN.test(payload.id)) {
+    const { data: existing, error: fetchErr } = await supabase
+      .from("rating_motivation_programs")
+      .select("id, scope, store_id, period_month")
+      .eq("id", payload.id)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return { status: "error", message: "Мотивацію не знайдено." };
+    }
+    if (
+      user.role === "store" &&
+      (existing.scope !== "store" || existing.store_id !== user.id)
+    ) {
+      return {
+        status: "error",
+        message: "Ви можете редагувати лише внутрішні мотивації свого магазину.",
+      };
+    }
+    const existingClosedErr = await assertPeriodMonthOpen(
+      supabase,
+      existing.period_month
+    );
+    if (existingClosedErr) return existingClosedErr;
+
+    const { error: updErr } = await supabase
+      .from("rating_motivation_programs")
+      .update({
+        scope,
+        store_id: storeId,
+        period_month: periodMonth,
+        starts_at: startsAt,
+        ends_at: endsAt,
+        title,
+        description,
+        mechanic_type: mechanicType,
+        participant_tiers: participantTiers,
+        tax_mode: taxMode,
+        allow_employee_self_entry: allowSelfEntry,
+        config: parsedConfig as unknown as NonNullable<Json>,
+        is_active: isActive,
+        updated_by: user.id,
+      })
+      .eq("id", existing.id);
+
+    if (updErr) {
+      return {
+        status: "error",
+        message: `Не вдалося оновити мотивацію: ${updErr.message}`,
+      };
+    }
+
+    revalidateRatingsPath();
+    return {
+      status: "success",
+      message: `Мотивацію «${title}» оновлено.`,
+      createdId: existing.id,
+    };
+  }
+
+  const { data: lastRow } = await supabase
+    .from("rating_motivation_programs")
+    .select("sort_order")
+    .eq("period_month", periodMonth)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const nextSortOrder = (lastRow?.sort_order ?? -1) + 1;
+
+  const { data: inserted, error: insErr } = await supabase
+    .from("rating_motivation_programs")
+    .insert({
+      scope,
+      store_id: storeId,
+      period_month: periodMonth,
+      starts_at: startsAt,
+      ends_at: endsAt,
+      title,
+      description,
+      mechanic_type: mechanicType,
+      participant_tiers: participantTiers,
+      tax_mode: taxMode,
+      allow_employee_self_entry: allowSelfEntry,
+      config: parsedConfig as unknown as NonNullable<Json>,
+      is_active: isActive,
+      sort_order: nextSortOrder,
+      created_by: user.id,
+      updated_by: user.id,
+    })
+    .select("id")
+    .single();
+
+  if (insErr || !inserted) {
+    return {
+      status: "error",
+      message: `Не вдалося створити мотивацію: ${insErr?.message ?? "невідома помилка"}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Мотивацію «${title}» створено.`,
+    createdId: inserted.id,
+  };
+}
+
+export async function deleteMotivationProgramAction(
+  programId: string
+): Promise<RatingsActionState> {
+  const user = await requireActiveUser();
+  if (user.role !== "admin" && user.role !== "store") {
+    return { status: "error", message: "Недостатньо прав для видалення." };
+  }
+  if (!UUID_PATTERN.test(programId)) {
+    return { status: "error", message: "Некоректний ідентифікатор мотивації." };
+  }
+
+  const supabase = await createClient();
+  const { data: existing, error: fetchErr } = await supabase
+    .from("rating_motivation_programs")
+    .select("id, title, scope, store_id, period_month")
+    .eq("id", programId)
+    .maybeSingle();
+
+  if (fetchErr || !existing) {
+    return { status: "error", message: "Мотивацію не знайдено." };
+  }
+  if (
+    user.role === "store" &&
+    (existing.scope !== "store" || existing.store_id !== user.id)
+  ) {
+    return {
+      status: "error",
+      message: "Ви можете видаляти лише внутрішні мотивації свого магазину.",
+    };
+  }
+
+  const closedErr = await assertPeriodMonthOpen(supabase, existing.period_month);
+  if (closedErr) return closedErr;
+
+  const { error: delErr } = await supabase
+    .from("rating_motivation_programs")
+    .delete()
+    .eq("id", existing.id);
+
+  if (delErr) {
+    return {
+      status: "error",
+      message: `Не вдалося видалити мотивацію: ${delErr.message}`,
+    };
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Мотивацію «${existing.title}» видалено.`,
+  };
+}
+
+export interface SaveMotivationLogItemInput {
+  itemKey: string;
+  quantity: number;
+  note?: string;
+}
+
+/**
+ * Зберігає продані штуки / значення по програмі конструктора для одного учасника.
+ * Дозволено:
+ * - `admin` — для будь-якого магазину/учасника;
+ * - `store` — для свого магазину та своїх працівників;
+ * - `employee` — виключно для САМОГО СЕБЕ (`employeeId === user.id`), якщо програма активна й дозволяє самовнесення.
+ */
+export async function saveMotivationProgramLogsAction(input: {
+  programId: string;
+  storeId: string;
+  employeeId: string | null;
+  items: SaveMotivationLogItemInput[];
+}): Promise<RatingsActionState> {
+  const user = await requireActiveUser();
+
+  if (!UUID_PATTERN.test(input.programId) || !UUID_PATTERN.test(input.storeId)) {
+    return { status: "error", message: "Некоректні параметри запису." };
+  }
+
+  const targetEmployeeId =
+    input.employeeId && UUID_PATTERN.test(input.employeeId)
+      ? input.employeeId
+      : null;
+
+  if (user.role === "store") {
+    if (input.storeId !== user.id) {
+      return {
+        status: "error",
+        message: "Можна вносити дані лише по своєму магазину.",
+      };
+    }
+  } else if (user.role === "employee") {
+    const ownStoreId = user.employee?.storeId ?? null;
+    if (
+      !ownStoreId ||
+      input.storeId !== ownStoreId ||
+      targetEmployeeId !== user.id
+    ) {
+      return {
+        status: "error",
+        message: "Працівник може вносити лише власні продажі.",
+      };
+    }
+  }
+
+  const supabase = await createClient();
+  const { data: program, error: progErr } = await supabase
+    .from("rating_motivation_programs")
+    .select(
+      "id, title, scope, store_id, period_month, is_active, allow_employee_self_entry"
+    )
+    .eq("id", input.programId)
+    .maybeSingle();
+
+  if (progErr || !program) {
+    return { status: "error", message: "Мотивацію не знайдено." };
+  }
+
+  const closedErr = await assertPeriodMonthOpen(supabase, program.period_month);
+  if (closedErr) return closedErr;
+
+  if (program.scope === "store" && program.store_id !== input.storeId) {
+    return {
+      status: "error",
+      message: "Ця мотивація належить іншому магазину.",
+    };
+  }
+
+  if (
+    user.role === "employee" &&
+    (!program.is_active || !program.allow_employee_self_entry)
+  ) {
+    return {
+      status: "error",
+      message: "Самовнесення для цієї мотивації вимкнено.",
+    };
+  }
+
+  // Читаємо існуючі логи цього учасника у програмі
+  let existingQuery = supabase
+    .from("rating_motivation_program_logs")
+    .select("id, item_key")
+    .eq("program_id", program.id)
+    .eq("store_id", input.storeId);
+
+  if (targetEmployeeId) {
+    existingQuery = existingQuery.eq("employee_id", targetEmployeeId);
+  } else {
+    existingQuery = existingQuery.is("employee_id", null);
+  }
+
+  const { data: existingRows, error: exErr } = await existingQuery;
+  if (exErr) {
+    return {
+      status: "error",
+      message: `Не вдалося завантажити попередні записи: ${exErr.message}`,
+    };
+  }
+
+  const existingByItemKey = new Map(
+    (existingRows ?? []).map((r) => [r.item_key, r.id])
+  );
+
+  const idsToDelete: string[] = [];
+  const toInsert: Array<{
+    program_id: string;
+    store_id: string;
+    employee_id: string | null;
+    item_key: string;
+    quantity: number;
+    note: string;
+    updated_by: string;
+  }> = [];
+  const toUpdate: Array<{ id: string; quantity: number; note: string }> = [];
+
+  for (const rawItem of input.items ?? []) {
+    const itemKey = String(rawItem.itemKey ?? "").trim().slice(0, 120);
+    if (!itemKey) continue;
+    const rawQty = Number(rawItem.quantity);
+    const quantity =
+      Number.isFinite(rawQty) && rawQty > 0
+        ? Math.round(rawQty * 100) / 100
+        : 0;
+    const note = String(rawItem.note ?? "").trim().slice(0, 300);
+
+    const existingId = existingByItemKey.get(itemKey);
+    if (quantity <= 0) {
+      if (existingId) idsToDelete.push(existingId);
+    } else if (existingId) {
+      toUpdate.push({ id: existingId, quantity, note });
+    } else {
+      toInsert.push({
+        program_id: program.id,
+        store_id: input.storeId,
+        employee_id: targetEmployeeId,
+        item_key: itemKey,
+        quantity,
+        note,
+        updated_by: user.id,
+      });
+    }
+  }
+
+  if (idsToDelete.length > 0) {
+    const { error: delErr } = await supabase
+      .from("rating_motivation_program_logs")
+      .delete()
+      .in("id", idsToDelete);
+    if (delErr) {
+      return {
+        status: "error",
+        message: `Помилка очищення нульових рядків: ${delErr.message}`,
+      };
+    }
+  }
+
+  if (toInsert.length > 0) {
+    const { error: insErr } = await supabase
+      .from("rating_motivation_program_logs")
+      .insert(toInsert);
+    if (insErr) {
+      return {
+        status: "error",
+        message: `Помилка збереження продажів: ${insErr.message}`,
+      };
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    const results = await Promise.all(
+      toUpdate.map((r) =>
+        supabase
+          .from("rating_motivation_program_logs")
+          .update({
+            quantity: r.quantity,
+            note: r.note,
+            updated_by: user.id,
+          })
+          .eq("id", r.id)
+      )
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return {
+        status: "error",
+        message: `Помилка оновлення продажів: ${failed.error.message}`,
+      };
+    }
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message: `Дані по мотивації «${program.title}» збережено.`,
   };
 }

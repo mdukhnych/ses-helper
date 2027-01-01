@@ -44,6 +44,8 @@ import {
   type RatingMotivation,
   type RatingMotivationBoard,
   type RatingMotivationEntry,
+  type RatingMotivationProgram,
+  type RatingMotivationProgramLog,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
   type RatingPlanActual,
@@ -61,6 +63,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AppSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { MotivationProgramsSection } from "./motivation-programs-section";
 import {
   NetworkMotivationsAdminBoard,
   PersonalMotivationsCards,
@@ -83,6 +86,8 @@ interface RatingsHistoryViewProps {
   motivations: RatingMotivation[];
   motivationBoards: RatingMotivationBoard[];
   motivationEntries: RatingMotivationEntry[];
+  motivationPrograms: RatingMotivationProgram[];
+  motivationProgramLogs: RatingMotivationProgramLog[];
   npsEntries: RatingNpsEntry[];
   networkNpsEntries: RatingNetworkNpsEntry[];
   planCategories: RatingPlanCategory[];
@@ -187,6 +192,8 @@ export function RatingsHistoryView({
   motivations,
   motivationBoards,
   motivationEntries,
+  motivationPrograms,
+  motivationProgramLogs,
   npsEntries,
   networkNpsEntries,
   planCategories,
@@ -1771,7 +1778,45 @@ export function RatingsHistoryView({
                 </div>
               ) : null}
 
-              {/* 4. Підсумки додаткових мотивацій (мережеві + локальні) */}
+              {/* 4. Підсумки додаткових мотивацій (конструктор + мережеві + локальні) */}
+              {activeArchiveMonth &&
+              motivationPrograms.some(
+                (p) =>
+                  p.periodMonth === activeArchiveMonth &&
+                  (p.scope === "network" ||
+                    p.storeId === archiveStoreDetail.store.id)
+              ) ? (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Програми додаткових мотивацій (архів)
+                  </p>
+                  <MotivationProgramsSection
+                    viewMode={
+                      isEmployee || effectiveScope.startsWith("employee:")
+                        ? "personal"
+                        : "store"
+                    }
+                    currentUserId={
+                      effectiveScope.startsWith("employee:")
+                        ? effectiveScope.slice(9)
+                        : currentUserId
+                    }
+                    currentUserRole={currentUserRole}
+                    ownStoreId={ownStoreId}
+                    activeStoreId={archiveStoreDetail.store.id}
+                    periodMonth={activeArchiveMonth}
+                    programs={motivationPrograms}
+                    logs={motivationProgramLogs}
+                    stores={stores}
+                    employees={employees}
+                    planCategories={planCategories}
+                    salaryTaxPercent={settings.salaryConfig.taxPercent}
+                    storeSalesDashboard={archiveStoreDetail.dashboard}
+                    readOnly
+                  />
+                </div>
+              ) : null}
+
               {archiveMotivationBoards.length > 0 ? (
                 <div className="space-y-3">
                   <p className="text-xs font-semibold text-muted-foreground">

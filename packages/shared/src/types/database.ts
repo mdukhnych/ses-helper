@@ -1098,6 +1098,164 @@ export type Database = {
           },
         ]
       }
+      rating_motivation_program_logs: {
+        Row: {
+          created_at: string
+          employee_id: string | null
+          id: string
+          item_key: string
+          note: string
+          program_id: string
+          quantity: number
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          employee_id?: string | null
+          id?: string
+          item_key?: string
+          note?: string
+          program_id: string
+          quantity?: number
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          employee_id?: string | null
+          id?: string
+          item_key?: string
+          note?: string
+          program_id?: string
+          quantity?: number
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_motivation_program_logs_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employee_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_program_logs_program_id_fkey"
+            columns: ["program_id"]
+            isOneToOne: false
+            referencedRelation: "rating_motivation_programs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_program_logs_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_program_logs_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rating_motivation_programs: {
+        Row: {
+          allow_employee_self_entry: boolean
+          config: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          description: string
+          ends_at: string | null
+          id: string
+          is_active: boolean
+          mechanic_type: string
+          participant_tiers: string[]
+          period_month: string
+          scope: string
+          sort_order: number
+          starts_at: string | null
+          store_id: string | null
+          tax_mode: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          allow_employee_self_entry?: boolean
+          config?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          mechanic_type: string
+          participant_tiers?: string[]
+          period_month: string
+          scope?: string
+          sort_order?: number
+          starts_at?: string | null
+          store_id?: string | null
+          tax_mode?: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          allow_employee_self_entry?: boolean
+          config?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          mechanic_type?: string
+          participant_tiers?: string[]
+          period_month?: string
+          scope?: string
+          sort_order?: number
+          starts_at?: string | null
+          store_id?: string | null
+          tax_mode?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rating_motivation_programs_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_programs_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "store_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "rating_motivation_programs_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rating_motivations: {
         Row: {
           comment: string

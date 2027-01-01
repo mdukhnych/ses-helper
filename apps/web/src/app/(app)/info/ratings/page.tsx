@@ -5,9 +5,13 @@ import {
   getKyivTodayIsoDate,
   parseMotivationBoardColumns,
   parseMotivationEntryCells,
+  parseMotivationProgramConfig,
   parseStorePlanCategoryShares,
   parseStoreRatingsSettings,
   type MotivationAudience,
+  type MotivationMechanicType,
+  type MotivationProgramScope,
+  type MotivationTaxMode,
   type NetworkNpsRowKind,
   type RatingEmployeePlanAllocation,
   type RatingEmployeeRef,
@@ -17,6 +21,8 @@ import {
   type RatingMotivation,
   type RatingMotivationBoard,
   type RatingMotivationEntry,
+  type RatingMotivationProgram,
+  type RatingMotivationProgramLog,
   type RatingMotivationStatus,
   type RatingNetworkNpsEntry,
   type RatingNpsEntry,
@@ -98,6 +104,8 @@ async function RatingsContent() {
     { data: motivationRows },
     { data: motivationBoardRows },
     { data: motivationEntryRows },
+    { data: motivationProgramRows },
+    { data: motivationProgramLogRows },
     { data: npsRows },
     { data: networkNpsRows },
     { data: planCategoryRows },
@@ -139,6 +147,13 @@ async function RatingsContent() {
       .from("rating_motivation_entries")
       .select("*")
       .order("sort_order", { ascending: true }),
+    supabase
+      .from("rating_motivation_programs")
+      .select("*")
+      .order("period_month", { ascending: false })
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase.from("rating_motivation_program_logs").select("*"),
     supabase.from("rating_nps_entries").select("*"),
     supabase
       .from("rating_network_nps_entries")
@@ -262,6 +277,50 @@ async function RatingsContent() {
     isWinner: row.is_winner,
     sortOrder: row.sort_order,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const motivationPrograms: RatingMotivationProgram[] = (
+    motivationProgramRows ?? []
+  ).map((row) => {
+    const mechanicType = (
+      row.mechanic_type === "metric_race" || row.mechanic_type === "sales_target"
+        ? row.mechanic_type
+        : "per_unit"
+    ) as MotivationMechanicType;
+    return {
+      id: row.id,
+      scope: (row.scope === "store" ? "store" : "network") as MotivationProgramScope,
+      storeId: row.store_id ?? null,
+      periodMonth: row.period_month,
+      startsAt: row.starts_at ?? null,
+      endsAt: row.ends_at ?? null,
+      title: row.title,
+      description: row.description ?? "",
+      mechanicType,
+      participantTiers: (Array.isArray(row.participant_tiers)
+        ? row.participant_tiers
+        : ["senior", "seller"]) as SalaryTier[],
+      taxMode: (row.tax_mode === "gross" ? "gross" : "net") as MotivationTaxMode,
+      allowEmployeeSelfEntry: row.allow_employee_self_entry ?? true,
+      config: parseMotivationProgramConfig(mechanicType, row.config),
+      isActive: row.is_active,
+      sortOrder: row.sort_order,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  });
+
+  const motivationProgramLogs: RatingMotivationProgramLog[] = (
+    motivationProgramLogRows ?? []
+  ).map((row) => ({
+    id: row.id,
+    programId: row.program_id,
+    storeId: row.store_id,
+    employeeId: row.employee_id ?? null,
+    itemKey: row.item_key,
+    quantity: Number(row.quantity) || 0,
+    note: row.note ?? "",
     updatedAt: row.updated_at,
   }));
 
@@ -687,6 +746,8 @@ async function RatingsContent() {
       motivations={motivations}
       motivationBoards={motivationBoards}
       motivationEntries={motivationEntries}
+      motivationPrograms={motivationPrograms}
+      motivationProgramLogs={motivationProgramLogs}
       npsEntries={npsEntries}
       networkNpsEntries={networkNpsEntries}
       planCategories={planCategories}
