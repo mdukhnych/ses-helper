@@ -2860,6 +2860,7 @@ export function RatingsView({
           thresholds={settings.npsThresholds}
           initialArchiveMonth={urlPointsToClosedMonth ? (urlMonth ?? null) : null}
           onOpenMonth={handleOpenMonthFromHistory}
+          onFeedback={setFeedback}
         />
       ) : isAdmin && stores.length === 0 ? (
         <section className="rounded-xl border border-dashed border-border bg-card p-12 text-center shadow-sm">

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   Archive,
   ArrowUpRight,
   Award,
@@ -11,8 +12,10 @@ import {
   Eye,
   Globe2,
   History,
+  Loader2,
   Lock,
   Store,
+  Trash2,
   TrendingDown,
   TrendingUp,
   User,
@@ -59,10 +62,25 @@ import {
   type StoreSnapshotActualsAggregate,
   type UserRole,
 } from "@ses-helper/shared";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { AppSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import {
+  deleteHistoryMonthsAction,
+  type RatingsActionState,
+} from "./actions";
 import { MotivationProgramsSection } from "./motivation-programs-section";
 import {
   NetworkMotivationsAdminBoard,
@@ -101,6 +119,7 @@ interface RatingsHistoryViewProps {
   thresholds: NpsThresholds;
   initialArchiveMonth?: string | null;
   onOpenMonth: (periodMonth: string, storeId?: string | null) => void;
+  onFeedback?: (state: RatingsActionState) => void;
 }
 
 const SHORT_UK_MONTHS = [
@@ -207,6 +226,7 @@ export function RatingsHistoryView({
   thresholds,
   initialArchiveMonth = null,
   onOpenMonth,
+  onFeedback,
 }: RatingsHistoryViewProps) {
   const isAdmin = currentUserRole === "admin";
   const isStore = currentUserRole === "store";
@@ -1158,6 +1178,139 @@ export function RatingsHistoryView({
     );
   }, [employees, archiveStoreId]);
 
+  // Усі місяці, присутні в базі історії (для адмін-очистки: по одному, за період, або все)
+  const allDeletableMonths = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const m of settings.closedMonths) set.add(m);
+    for (const s of snapshots) set.add(s.periodMonth);
+    for (const n of networkNpsEntries) set.add(n.periodMonth);
+    for (const b of motivationBoards) set.add(b.periodMonth);
+    for (const p of motivationPrograms) set.add(p.periodMonth);
+    for (const sp of storePlans) set.add(sp.periodMonth);
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [
+    settings.closedMonths,
+    snapshots,
+    networkNpsEntries,
+    motivationBoards,
+    motivationPrograms,
+    storePlans,
+  ]);
+
+  const [cleanupDialogOpen, setCleanupDialogOpen] = React.useState(false);
+  const [cleanupMode, setCleanupMode] = React.useState<
+    "single" | "range" | "all"
+  >("single");
+  const [cleanupSingleMonth, setCleanupSingleMonth] = React.useState("");
+  const [cleanupFromMonth, setCleanupFromMonth] = React.useState("");
+  const [cleanupToMonth, setCleanupToMonth] = React.useState("");
+  const [cleanupIncludeOpenCurrent, setCleanupIncludeOpenCurrent] =
+    React.useState(false);
+  const [cleanupError, setCleanupError] = React.useState<string | null>(null);
+  const [isCleaningUp, setIsCleaningUp] = React.useState(false);
+
+  const [confirmRowDeleteMonth, setConfirmRowDeleteMonth] = React.useState<
+    string | null
+  >(null);
+  const [busyRowDeleteMonth, setBusyRowDeleteMonth] = React.useState<
+    string | null
+  >(null);
+
+  const handleOpenCleanupDialog = (nextOpen: boolean) => {
+    setCleanupDialogOpen(nextOpen);
+    if (!nextOpen) return;
+    setCleanupError(null);
+    setCleanupMode("single");
+    setCleanupIncludeOpenCurrent(false);
+    const newest = allDeletableMonths[0] ?? "";
+    const oldest = allDeletableMonths[allDeletableMonths.length - 1] ?? newest;
+    setCleanupSingleMonth(newest);
+    setCleanupFromMonth(oldest);
+    setCleanupToMonth(newest);
+  };
+
+  const monthsMatchedForCleanup = React.useMemo(() => {
+    if (cleanupMode === "single") {
+      return cleanupSingleMonth && allDeletableMonths.includes(cleanupSingleMonth)
+        ? [cleanupSingleMonth]
+        : [];
+    }
+    if (cleanupMode === "range") {
+      if (!cleanupFromMonth || !cleanupToMonth) return [];
+      const from =
+        cleanupFromMonth <= cleanupToMonth ? cleanupFromMonth : cleanupToMonth;
+      const to =
+        cleanupFromMonth <= cleanupToMonth ? cleanupToMonth : cleanupFromMonth;
+      return allDeletableMonths.filter((m) => m >= from && m <= to);
+    }
+    // all
+    if (cleanupIncludeOpenCurrent) return allDeletableMonths;
+    const onlyHistory = allDeletableMonths.filter(
+      (m) => closedMonthsSet.has(m) || m < currentKyivMonth
+    );
+    return onlyHistory.length > 0 ? onlyHistory : allDeletableMonths;
+  }, [
+    cleanupMode,
+    cleanupSingleMonth,
+    cleanupFromMonth,
+    cleanupToMonth,
+    cleanupIncludeOpenCurrent,
+    allDeletableMonths,
+    closedMonthsSet,
+    currentKyivMonth,
+  ]);
+
+  const handleConfirmCleanupDialog = async () => {
+    if (monthsMatchedForCleanup.length === 0) {
+      setCleanupError("Немає місяців, що відповідають обраному фільтру.");
+      return;
+    }
+    setCleanupError(null);
+    setIsCleaningUp(true);
+    try {
+      const res = await deleteHistoryMonthsAction({
+        months: monthsMatchedForCleanup,
+      });
+      if (res.status === "error") {
+        setCleanupError(res.message);
+        return;
+      }
+      if (
+        selectedArchiveMonthState &&
+        monthsMatchedForCleanup.includes(selectedArchiveMonthState)
+      ) {
+        setSelectedArchiveMonthState(null);
+      }
+      setCleanupDialogOpen(false);
+      onFeedback?.(res);
+    } finally {
+      setIsCleaningUp(false);
+    }
+  };
+
+  const handleDeleteSingleRowMonth = async (periodMonth: string) => {
+    setBusyRowDeleteMonth(periodMonth);
+    try {
+      const res = await deleteHistoryMonthsAction({ months: [periodMonth] });
+      if (res.status === "success" && selectedArchiveMonthState === periodMonth) {
+        setSelectedArchiveMonthState(null);
+      }
+      setConfirmRowDeleteMonth(null);
+      onFeedback?.(res);
+    } finally {
+      setBusyRowDeleteMonth(null);
+    }
+  };
+
+  const cleanupMonthOptions = React.useMemo(
+    () =>
+      allDeletableMonths.map((m) => ({
+        value: m,
+        label: `${formatPeriodMonthUk(m)}${closedMonthsSet.has(m) ? " (архів)" : ""}`,
+      })),
+    [allDeletableMonths, closedMonthsSet]
+  );
+
   return (
     <div className="space-y-5">
       {/* Панель вибору об'єкта динаміки */}
@@ -1181,16 +1334,198 @@ export function RatingsHistoryView({
           </div>
         </div>
 
-        {scopeOptions.length > 1 ? (
-          <AppSelect
-            ariaLabel="Об'єкт для перегляду історії"
-            size="sm"
-            value={effectiveScope}
-            onValueChange={setSelectedScopeState}
-            className="w-full sm:w-64"
-            options={scopeOptions}
-          />
-        ) : null}
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+          {scopeOptions.length > 1 ? (
+            <AppSelect
+              ariaLabel="Об'єкт для перегляду історії"
+              size="sm"
+              value={effectiveScope}
+              onValueChange={setSelectedScopeState}
+              className="w-full sm:w-64"
+              options={scopeOptions}
+            />
+          ) : null}
+
+          {isAdmin && allDeletableMonths.length > 0 ? (
+            <Dialog
+              open={cleanupDialogOpen}
+              onOpenChange={handleOpenCleanupDialog}
+            >
+              <DialogTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="bg-card text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Очистити історію</span>
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-base">
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                    <span>Очищення історії показників</span>
+                  </DialogTitle>
+                  <DialogDescription>
+                    Видаляє зрізи, NPS, плани, факти та мотивації за обрані
+                    місяці без можливості відновлення.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-4 py-1">
+                  {cleanupError && (
+                    <Alert variant="destructive">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertDescription>{cleanupError}</AlertDescription>
+                    </Alert>
+                  )}
+
+                  {/* Режим видалення: по одному / за період / повне */}
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-1 text-xs">
+                    {(
+                      [
+                        { id: "single", label: "Один місяць" },
+                        { id: "range", label: "За період" },
+                        { id: "all", label: "Очистити все" },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setCleanupMode(tab.id);
+                          setCleanupError(null);
+                        }}
+                        className={cn(
+                          "rounded-md px-2 py-1.5 font-medium transition-colors",
+                          cleanupMode === tab.id
+                            ? "bg-card text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {cleanupMode === "single" && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Оберіть місяць</Label>
+                      <AppSelect
+                        value={cleanupSingleMonth}
+                        onValueChange={setCleanupSingleMonth}
+                        options={cleanupMonthOptions}
+                        size="sm"
+                      />
+                    </div>
+                  )}
+
+                  {cleanupMode === "range" && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">З місяця</Label>
+                        <AppSelect
+                          value={cleanupFromMonth}
+                          onValueChange={setCleanupFromMonth}
+                          options={cleanupMonthOptions}
+                          size="sm"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">По місяць</Label>
+                        <AppSelect
+                          value={cleanupToMonth}
+                          onValueChange={setCleanupToMonth}
+                          options={cleanupMonthOptions}
+                          size="sm"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {cleanupMode === "all" && (
+                    <div className="space-y-2 rounded-lg border border-border bg-muted/25 p-3 text-xs">
+                      <p className="text-muted-foreground">
+                        За замовчуванням очищуються всі закриті та минулі місяці
+                        історії.
+                      </p>
+                      <label className="flex cursor-pointer items-center gap-2 text-foreground">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 rounded border-border accent-destructive"
+                          checked={cleanupIncludeOpenCurrent}
+                          onChange={(e) =>
+                            setCleanupIncludeOpenCurrent(e.target.checked)
+                          }
+                        />
+                        <span>
+                          Включити також поточний відкритий місяць (повна очистка)
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
+                  {/* Прев'ю того, що саме буде видалено */}
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs">
+                    {monthsMatchedForCleanup.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        Немає місяців для видалення за обраним критерієм.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <p className="font-semibold text-destructive">
+                          Буде назавжди видалено місяців:{" "}
+                          {monthsMatchedForCleanup.length}
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {monthsMatchedForCleanup.map((m) => (
+                            <Badge
+                              key={m}
+                              variant="outline"
+                              className="border-destructive/35 bg-card text-[11px]"
+                            >
+                              {formatPeriodMonthUk(m)}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCleanupDialogOpen(false)}
+                    disabled={isCleaningUp}
+                  >
+                    Скасувати
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={
+                      isCleaningUp || monthsMatchedForCleanup.length === 0
+                    }
+                    onClick={() => void handleConfirmCleanupDialog()}
+                  >
+                    {isCleaningUp ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                    <span>
+                      Видалити ({monthsMatchedForCleanup.length} міс.)
+                    </span>
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          ) : null}
+        </div>
       </section>
 
       {historyPoints.length === 0 ? (
@@ -1458,6 +1793,11 @@ export function RatingsHistoryView({
                           </span>
                         </th>
                       ) : null}
+                      {isAdmin ? (
+                        <th className="w-24 border-b border-l border-border bg-muted/60 px-2 py-2.5 text-center text-xs font-semibold text-muted-foreground">
+                          Дії
+                        </th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/80">
@@ -1650,6 +1990,56 @@ export function RatingsHistoryView({
                                 </span>
                               ) : (
                                 <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          ) : null}
+                          {isAdmin ? (
+                            <td className="border-l border-border/70 px-2 py-2 text-center whitespace-nowrap">
+                              {confirmRowDeleteMonth === pt.periodMonth ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="destructive"
+                                    className="h-6 px-2 text-[11px]"
+                                    disabled={busyRowDeleteMonth === pt.periodMonth}
+                                    onClick={() =>
+                                      void handleDeleteSingleRowMonth(
+                                        pt.periodMonth
+                                      )
+                                    }
+                                  >
+                                    {busyRowDeleteMonth === pt.periodMonth ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      "Так"
+                                    )}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-6 px-1.5 text-[11px]"
+                                    disabled={busyRowDeleteMonth === pt.periodMonth}
+                                    onClick={() => setConfirmRowDeleteMonth(null)}
+                                  >
+                                    Ні
+                                  </Button>
+                                </div>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                  onClick={() =>
+                                    setConfirmRowDeleteMonth(pt.periodMonth)
+                                  }
+                                  title={`Видалити місяць «${formatPeriodMonthUk(pt.periodMonth)}» з історії`}
+                                  aria-label={`Видалити місяць ${formatPeriodMonthUk(pt.periodMonth)}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
                               )}
                             </td>
                           ) : null}

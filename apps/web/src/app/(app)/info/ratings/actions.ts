@@ -4711,3 +4711,114 @@ export async function saveMotivationProgramLogsAction(input: {
     message: `Дані по мотивації «${program.title}» збережено.`,
   };
 }
+
+/**
+ * Повністю видаляє обрані місяці з історії рейтингів (тільки `admin`):
+ * зрізи KPI/NPS/фактів, мережевий NPS, дошки та програми мотивацій, плани, частки,
+ * розподіл по працівниках і згадку про місяць у `closedMonths`.
+ */
+export async function deleteHistoryMonthsAction(input: {
+  months: string[];
+}): Promise<RatingsActionState> {
+  const admin = await requireAdmin();
+
+  const cleanMonths = Array.from(
+    new Set(
+      (input.months ?? [])
+        .map((m) => String(m ?? "").trim())
+        .filter((m) => PERIOD_MONTH_PATTERN.test(m))
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
+  if (cleanMonths.length === 0) {
+    return {
+      status: "error",
+      message: "Не обрано жодного коректного місяця для видалення.",
+    };
+  }
+
+  const supabase = await createClient();
+
+  const results = await Promise.all([
+    supabase
+      .from("rating_snapshots")
+      .delete()
+      .in("period_month", cleanMonths),
+    supabase
+      .from("rating_network_nps_entries")
+      .delete()
+      .in("period_month", cleanMonths),
+    supabase
+      .from("rating_motivation_boards")
+      .delete()
+      .in("period_month", cleanMonths),
+    supabase
+      .from("rating_motivation_programs")
+      .delete()
+      .in("period_month", cleanMonths),
+    supabase
+      .from("rating_store_plans")
+      .delete()
+      .in("period_month", cleanMonths),
+    supabase
+      .from("rating_employee_plan_allocations")
+      .delete()
+      .in("period_month", cleanMonths),
+    supabase
+      .from("rating_monthly_plan_shares")
+      .delete()
+      .in("period_month", cleanMonths),
+  ]);
+
+  const failed = results.find((r) => r.error);
+  if (failed?.error) {
+    return {
+      status: "error",
+      message: `Не вдалося очистити дані історії: ${failed.error.message}`,
+    };
+  }
+
+  // Прибираємо видалені місяці з `closedMonths`
+  const { data: settingsRow } = await supabase
+    .from("app_page_settings")
+    .select("settings")
+    .eq("page_key", "store_ratings")
+    .maybeSingle();
+
+  const currentSettings = parseStoreRatingsSettings(settingsRow?.settings);
+  const removedSet = new Set(cleanMonths);
+  const nextClosedMonths = currentSettings.closedMonths.filter(
+    (m) => !removedSet.has(m)
+  );
+
+  if (nextClosedMonths.length !== currentSettings.closedMonths.length) {
+    const { error: settingsErr } = await supabase
+      .from("app_page_settings")
+      .upsert(
+        {
+          page_key: "store_ratings",
+          settings: serializeStoreRatingsSettings({
+            ...currentSettings,
+            closedMonths: nextClosedMonths,
+          }),
+          updated_by: admin.id,
+        },
+        { onConflict: "page_key" }
+      );
+    if (settingsErr) {
+      return {
+        status: "error",
+        message: `Дані видалено, але не вдалося оновити список закритих місяців: ${settingsErr.message}`,
+      };
+    }
+  }
+
+  revalidateRatingsPath();
+  return {
+    status: "success",
+    message:
+      cleanMonths.length === 1
+        ? `Місяць «${formatPeriodMonthUk(cleanMonths[0])}» повністю видалено з історії.`
+        : `Очищено місяців в історії: ${cleanMonths.length}.`,
+  };
+}
