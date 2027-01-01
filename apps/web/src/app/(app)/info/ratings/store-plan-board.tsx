@@ -2,9 +2,8 @@
 
 import * as React from "react";
 import {
+  Archive,
   CalendarDays,
-  Check,
-  Loader2,
   Layers,
   Table2,
   Target,
@@ -13,36 +12,31 @@ import {
 } from "lucide-react";
 import {
   SALARY_TIER_SHORT_LABELS,
+  formatDateUk,
   formatNumericUk,
   formatRatingValue,
   formatUahAmount,
+  isTrackedActualShareCategory,
   type ComputedSalesPlanSummary,
   type ComputedStoreSalesDashboard,
   type PlanCompletionTone,
   type UserRole,
 } from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import {
-  updateSnapshotWorkedDaysAction,
-  type RatingsActionState,
-} from "./actions";
 import { PlanSummaryBlock } from "./plan-summary-block";
 
 interface StorePlanBoardProps {
   dashboard: ComputedStoreSalesDashboard;
   summary: ComputedSalesPlanSummary;
   previousSummary?: ComputedSalesPlanSummary;
-  snapshotId: string;
   currentUserId: string;
   currentUserRole: UserRole;
-  canEditStoreData: boolean;
   canSeeColleagues: boolean;
+  todayIsoDate?: string;
+  isArchived?: boolean;
   isCustomShares?: boolean;
   planNotes?: string;
-  onFeedback: (state: RatingsActionState) => void;
 }
 
 function pctToneClass(tone: PlanCompletionTone): string {
@@ -77,25 +71,24 @@ export function StorePlanBoard({
   dashboard,
   summary,
   previousSummary,
-  snapshotId,
   currentUserId,
   currentUserRole,
-  canEditStoreData,
   canSeeColleagues,
+  todayIsoDate,
+  isArchived = false,
   isCustomShares = false,
   planNotes,
-  onFeedback,
 }: StorePlanBoardProps) {
   const [boardTab, setBoardTab] = React.useState<"execution" | "channels">(
     "execution"
   );
-  const [workedDaysDraft, setWorkedDaysDraft] = React.useState<string | null>(
-    null
-  );
-  const [isSavingDays, setIsSavingDays] = React.useState(false);
 
+  // Коли адмін дозволив бачити колег (і працівник у повному режимі), показуємо повну таблицю магазину 1-в-1 як у робочому Excel;
+  // коли видимість колег вимкнена — працівник бачить лише власну ЗП.
   const canSeeAllSalaries =
-    currentUserRole === "admin" || currentUserRole === "store";
+    currentUserRole === "admin" ||
+    currentUserRole === "store" ||
+    canSeeColleagues;
 
   const visibleEmployeeRows = React.useMemo(() => {
     if (canSeeColleagues) return dashboard.employeeRows;
@@ -106,47 +99,44 @@ export function StorePlanBoard({
     canSeeAllSalaries ||
     visibleEmployeeRows.some((r) => r.employeeId === currentUserId);
 
-  const displayedWorkedDays =
-    workedDaysDraft ?? String(dashboard.workedDays);
-
-  const handleSaveWorkedDays = async () => {
-    if (workedDaysDraft === null || isSavingDays) return;
-    const trimmed = workedDaysDraft.trim();
-    const nextVal = trimmed === "" ? null : Number(trimmed);
-    if (
-      nextVal !== null &&
-      (!Number.isFinite(nextVal) ||
-        nextVal < 1 ||
-        nextVal > dashboard.daysInMonth)
-    ) {
-      onFeedback({
-        status: "error",
-        message: `Вкажіть відпрацьовані дні від 1 до ${dashboard.daysInMonth}.`,
-      });
-      return;
-    }
-
-    setIsSavingDays(true);
-    try {
-      const res = await updateSnapshotWorkedDaysAction(snapshotId, nextVal);
-      if (res.status === "success") {
-        setWorkedDaysDraft(null);
-      }
-      onFeedback(res);
-    } finally {
-      setIsSavingDays(false);
-    }
-  };
-
-  const hasWorkedDaysChange =
-    workedDaysDraft !== null &&
-    workedDaysDraft.trim() !== String(dashboard.workedDays);
-
   const cats = dashboard.activeCategories;
+  const factCats = dashboard.factCategories;
+  const includedSubsByRootId = React.useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const c of dashboard.storeRow.categories) {
+      if (c.includedSubcategoryNames.length > 0) {
+        map.set(c.categoryId, c.includedSubcategoryNames);
+      }
+    }
+    return map;
+  }, [dashboard.storeRow.categories]);
+  const rootNameById = React.useMemo(
+    () => new Map(cats.map((c) => [c.id, c.name])),
+    [cats]
+  );
+  // Факт частку (%) показуємо лише для «Аксесуари» та «Послуги» (як у робочому Excel)
+  const trackedShareStoreCats = React.useMemo(
+    () =>
+      dashboard.storeRow.categories.filter((c) =>
+        isTrackedActualShareCategory(c.name)
+      ),
+    [dashboard.storeRow.categories]
+  );
+  const trackedShareCatIds = React.useMemo(
+    () => new Set(trackedShareStoreCats.map((c) => c.categoryId)),
+    [trackedShareStoreCats]
+  );
+  const dailyGridClass =
+    dashboard.dailyTargets.length >= 5
+      ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5"
+      : "grid-cols-2 sm:grid-cols-4";
+  const formattedMorningDate = todayIsoDate
+    ? formatDateUk(todayIsoDate)
+    : null;
 
   return (
     <div className="space-y-4">
-      {/* 1. Панель календарних днів + Денний план (100% і 110%) */}
+      {/* 1. Панель автоматичних календарних днів + Денний план (100% і 110%) */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/20 px-3 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -158,46 +148,17 @@ export function StorePlanBoard({
               </strong>
             </span>
 
-            <div className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
               <span>Відпрацьовано днів:</span>
-              {canEditStoreData ? (
-                <div className="inline-flex items-center gap-1">
-                  <Input
-                    aria-label="Кількість відпрацьованих днів у місяці"
-                    inputMode="numeric"
-                    value={displayedWorkedDays}
-                    onChange={(e) => setWorkedDaysDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && hasWorkedDaysChange) {
-                        e.preventDefault();
-                        void handleSaveWorkedDays();
-                      }
-                    }}
-                    className="h-6 w-14 px-1.5 text-center text-xs font-semibold tabular-nums"
-                  />
-                  {hasWorkedDaysChange ? (
-                    <Button
-                      type="button"
-                      size="icon"
-                      className="h-6 w-6"
-                      disabled={isSavingDays}
-                      onClick={() => void handleSaveWorkedDays()}
-                      title="Зберегти відпрацьовані дні"
-                    >
-                      {isSavingDays ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Check className="h-3 w-3" />
-                      )}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : (
-                <strong className="font-semibold tabular-nums text-foreground">
-                  {dashboard.workedDays}
-                </strong>
-              )}
-            </div>
+              <strong className="font-semibold tabular-nums text-foreground">
+                {dashboard.workedDays}
+              </strong>
+              {!isArchived && formattedMorningDate ? (
+                <span className="text-[11px] text-muted-foreground/80">
+                  (на ранок {formattedMorningDate})
+                </span>
+              ) : null}
+            </span>
 
             <span className="text-muted-foreground">
               Залишилось:{" "}
@@ -207,22 +168,33 @@ export function StorePlanBoard({
             </span>
           </div>
 
-          {dashboard.actualsSource === "employees_sum" ? (
-            <Badge
-              variant="outline"
-              className="border-emerald-500/35 bg-emerald-500/8 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
-            >
-              Факт магазину: сума продавців (УТ + Бопіс)
-            </Badge>
-          ) : dashboard.actualsSource === "mixed" ? (
-            <Badge variant="outline" className="text-[10px] font-normal">
-              Змішаний факт (магазин + продавці)
-            </Badge>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isArchived ? (
+              <Badge
+                variant="outline"
+                className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] font-medium text-amber-800 dark:text-amber-300"
+              >
+                <Archive className="h-3 w-3" />
+                <span>Архів · місяць закрито</span>
+              </Badge>
+            ) : null}
+            {dashboard.actualsSource === "employees_sum" ? (
+              <Badge
+                variant="outline"
+                className="border-emerald-500/35 bg-emerald-500/8 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+              >
+                Факт магазину: сума продавців (УТ + Бопіс)
+              </Badge>
+            ) : dashboard.actualsSource === "mixed" ? (
+              <Badge variant="outline" className="text-[10px] font-normal">
+                Змішаний факт (магазин + продавці)
+              </Badge>
+            ) : null}
+          </div>
         </div>
 
-        {/* План на день до 100% і до 110% */}
-        {dashboard.storeRow.totalPlanAmount !== null ? (
+        {/* План на день до 100% і до 110% (лише для відкритого місяця) */}
+        {!isArchived && dashboard.storeRow.totalPlanAmount !== null ? (
           <div className="grid gap-2.5 lg:grid-cols-2">
             {/* До 100% */}
             <div className="rounded-xl border border-sky-500/30 bg-sky-500/[0.04] p-3 dark:bg-sky-500/[0.07]">
@@ -241,7 +213,7 @@ export function StorePlanBoard({
                   </span>
                 ) : null}
               </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className={cn("grid gap-1.5", dailyGridClass)}>
                 {dashboard.dailyTargets.map((item) => (
                   <div
                     key={item.key}
@@ -275,7 +247,7 @@ export function StorePlanBoard({
                   макс. коеф. бонусу
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className={cn("grid gap-1.5", dailyGridClass)}>
                 {dashboard.dailyTargets.map((item) => (
                   <div
                     key={item.key}
@@ -425,57 +397,75 @@ export function StorePlanBoard({
                     {/* Підзаголовки колонок */}
                     <tr>
                       {/* План */}
-                      <th className="min-w-[88px] border-b border-r border-border/80 bg-sky-500/[0.06] px-2 py-1.5 text-right font-semibold text-muted-foreground">
+                      <th className="min-w-[82px] border-b border-r border-border/80 bg-sky-500/[0.06] px-2 py-1.5 text-right font-semibold leading-tight text-muted-foreground whitespace-normal">
                         Оборот
                       </th>
-                      {cats.map((c) => (
-                        <th
-                          key={`hp-${c.id}`}
-                          className="min-w-[82px] border-b border-r border-border/80 bg-sky-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground"
-                        >
-                          <span className="block truncate" title={c.name}>
-                            {c.name}
-                          </span>
-                        </th>
-                      ))}
+                      {cats.map((c) => {
+                        const subs = includedSubsByRootId.get(c.id);
+                        return (
+                          <th
+                            key={`hp-${c.id}`}
+                            className="min-w-[74px] max-w-[96px] border-b border-r border-border/80 bg-sky-500/[0.06] px-1.5 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal"
+                            title={
+                              subs && subs.length > 0
+                                ? `${c.name} (включає: ${subs.join(", ")})`
+                                : c.name
+                            }
+                          >
+                            <span className="block break-words">{c.name}</span>
+                          </th>
+                        );
+                      })}
 
                       {/* Факт % */}
-                      <th className="min-w-[66px] border-b border-r border-border/80 bg-amber-500/[0.06] px-2 py-1.5 text-right font-semibold text-muted-foreground">
+                      <th className="min-w-[62px] border-b border-r border-border/80 bg-amber-500/[0.06] px-1.5 py-1.5 text-right font-semibold leading-tight text-muted-foreground whitespace-normal">
                         Оборот
                       </th>
-                      {cats.map((c) => (
-                        <th
-                          key={`hf-${c.id}`}
-                          className="min-w-[64px] border-b border-r border-border/80 bg-amber-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground"
-                        >
-                          <span className="block truncate" title={c.name}>
-                            {c.name}
-                          </span>
-                        </th>
-                      ))}
+                      {cats.map((c) => {
+                        const subs = includedSubsByRootId.get(c.id);
+                        return (
+                          <th
+                            key={`hf-${c.id}`}
+                            className="min-w-[62px] max-w-[88px] border-b border-r border-border/80 bg-amber-500/[0.06] px-1.5 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal"
+                            title={
+                              subs && subs.length > 0
+                                ? `${c.name} (включає: ${subs.join(", ")})`
+                                : c.name
+                            }
+                          >
+                            <span className="block break-words">{c.name}</span>
+                          </th>
+                        );
+                      })}
 
                       {/* Прогноз % */}
-                      <th className="min-w-[66px] border-b border-r border-border/80 bg-violet-500/[0.06] px-2 py-1.5 text-right font-semibold text-muted-foreground">
+                      <th className="min-w-[62px] border-b border-r border-border/80 bg-violet-500/[0.06] px-1.5 py-1.5 text-right font-semibold leading-tight text-muted-foreground whitespace-normal">
                         Оборот
                       </th>
-                      {cats.map((c) => (
-                        <th
-                          key={`hpr-${c.id}`}
-                          className="min-w-[64px] border-b border-r border-border/80 bg-violet-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground last:border-r-0"
-                        >
-                          <span className="block truncate" title={c.name}>
-                            {c.name}
-                          </span>
-                        </th>
-                      ))}
+                      {cats.map((c) => {
+                        const subs = includedSubsByRootId.get(c.id);
+                        return (
+                          <th
+                            key={`hpr-${c.id}`}
+                            className="min-w-[62px] max-w-[88px] border-b border-r border-border/80 bg-violet-500/[0.06] px-1.5 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal last:border-r-0"
+                            title={
+                              subs && subs.length > 0
+                                ? `${c.name} (включає: ${subs.join(", ")})`
+                                : c.name
+                            }
+                          >
+                            <span className="block break-words">{c.name}</span>
+                          </th>
+                        );
+                      })}
 
                       {/* ЗП */}
                       {showSalaryCols ? (
                         <>
-                          <th className="min-w-[78px] border-b border-r border-border/80 bg-emerald-500/[0.08] px-2 py-1.5 text-right font-semibold text-emerald-800 dark:text-emerald-300">
+                          <th className="min-w-[74px] max-w-[88px] border-b border-r border-border/80 bg-emerald-500/[0.08] px-1.5 py-1.5 text-right font-semibold leading-tight text-emerald-800 whitespace-normal dark:text-emerald-300">
                             Факт ЗП
                           </th>
-                          <th className="min-w-[82px] border-b border-border bg-emerald-500/[0.08] px-2 py-1.5 text-right font-semibold text-emerald-800 dark:text-emerald-300">
+                          <th className="min-w-[76px] max-w-[92px] border-b border-border bg-emerald-500/[0.08] px-1.5 py-1.5 text-right font-semibold leading-tight text-emerald-800 whitespace-normal dark:text-emerald-300">
                             Прогноз ЗП
                           </th>
                         </>
@@ -724,67 +714,81 @@ export function StorePlanBoard({
                         Продавець
                       </th>
                       <th
-                        colSpan={1 + cats.length}
+                        colSpan={1 + factCats.length}
                         className="border-b border-r border-border bg-violet-500/12 px-2 py-1.5 text-center font-semibold text-violet-900 dark:bg-violet-500/15 dark:text-violet-200"
                       >
                         Факт разом (УТ + Бопіс), грн
                       </th>
+                      {trackedShareStoreCats.length > 0 ? (
+                        <th
+                          colSpan={trackedShareStoreCats.length}
+                          className="border-b border-r border-border bg-sky-500/12 px-2 py-1.5 text-center font-semibold text-sky-900 dark:bg-sky-500/15 dark:text-sky-200"
+                        >
+                          Факт частка, %
+                        </th>
+                      ) : null}
                       <th
-                        colSpan={cats.length}
-                        className="border-b border-r border-border bg-sky-500/12 px-2 py-1.5 text-center font-semibold text-sky-900 dark:bg-sky-500/15 dark:text-sky-200"
-                      >
-                        Факт частка, %
-                      </th>
-                      <th
-                        colSpan={cats.length}
+                        colSpan={factCats.length}
                         className="border-b border-r border-border bg-emerald-500/12 px-2 py-1.5 text-center font-semibold text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200"
                       >
                         Факт УТ, грн
                       </th>
                       <th
-                        colSpan={cats.length}
+                        colSpan={factCats.length}
                         className="border-b border-border bg-amber-500/12 px-2 py-1.5 text-center font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"
                       >
                         Факт Бопіс, грн
                       </th>
                     </tr>
                     <tr>
-                      <th className="min-w-[88px] border-b border-r border-border/80 bg-violet-500/[0.06] px-2 py-1.5 text-right font-semibold text-muted-foreground">
+                      <th className="min-w-[82px] border-b border-r border-border/80 bg-violet-500/[0.06] px-2 py-1.5 text-right font-semibold leading-tight text-muted-foreground whitespace-normal">
                         Оборот
                       </th>
-                      {cats.map((c) => (
-                        <th
-                          key={`ct-${c.id}`}
-                          className="min-w-[82px] border-b border-r border-border/80 bg-violet-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground"
-                        >
-                          {c.name}
-                        </th>
-                      ))}
-                      {dashboard.storeRow.categories.map((c) => (
+                      {factCats.map((c) => {
+                        const parentName = c.parentCategoryId
+                          ? rootNameById.get(c.parentCategoryId)
+                          : null;
+                        return (
+                          <th
+                            key={`ct-${c.id}`}
+                            className="min-w-[74px] max-w-[96px] border-b border-r border-border/80 bg-violet-500/[0.06] px-1.5 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal"
+                            title={
+                              parentName
+                                ? `${c.name} (сумується в план «${parentName}»)`
+                                : c.name
+                            }
+                          >
+                            <span className="block break-words">{c.name}</span>
+                          </th>
+                        );
+                      })}
+                      {trackedShareStoreCats.map((c) => (
                         <th
                           key={`cs-${c.categoryId}`}
-                          className="min-w-[76px] border-b border-r border-border/80 bg-sky-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground"
+                          className="min-w-[72px] max-w-[92px] border-b border-r border-border/80 bg-sky-500/[0.06] px-1.5 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal"
                         >
-                          <div>{c.name}</div>
-                          <div className="text-[10px] font-normal tabular-nums opacity-80">
+                          <div className="break-words">{c.name}</div>
+                          <div className="mt-0.5 text-[10px] font-normal tabular-nums opacity-80">
                             план {formatRatingValue(c.sharePercent, "%")}
                           </div>
                         </th>
                       ))}
-                      {cats.map((c) => (
+                      {factCats.map((c) => (
                         <th
                           key={`cu-${c.id}`}
-                          className="min-w-[82px] border-b border-r border-border/80 bg-emerald-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground"
+                          className="min-w-[74px] max-w-[96px] border-b border-r border-border/80 bg-emerald-500/[0.06] px-1.5 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal"
+                          title={c.name}
                         >
-                          {c.name}
+                          <span className="block break-words">{c.name}</span>
                         </th>
                       ))}
-                      {cats.map((c) => (
+                      {factCats.map((c) => (
                         <th
                           key={`cb-${c.id}`}
-                          className="min-w-[82px] border-b border-r border-border/80 bg-amber-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground last:border-r-0"
+                          className="min-w-[74px] max-w-[96px] border-b border-r border-border/80 bg-amber-500/[0.06] px-1.5 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal last:border-r-0"
+                          title={c.name}
                         >
-                          {c.name}
+                          <span className="block break-words">{c.name}</span>
                         </th>
                       ))}
                     </tr>
@@ -814,7 +818,7 @@ export function StorePlanBoard({
                               ? formatCompactMoney(row.totalActualAmount)
                               : "—"}
                           </td>
-                          {row.categories.map((cat) => (
+                          {row.factCategories.map((cat) => (
                             <td
                               key={`rt-${cat.categoryId}`}
                               className="border-r border-border/60 px-2 py-2 text-right tabular-nums text-foreground"
@@ -824,22 +828,32 @@ export function StorePlanBoard({
                                 : "—"}
                             </td>
                           ))}
-                          {row.categories.map((cat) => (
-                            <td
-                              key={`rs-${cat.categoryId}`}
-                              className={cn(
-                                "border-r border-border/60 px-2 py-2 text-right tabular-nums",
-                                cat.actualShareTone !== "none"
-                                  ? cn("font-semibold", pctToneClass(cat.actualShareTone))
-                                  : "text-muted-foreground"
-                              )}
-                            >
-                              {cat.actualSharePercent !== null
-                                ? formatRatingValue(cat.actualSharePercent, "%")
-                                : "—"}
-                            </td>
-                          ))}
-                          {row.categories.map((cat) => (
+                          {row.categories
+                            .filter((cat) =>
+                              trackedShareCatIds.has(cat.categoryId)
+                            )
+                            .map((cat) => (
+                              <td
+                                key={`rs-${cat.categoryId}`}
+                                className={cn(
+                                  "border-r border-border/60 px-2 py-2 text-right tabular-nums",
+                                  cat.actualShareTone !== "none"
+                                    ? cn(
+                                        "font-semibold",
+                                        pctToneClass(cat.actualShareTone)
+                                      )
+                                    : "text-muted-foreground"
+                                )}
+                              >
+                                {cat.actualSharePercent !== null
+                                  ? formatRatingValue(
+                                      cat.actualSharePercent,
+                                      "%"
+                                    )
+                                  : "—"}
+                              </td>
+                            ))}
+                          {row.factCategories.map((cat) => (
                             <td
                               key={`ru-${cat.categoryId}`}
                               className="border-r border-border/60 px-2 py-2 text-right tabular-nums text-foreground"
@@ -849,7 +863,7 @@ export function StorePlanBoard({
                                 : "—"}
                             </td>
                           ))}
-                          {row.categories.map((cat) => (
+                          {row.factCategories.map((cat) => (
                             <td
                               key={`rb-${cat.categoryId}`}
                               className="border-r border-border/60 px-2 py-2 text-right tabular-nums text-foreground last:border-r-0"
@@ -875,7 +889,7 @@ export function StorePlanBoard({
                             )
                           : "—"}
                       </td>
-                      {dashboard.storeRow.categories.map((cat) => (
+                      {dashboard.storeRow.factCategories.map((cat) => (
                         <td
                           key={`st-${cat.categoryId}`}
                           className="border-r border-border/60 px-2 py-2.5 text-right tabular-nums text-foreground"
@@ -885,7 +899,7 @@ export function StorePlanBoard({
                             : "—"}
                         </td>
                       ))}
-                      {dashboard.storeRow.categories.map((cat) => (
+                      {trackedShareStoreCats.map((cat) => (
                         <td
                           key={`ss-${cat.categoryId}`}
                           className={cn(
@@ -900,7 +914,7 @@ export function StorePlanBoard({
                             : "—"}
                         </td>
                       ))}
-                      {dashboard.storeRow.categories.map((cat) => (
+                      {dashboard.storeRow.factCategories.map((cat) => (
                         <td
                           key={`su-${cat.categoryId}`}
                           className="border-r border-border/60 px-2 py-2.5 text-right tabular-nums text-foreground"
@@ -910,7 +924,7 @@ export function StorePlanBoard({
                             : "—"}
                         </td>
                       ))}
-                      {dashboard.storeRow.categories.map((cat) => (
+                      {dashboard.storeRow.factCategories.map((cat) => (
                         <td
                           key={`sb-${cat.categoryId}`}
                           className="border-r border-border/60 px-2 py-2.5 text-right tabular-nums text-foreground last:border-r-0"

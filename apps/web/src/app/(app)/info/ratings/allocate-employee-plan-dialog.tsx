@@ -11,6 +11,8 @@ import {
   formatPeriodMonthUk,
   formatRatingValue,
   formatUahAmount,
+  getActivePlanRootCategories,
+  getOrderedFactCategories,
   inferSalaryTierFromPosition,
   resolveStoreCategoryShares,
   type RatingEmployeePlanAllocation,
@@ -110,13 +112,20 @@ export function AllocateEmployeePlanDialog({
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
+  // Планові (кореневі) категорії — для вкладки розподілу плану
   const activeCategories = React.useMemo(
-    () =>
-      planCategories
-        .filter((c) => c.isActive)
-        .sort(
-          (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "uk")
-        ),
+    () => getActivePlanRootCategories(planCategories),
+    [planCategories]
+  );
+
+  // Усі активні факт-категорії (включно з підкатегоріями оплати на кшталт «Смартфони преміум»)
+  const factCategories = React.useMemo(
+    () => getOrderedFactCategories(planCategories),
+    [planCategories]
+  );
+
+  const categoryNameById = React.useMemo(
+    () => new Map(planCategories.map((c) => [c.id, c.name])),
     [planCategories]
   );
 
@@ -236,7 +245,7 @@ export function AllocateEmployeePlanDialog({
 
     for (const emp of storeEmployees) {
       const empMap = actualDrafts[emp.id] ?? {};
-      for (const cat of activeCategories) {
+      for (const cat of factCategories) {
         const ch = empMap[cat.id];
         const ut = parseNonNegNumber(ch?.ut ?? "") ?? 0;
         const bopis = parseNonNegNumber(ch?.bopis ?? "") ?? 0;
@@ -254,7 +263,7 @@ export function AllocateEmployeePlanDialog({
         : null;
 
     return { utByCat, bopisByCat, totalUt, totalBopis, total, storePct };
-  }, [storeEmployees, actualDrafts, activeCategories, storeTotalPlan]);
+  }, [storeEmployees, actualDrafts, factCategories, storeTotalPlan]);
 
   const handleSetAllDays = (daysValue: string) => {
     setAllocDrafts((prev) => {
@@ -321,7 +330,7 @@ export function AllocateEmployeePlanDialog({
 
       for (const emp of storeEmployees) {
         const empMap = actualDrafts[emp.id] ?? {};
-        for (const cat of activeCategories) {
+        for (const cat of factCategories) {
           const ch = empMap[cat.id];
           entries.push({
             employeeId: emp.id,
@@ -536,10 +545,10 @@ export function AllocateEmployeePlanDialog({
                         {activeCategories.map((cat) => (
                           <th
                             key={cat.id}
-                            className="min-w-[100px] border-b border-r border-border px-2 py-2 text-right font-semibold text-muted-foreground"
+                            className="min-w-[92px] max-w-[115px] border-b border-r border-border px-2 py-2 text-right font-semibold leading-tight text-muted-foreground whitespace-normal"
                           >
                             <div>{cat.name}</div>
-                            <div className="text-[10px] font-normal">
+                            <div className="mt-0.5 text-[10px] font-normal">
                               {resolvedShares.shares[cat.id] ??
                                 cat.defaultSharePercent}
                               %
@@ -738,13 +747,13 @@ export function AllocateEmployeePlanDialog({
                           Працівник
                         </th>
                         <th
-                          colSpan={activeCategories.length}
+                          colSpan={factCategories.length}
                           className="border-b border-r border-border bg-emerald-500/12 px-2 py-1.5 text-center font-semibold text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200"
                         >
                           Факт УТ, грн
                         </th>
                         <th
-                          colSpan={activeCategories.length}
+                          colSpan={factCategories.length}
                           className="border-b border-r border-border bg-amber-500/12 px-2 py-1.5 text-center font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"
                         >
                           Факт Бопіс, грн
@@ -757,22 +766,52 @@ export function AllocateEmployeePlanDialog({
                         </th>
                       </tr>
                       <tr>
-                        {activeCategories.map((cat) => (
-                          <th
-                            key={`ut-${cat.id}`}
-                            className="min-w-[112px] border-b border-r border-border bg-emerald-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground"
-                          >
-                            {cat.name}
-                          </th>
-                        ))}
-                        {activeCategories.map((cat) => (
-                          <th
-                            key={`bp-${cat.id}`}
-                            className="min-w-[105px] border-b border-r border-border bg-amber-500/[0.06] px-2 py-1.5 text-right font-medium text-muted-foreground"
-                          >
-                            {cat.name}
-                          </th>
-                        ))}
+                        {factCategories.map((cat) => {
+                          const parentName = cat.parentCategoryId
+                            ? categoryNameById.get(cat.parentCategoryId)
+                            : null;
+                          return (
+                            <th
+                              key={`ut-${cat.id}`}
+                              className="min-w-[104px] max-w-[128px] border-b border-r border-border bg-emerald-500/[0.06] px-2 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal"
+                              title={
+                                parentName
+                                  ? `${cat.name} (сумується у план «${parentName}»)`
+                                  : cat.name
+                              }
+                            >
+                              <div>{cat.name}</div>
+                              {parentName ? (
+                                <div className="mt-0.5 text-[10px] font-normal text-sky-700 dark:text-sky-300">
+                                  у план «{parentName}»
+                                </div>
+                              ) : null}
+                            </th>
+                          );
+                        })}
+                        {factCategories.map((cat) => {
+                          const parentName = cat.parentCategoryId
+                            ? categoryNameById.get(cat.parentCategoryId)
+                            : null;
+                          return (
+                            <th
+                              key={`bp-${cat.id}`}
+                              className="min-w-[100px] max-w-[124px] border-b border-r border-border bg-amber-500/[0.06] px-2 py-1.5 text-right font-medium leading-tight text-muted-foreground whitespace-normal"
+                              title={
+                                parentName
+                                  ? `${cat.name} (сумується у план «${parentName}»)`
+                                  : cat.name
+                              }
+                            >
+                              <div>{cat.name}</div>
+                              {parentName ? (
+                                <div className="mt-0.5 text-[10px] font-normal text-sky-700 dark:text-sky-300">
+                                  у план «{parentName}»
+                                </div>
+                              ) : null}
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
@@ -781,7 +820,7 @@ export function AllocateEmployeePlanDialog({
                         const empMap = actualDrafts[emp.id] ?? {};
                         const totalByCat = new Map<string, number>();
                         let hasRowVal = false;
-                        for (const cat of activeCategories) {
+                        for (const cat of factCategories) {
                           const ut = parseNonNegNumber(empMap[cat.id]?.ut ?? "");
                           const bp = parseNonNegNumber(
                             empMap[cat.id]?.bopis ?? ""
@@ -796,7 +835,7 @@ export function AllocateEmployeePlanDialog({
                             target && target.targetAmount > 0
                               ? target.targetAmount
                               : null,
-                          categories: activeCategories,
+                          categories: planCategories,
                           categoryShares: resolvedShares.shares,
                           actualsByCategory: totalByCat,
                         });
@@ -814,7 +853,7 @@ export function AllocateEmployeePlanDialog({
                                   : "—"}
                               </div>
                             </td>
-                            {activeCategories.map((cat) => (
+                            {factCategories.map((cat) => (
                               <td
                                 key={`uti-${cat.id}`}
                                 className="border-r border-border/60 px-1.5 py-1.5"
@@ -836,7 +875,7 @@ export function AllocateEmployeePlanDialog({
                                 />
                               </td>
                             ))}
-                            {activeCategories.map((cat) => (
+                            {factCategories.map((cat) => (
                               <td
                                 key={`bpi-${cat.id}`}
                                 className="border-r border-border/60 px-1.5 py-1.5"
@@ -892,7 +931,7 @@ export function AllocateEmployeePlanDialog({
                         <td className="border-r border-border/60 px-3 py-2 text-foreground">
                           Магазин (сума)
                         </td>
-                        {activeCategories.map((cat) => (
+                        {factCategories.map((cat) => (
                           <td
                             key={`uts-${cat.id}`}
                             className="border-r border-border/60 px-2 py-2 text-right tabular-nums text-foreground"
@@ -902,7 +941,7 @@ export function AllocateEmployeePlanDialog({
                             )}
                           </td>
                         ))}
-                        {activeCategories.map((cat) => (
+                        {factCategories.map((cat) => (
                           <td
                             key={`bps-${cat.id}`}
                             className="border-r border-border/60 px-2 py-2 text-right tabular-nums text-foreground"

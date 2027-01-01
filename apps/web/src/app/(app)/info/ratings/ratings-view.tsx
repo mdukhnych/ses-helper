@@ -22,7 +22,6 @@ import {
   History,
   Loader2,
   Medal,
-  PieChart,
   Store,
   Target,
   Trash2,
@@ -51,7 +50,10 @@ import {
   formatRatingDelta,
   formatRatingValue,
   formatUahAmount,
+  getActivePlanRootCategories,
   getKyivCurrentPeriodMonth,
+  getKyivTodayIsoDate,
+  getNextSuggestedOpenMonth,
   getPlanCompletionTone,
   pickCanonicalNetworkSliceDate,
   pickDefaultSnapshotForMonth,
@@ -117,6 +119,7 @@ interface RatingsViewProps {
   currentUserId: string;
   currentUserRole: UserRole;
   ownStoreId: string | null;
+  todayIsoDate?: string;
   pageTitle: string;
   isSectionHidden?: boolean;
   settings: StoreRatingsSettings;
@@ -168,8 +171,8 @@ const DEFAULT_SECTION_OPEN_STATE: Record<string, boolean> = {
   store_personal: true,
   store_employees: true,
   store_motivations: true,
-  // Для працівника за замовчуванням показуємо компактний особистий режим («Мої показники»)
-  emp_show_store_table: false,
+  // Якщо адмін дозволив бачити колег — за замовчуванням показуємо повну таблицю магазину (працівник може перемкнути на «Лише я»)
+  emp_show_store_table_v2: true,
 };
 
 function MotivationStatusBadge({ status }: { status: RatingMotivationStatus }) {
@@ -361,6 +364,7 @@ export function RatingsView({
   currentUserId,
   currentUserRole,
   ownStoreId,
+  todayIsoDate,
   pageTitle,
   isSectionHidden = false,
   settings,
@@ -501,20 +505,42 @@ export function RatingsView({
     return match?.snapshotDate ?? "";
   }, [isAdmin, urlSnapshotId, snapshots]);
 
+  const effectiveTodayIsoDate = React.useMemo(
+    () => todayIsoDate || getKyivTodayIsoDate(),
+    [todayIsoDate]
+  );
+  const closedMonthsSet = React.useMemo(
+    () => new Set(settings.closedMonths),
+    [settings.closedMonths]
+  );
+  const urlPointsToClosedMonth = Boolean(
+    urlMonth && closedMonthsSet.has(urlMonth)
+  );
+  const nextSuggestedOpenMonth = React.useMemo(
+    () =>
+      getNextSuggestedOpenMonth(settings.closedMonths, effectiveTodayIsoDate),
+    [settings.closedMonths, effectiveTodayIsoDate]
+  );
+
   const [drilldownStoreIdState, setDrilldownStoreIdState] = React.useState<
     string | null
   >(initialDrilldownStoreId);
   const [selectedAdminSliceDateState, setSelectedAdminSliceDateState] =
     React.useState<string>(initialAdminSliceDate);
-  const [adminTab, setAdminTab] = React.useState<"slice" | "history">("slice");
+  const [adminTab, setAdminTab] = React.useState<"slice" | "history">(
+    urlPointsToClosedMonth ? "history" : "slice"
+  );
   const [viewTab, setViewTab] = React.useState<"store" | "network" | "history">(
-    "store"
+    urlPointsToClosedMonth ? "history" : "store"
   );
   const [confirmCloseMonth, setConfirmCloseMonth] = React.useState(false);
   const [isClosingMonth, setIsClosingMonth] = React.useState(false);
 
   const isHistoryView = isAdmin ? adminTab === "history" : viewTab === "history";
-  const currentKyivMonth = React.useMemo(() => getKyivCurrentPeriodMonth(), []);
+  const currentKyivMonth = React.useMemo(
+    () => effectiveTodayIsoDate.slice(0, 7) || getKyivCurrentPeriodMonth(),
+    [effectiveTodayIsoDate]
+  );
 
   const drilldownStoreId = React.useMemo(() => {
     if (!isAdmin || !drilldownStoreIdState) return null;
@@ -556,43 +582,55 @@ export function RatingsView({
     const set = new Set<string>();
     if (isAdmin) {
       for (const sl of adminSlices) {
-        set.add(sl.periodMonth);
+        if (!closedMonthsSet.has(sl.periodMonth)) {
+          set.add(sl.periodMonth);
+        }
+      }
+      for (const sp of storePlans) {
+        if (!closedMonthsSet.has(sp.periodMonth)) {
+          set.add(sp.periodMonth);
+        }
       }
     } else {
       const source = viewTab === "network" ? snapshots : storeSnapshots;
       for (const s of source) {
-        set.add(s.periodMonth);
+        if (!closedMonthsSet.has(s.periodMonth)) {
+          set.add(s.periodMonth);
+        }
       }
       if (viewTab === "network" || canSeeNetworkTab) {
         for (const net of networkNpsEntries) {
-          set.add(net.periodMonth);
+          if (!closedMonthsSet.has(net.periodMonth)) {
+            set.add(net.periodMonth);
+          }
         }
       }
-    }
-    if (set.size === 0) {
-      set.add(getKyivCurrentPeriodMonth());
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [
     isAdmin,
     adminSlices,
+    storePlans,
     viewTab,
     snapshots,
     storeSnapshots,
     networkNpsEntries,
     canSeeNetworkTab,
+    closedMonthsSet,
   ]);
 
+  const hasOpenWorkingMonth = availableMonths.length > 0;
+
   const [selectedMonthState, setSelectedMonthState] = React.useState<string>(
-    urlMonth ?? ""
+    urlMonth && !closedMonthsSet.has(urlMonth) ? urlMonth : ""
   );
 
   const effectiveMonth = React.useMemo(() => {
     if (selectedMonthState && availableMonths.includes(selectedMonthState)) {
       return selectedMonthState;
     }
-    return availableMonths[0] ?? getKyivCurrentPeriodMonth();
-  }, [selectedMonthState, availableMonths]);
+    return availableMonths[0] ?? nextSuggestedOpenMonth;
+  }, [selectedMonthState, availableMonths, nextSuggestedOpenMonth]);
 
   // Спільні зрізи адміна за обраний місяць
   const adminMonthSlices = React.useMemo(
@@ -839,11 +877,7 @@ export function RatingsView({
   );
 
   const activeMonthSharesLabel = React.useMemo(() => {
-    const activeCats = planCategories
-      .filter((c) => c.isActive)
-      .sort(
-        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "uk")
-      );
+    const activeCats = getActivePlanRootCategories(planCategories);
     if (activeCats.length === 0) return "";
     return activeCats
       .map((c) => `${activeMonthNetworkShares.shares[c.id] ?? c.defaultSharePercent}%`)
@@ -943,12 +977,14 @@ export function RatingsView({
   );
 
   // Повний дашборд плану, факту (УТ + Бопіс), денного плану (100% / 110%), прогнозу й ЗП
+  // Кількість днів місяця, відпрацьовані дні (на ранок сьогодні = сьогодні - 1) і залишок рахуються автоматично
   const storeSalesDashboard = React.useMemo(() => {
     if (!effectiveSnapshot) return null;
     return computeStoreSalesDashboard({
       periodMonth: effectiveMonth,
       snapshotDate: effectiveSnapshot.snapshotDate,
-      workedDaysOverride: effectiveSnapshot.workedDays,
+      todayIsoDate: effectiveTodayIsoDate,
+      isClosedMonth: closedMonthsSet.has(effectiveMonth),
       storePlan: currentStorePlan,
       categories: planCategories,
       categoryShares: currentStoreShares.shares,
@@ -968,6 +1004,8 @@ export function RatingsView({
   }, [
     effectiveSnapshot,
     effectiveMonth,
+    effectiveTodayIsoDate,
+    closedMonthsSet,
     effectiveStoreId,
     currentStorePlan,
     planCategories,
@@ -1624,11 +1662,7 @@ export function RatingsView({
 
   // Зведений підсумок виконання плану по підключених магазинах за поточний зріз
   const networkPlanSummary = React.useMemo(() => {
-    const activeCats = planCategories
-      .filter((c) => c.isActive)
-      .sort(
-        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "uk")
-      );
+    const activeCats = getActivePlanRootCategories(planCategories);
 
     let totalPlan = 0;
     let totalActual = 0;
@@ -1980,8 +2014,8 @@ export function RatingsView({
   const anyStoreSectionOpen = STORE_SECTION_KEYS.some((k) =>
     sections.isOpen(k)
   );
-  // Для працівника: перемикач між компактним особистим режимом і повною таблицею магазину (коли адмін дозволив видимість колег)
-  const showEmployeeStoreTable = sections.isOpen("emp_show_store_table");
+  // Для працівника: якщо адмін дозволив видимість колег — за замовчуванням показуємо повну таблицю магазину (з опцією перемкнути на «Лише я»)
+  const showEmployeeStoreTable = sections.isOpen("emp_show_store_table_v2");
   const effectiveShowColleagues = isEmployee
     ? canSeeStoreColleagues && showEmployeeStoreTable
     : canSeeStoreColleagues;
@@ -2046,9 +2080,28 @@ export function RatingsView({
         effectiveAdminSlice.snapshotDate
       );
       setConfirmCloseMonth(false);
+      if (res.status === "success") {
+        setSelectedMonthState("");
+        setSelectedAdminSliceDateState("");
+        setSelectedSnapshotState("");
+      }
       setFeedback(res);
     } finally {
       setIsClosingMonth(false);
+    }
+  };
+
+  const handlePlanSaveSuccess = (
+    res: RatingsActionState,
+    meta?: { periodMonth: string }
+  ) => {
+    setFeedback(res);
+    setConfirmCloseMonth(false);
+    if (meta?.periodMonth) {
+      setSelectedMonthState(meta.periodMonth);
+      setSelectedAdminSliceDateState("");
+      setSelectedSnapshotState("");
+      setAdminTab("slice");
     }
   };
 
@@ -2056,6 +2109,9 @@ export function RatingsView({
     periodMonth: string,
     storeId?: string | null
   ) => {
+    if (closedMonthsSet.has(periodMonth)) {
+      return;
+    }
     setSelectedMonthState(periodMonth);
     setSelectedAdminSliceDateState("");
     setSelectedSnapshotState("");
@@ -2066,6 +2122,63 @@ export function RatingsView({
     } else {
       setViewTab("store");
     }
+  };
+
+  const renderCloseMonthControl = () => {
+    if (!isAdmin || !effectiveAdminSlice) return null;
+    if (closedMonthsSet.has(effectiveAdminSlice.periodMonth)) return null;
+
+    if (confirmCloseMonth) {
+      return (
+        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1">
+          <span className="text-[11px] font-medium text-foreground">
+            Закрити «{formatPeriodMonthUk(effectiveAdminSlice.periodMonth)}» в
+            архів без можливості редагування
+            {adminMonthSlices.length > 1
+              ? ` (очиститься проміжних зрізів: ${adminMonthSlices.length - 1})`
+              : ""}
+            ?
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            disabled={isClosingMonth}
+            onClick={() => void handleCloseMonth()}
+          >
+            {isClosingMonth ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              "Закрити"
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 px-1.5 text-xs"
+            disabled={isClosingMonth}
+            onClick={() => setConfirmCloseMonth(false)}
+          >
+            Скасувати
+          </Button>
+        </div>
+      );
+    }
+
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 gap-1.5 border-amber-500/40 bg-card text-xs text-foreground hover:border-amber-500/70 hover:bg-amber-500/10"
+        onClick={() => setConfirmCloseMonth(true)}
+        title="Закрити місяць, перенести дані в «Історію» без можливості редагування та підготувати новий робочий місяць"
+      >
+        <Archive className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+        <span>Закрити місяць</span>
+      </Button>
+    );
   };
 
   const handleNetworkImportSuccess = (
@@ -2176,11 +2289,12 @@ export function RatingsView({
               planCategories={planCategories}
               onSuccess={setFeedback}
             />
+            <NpsSettingsDialog
+              thresholds={settings.npsThresholds}
+              onSuccess={setFeedback}
+            />
             <ManagePlanCategoriesDialog
               categories={planCategories}
-              monthlyPlanShares={monthlyPlanShares}
-              activePeriodMonth={effectiveMonth}
-              initialTab="categories"
               onFeedback={setFeedback}
             />
             <ManageMetricsDialog metrics={metrics} onFeedback={setFeedback} />
@@ -2333,6 +2447,14 @@ export function RatingsView({
                 >
                   <History className="h-3.5 w-3.5" />
                   <span>Історія</span>
+                  {settings.closedMonths.length > 0 ? (
+                    <Badge
+                      variant="secondary"
+                      className="h-4 px-1 text-[10px] tabular-nums"
+                    >
+                      {settings.closedMonths.length}
+                    </Badge>
+                  ) : null}
                 </button>
               </div>
             ) : (
@@ -2370,6 +2492,14 @@ export function RatingsView({
                 >
                   <History className="h-3.5 w-3.5" />
                   <span>Історія</span>
+                  {settings.closedMonths.length > 0 ? (
+                    <Badge
+                      variant="secondary"
+                      className="h-4 px-1 text-[10px] tabular-nums"
+                    >
+                      {settings.closedMonths.length}
+                    </Badge>
+                  ) : null}
                 </button>
                 {canSeeNetworkTab ? (
                   <button
@@ -2391,7 +2521,7 @@ export function RatingsView({
               </div>
             )}
 
-            {!isHistoryView ? (
+            {!isHistoryView && hasOpenWorkingMonth ? (
               <>
                 <AppSelect
                   ariaLabel="Звітний місяць"
@@ -2481,6 +2611,7 @@ export function RatingsView({
           currentUserId={currentUserId}
           currentUserRole={currentUserRole}
           ownStoreId={ownStoreId}
+          todayIsoDate={effectiveTodayIsoDate}
           stores={stores}
           employees={employees}
           metrics={metrics}
@@ -2496,7 +2627,9 @@ export function RatingsView({
           planActuals={planActuals}
           storeWeightAggregates={storeWeightAggregates}
           storeActualsAggregates={storeActualsAggregates}
+          settings={settings}
           thresholds={settings.npsThresholds}
+          initialArchiveMonth={urlPointsToClosedMonth ? (urlMonth ?? null) : null}
           onOpenMonth={handleOpenMonthFromHistory}
         />
       ) : isAdmin && stores.length === 0 ? (
@@ -2508,29 +2641,94 @@ export function RatingsView({
             Створіть обліковий запис із роллю «Магазин» у розділі «Користувачі».
           </p>
         </section>
-      ) : isAdmin && !effectiveAdminSlice ? (
-        <section className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center shadow-sm">
+      ) : !hasOpenWorkingMonth || (isAdmin && !effectiveAdminSlice) ? (
+        <section className="flex flex-col items-center justify-center gap-3.5 rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center shadow-sm">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
-            <Trophy className="h-6 w-6" />
+            {settings.closedMonths.length > 0 ? (
+              <Archive className="h-6 w-6 text-primary" />
+            ) : (
+              <Trophy className="h-6 w-6" />
+            )}
           </div>
-          <div className="max-w-md space-y-1">
+          <div className="max-w-lg space-y-1">
             <h2 className="text-base font-semibold text-foreground">
-              Зрізів за {formatPeriodMonthUk(effectiveMonth)} поки немає
+              {settings.closedMonths.length > 0
+                ? "Попередній місяць закрито в архів"
+                : `Робочий місяць ${formatPeriodMonthUk(effectiveMonth)} ще не відкрито`}
             </h2>
             <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
-              Створіть спільний зріз по мережі — після цього відкриються
-              автоімпорт NPS + ПЛ для всіх магазинів, налаштування порогів та
-              внесення показників продавців і мотивацій.
+              {isAdmin
+                ? `Оберіть новий робочий місяць (наприклад, ${formatPeriodMonthUk(nextSuggestedOpenMonth)}) та внесіть план — звітність, розподіл по продавцях і автоматичний підрахунок днів відкриються одразу.`
+                : "Адміністратор ще готує план на новий робочий місяць. Попередні закриті місяці доступні у вкладці «Історія»."}
             </p>
           </div>
-          <div className="pt-1">
-            <SnapshotDialog
-              mode="create"
-              storesCount={stores.length}
-              defaultMonth={effectiveMonth}
-              hasPreviousSnapshots={adminSlices.length > 0}
-              onSuccess={handleAdminSliceChangeSuccess}
-            />
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {isAdmin ? (
+              <>
+                <ImportSalesPlanDialog
+                  periodMonth={nextSuggestedOpenMonth}
+                  stores={stores}
+                  storeReportAliases={settings.storeReportAliases}
+                  planCategories={planCategories}
+                  monthlyPlanShares={monthlyPlanShares}
+                  storePlans={storePlans}
+                  closedMonths={settings.closedMonths}
+                  trigger={
+                    <Button type="button" size="sm">
+                      <Target className="h-3.5 w-3.5" />
+                      <span>
+                        Імпорт плану на{" "}
+                        {formatPeriodMonthUk(nextSuggestedOpenMonth)} (Excel)
+                      </span>
+                    </Button>
+                  }
+                  onSuccess={handlePlanSaveSuccess}
+                />
+                <EditStorePlanDialog
+                  periodMonth={nextSuggestedOpenMonth}
+                  stores={stores}
+                  planCategories={planCategories}
+                  monthlyPlanShares={monthlyPlanShares}
+                  storePlans={storePlans}
+                  planActuals={planActuals}
+                  closedMonths={settings.closedMonths}
+                  trigger={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="bg-card"
+                    >
+                      <span>Внести план вручну</span>
+                    </Button>
+                  }
+                  onSuccess={handlePlanSaveSuccess}
+                />
+                <SnapshotDialog
+                  mode="create"
+                  storesCount={stores.length}
+                  defaultMonth={nextSuggestedOpenMonth}
+                  hasPreviousSnapshots={adminSlices.length > 0}
+                  onSuccess={handleAdminSliceChangeSuccess}
+                />
+              </>
+            ) : null}
+            {settings.closedMonths.length > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={isAdmin ? "ghost" : "default"}
+                className="gap-1.5"
+                onClick={() =>
+                  isAdmin ? setAdminTab("history") : setViewTab("history")
+                }
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>
+                  Переглянути «Історію» ({settings.closedMonths.length})
+                </span>
+              </Button>
+            ) : null}
           </div>
         </section>
       ) : activeView === "store" ? (
@@ -2631,6 +2829,7 @@ export function RatingsView({
                       </>
                     )}
                   </Button>
+                  {renderCloseMonthControl()}
                 </div>
               </div>
             ) : (
@@ -2668,7 +2867,7 @@ export function RatingsView({
                         role="tab"
                         aria-selected={!showEmployeeStoreTable}
                         onClick={() =>
-                          sections.setMany(["emp_show_store_table"], false)
+                          sections.setMany(["emp_show_store_table_v2"], false)
                         }
                         className={cn(
                           "inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
@@ -2678,14 +2877,14 @@ export function RatingsView({
                         )}
                       >
                         <User className="h-3 w-3" />
-                        <span>Мої показники</span>
+                        <span>Лише я</span>
                       </button>
                       <button
                         type="button"
                         role="tab"
                         aria-selected={showEmployeeStoreTable}
                         onClick={() =>
-                          sections.setMany(["emp_show_store_table"], true)
+                          sections.setMany(["emp_show_store_table_v2"], true)
                         }
                         className={cn(
                           "inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
@@ -3010,21 +3209,15 @@ export function RatingsView({
                     </button>
                   ) : null}
                   {isAdmin && selectedStore ? (
-                    <>
-                      <NpsSettingsDialog
-                        thresholds={settings.npsThresholds}
-                        onSuccess={setFeedback}
-                      />
-                      <EditNpsDialog
-                        snapshot={effectiveSnapshot}
-                        storeName={selectedStore.storeName}
-                        storeEmployees={storeEmployees}
-                        currentNpsEntries={currentSnapshotNpsEntries}
-                        thresholds={settings.npsThresholds}
-                        initialTab="store"
-                        onSuccess={setFeedback}
-                      />
-                    </>
+                    <EditNpsDialog
+                      snapshot={effectiveSnapshot}
+                      storeName={selectedStore.storeName}
+                      storeEmployees={storeEmployees}
+                      currentNpsEntries={currentSnapshotNpsEntries}
+                      thresholds={settings.npsThresholds}
+                      initialTab="store"
+                      onSuccess={setFeedback}
+                    />
                   ) : null}
                 </>
               }
@@ -3092,68 +3285,23 @@ export function RatingsView({
               actions={
                 selectedStore ? (
                   <>
-                    {isEmployee && canSeeStoreColleagues ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1.5 bg-card text-xs"
-                        onClick={() => sections.toggle("emp_show_store_table")}
-                      >
-                        {showEmployeeStoreTable ? (
-                          <>
-                            <User className="h-3.5 w-3.5" />
-                            <span>Лише мої показники</span>
-                          </>
-                        ) : (
-                          <>
-                            <Users className="h-3.5 w-3.5" />
-                            <span>Уся таблиця магазину</span>
-                          </>
-                        )}
-                      </Button>
-                    ) : null}
                     {isAdmin ? (
-                      <>
-                        <SalarySettingsDialog
-                          salaryConfig={settings.salaryConfig}
-                          planCategories={planCategories}
-                          onSuccess={setFeedback}
-                        />
-                        <ManagePlanCategoriesDialog
-                          categories={planCategories}
-                          monthlyPlanShares={monthlyPlanShares}
-                          activePeriodMonth={effectiveMonth}
-                          initialTab="monthly"
-                          trigger={
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="bg-card"
-                            >
-                              <PieChart className="h-3.5 w-3.5" />
-                              <span>Частки на місяць</span>
-                            </Button>
-                          }
-                          onFeedback={setFeedback}
-                        />
-                        <EditStorePlanDialog
-                          periodMonth={effectiveMonth}
-                          snapshotDate={effectiveSnapshot.snapshotDate}
-                          sliceLabel={effectiveSnapshot.label}
-                          stores={stores}
-                          singleStoreId={selectedStore.id}
-                          snapshotsByStoreId={
-                            new Map([[selectedStore.id, effectiveSnapshot]])
-                          }
-                          planCategories={planCategories}
-                          monthlyPlanShares={monthlyPlanShares}
-                          storePlans={storePlans}
-                          planActuals={planActuals}
-                          onSuccess={setFeedback}
-                        />
-                      </>
+                      <EditStorePlanDialog
+                        periodMonth={effectiveMonth}
+                        snapshotDate={effectiveSnapshot.snapshotDate}
+                        sliceLabel={effectiveSnapshot.label}
+                        stores={stores}
+                        singleStoreId={selectedStore.id}
+                        snapshotsByStoreId={
+                          new Map([[selectedStore.id, effectiveSnapshot]])
+                        }
+                        planCategories={planCategories}
+                        monthlyPlanShares={monthlyPlanShares}
+                        storePlans={storePlans}
+                        planActuals={planActuals}
+                        closedMonths={settings.closedMonths}
+                        onSuccess={handlePlanSaveSuccess}
+                      />
                     ) : null}
                     {canEditOwnStoreData ? (
                       <>
@@ -3207,14 +3355,12 @@ export function RatingsView({
                   dashboard={storeSalesDashboard}
                   summary={storePlanSummary}
                   previousSummary={prevStorePlanSummary}
-                  snapshotId={effectiveSnapshot.id}
                   currentUserId={currentUserId}
                   currentUserRole={currentUserRole}
-                  canEditStoreData={canEditOwnStoreData}
                   canSeeColleagues={effectiveShowColleagues}
+                  todayIsoDate={effectiveTodayIsoDate}
                   isCustomShares={currentStoreShares.isCustom}
                   planNotes={currentStorePlan?.notes}
-                  onFeedback={setFeedback}
                 />
               ) : (
                 <PlanSummaryBlock
@@ -3348,31 +3494,6 @@ export function RatingsView({
 
                     {canEditOwnStoreData && selectedStore ? (
                       <>
-                        <AllocateEmployeePlanDialog
-                          storeId={selectedStore.id}
-                          storeName={selectedStore.storeName}
-                          periodMonth={effectiveMonth}
-                          snapshot={effectiveSnapshot}
-                          storeEmployees={storeEmployees}
-                          planCategories={planCategories}
-                          monthlyPlanShares={monthlyPlanShares}
-                          storePlan={currentStorePlan}
-                          allocations={currentStoreAllocations}
-                          snapshotPlanActuals={currentSnapshotPlanActuals}
-                          initialTab="actuals"
-                          trigger={
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="bg-card"
-                            >
-                              <Target className="h-3.5 w-3.5" />
-                              <span>Факт плану</span>
-                            </Button>
-                          }
-                          onSuccess={setFeedback}
-                        />
                         <EditNpsDialog
                           snapshot={effectiveSnapshot}
                           storeName={selectedStore.storeName}
@@ -4149,61 +4270,7 @@ export function RatingsView({
                   )}
                 </Button>
 
-                {adminMonthSlices.length === 1 &&
-                effectiveAdminSlice.isMonthlySummary ? (
-                  <Badge
-                    variant="outline"
-                    className="h-6 gap-1 border-emerald-500/35 bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
-                  >
-                    <CheckCircle2 className="h-3 w-3" />
-                    <span>Місяць закрито</span>
-                  </Badge>
-                ) : confirmCloseMonth ? (
-                  <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1">
-                    <span className="text-[11px] font-medium text-foreground">
-                      Зафіксувати як підсумок
-                      {adminMonthSlices.length > 1
-                        ? ` і видалити проміжних зрізів: ${adminMonthSlices.length - 1}`
-                        : ""}
-                      ?
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-6 px-2 text-xs"
-                      disabled={isClosingMonth}
-                      onClick={() => void handleCloseMonth()}
-                    >
-                      {isClosingMonth ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        "Підтвердити"
-                      )}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-1.5 text-xs"
-                      disabled={isClosingMonth}
-                      onClick={() => setConfirmCloseMonth(false)}
-                    >
-                      Скасувати
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 gap-1.5 bg-card text-xs"
-                    onClick={() => setConfirmCloseMonth(true)}
-                    title="Зафіксувати цей зріз як підсумок місяця та видалити проміжні тижневі зрізи"
-                  >
-                    <Archive className="h-3.5 w-3.5" />
-                    <span>Закрити місяць</span>
-                  </Button>
-                )}
+                {renderCloseMonthControl()}
               </div>
             </div>
           ) : (
@@ -4344,24 +4411,18 @@ export function RatingsView({
             }
             actions={
               isAdmin && effectiveAdminSlice ? (
-                <>
-                  <NpsSettingsDialog
-                    thresholds={settings.npsThresholds}
-                    onSuccess={setFeedback}
-                  />
-                  <NetworkNpsImportDialog
-                    slice={{
-                      periodMonth: effectiveAdminSlice.periodMonth,
-                      snapshotDate: effectiveAdminSlice.snapshotDate,
-                      label: effectiveAdminSlice.label,
-                      isMonthlySummary: effectiveAdminSlice.isMonthlySummary,
-                    }}
-                    stores={stores}
-                    storeReportAliases={settings.storeReportAliases}
-                    npsThresholds={settings.npsThresholds}
-                    onSuccess={handleNetworkImportSuccess}
-                  />
-                </>
+                <NetworkNpsImportDialog
+                  slice={{
+                    periodMonth: effectiveAdminSlice.periodMonth,
+                    snapshotDate: effectiveAdminSlice.snapshotDate,
+                    label: effectiveAdminSlice.label,
+                    isMonthlySummary: effectiveAdminSlice.isMonthlySummary,
+                  }}
+                  stores={stores}
+                  storeReportAliases={settings.storeReportAliases}
+                  npsThresholds={settings.npsThresholds}
+                  onSuccess={handleNetworkImportSuccess}
+                />
               ) : null
             }
           >
@@ -4649,29 +4710,6 @@ export function RatingsView({
               actions={
                 isAdmin && effectiveAdminSlice ? (
                   <>
-                    <SalarySettingsDialog
-                      salaryConfig={settings.salaryConfig}
-                      planCategories={planCategories}
-                      onSuccess={setFeedback}
-                    />
-                    <ManagePlanCategoriesDialog
-                      categories={planCategories}
-                      monthlyPlanShares={monthlyPlanShares}
-                      activePeriodMonth={effectiveMonth}
-                      initialTab="monthly"
-                      trigger={
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="bg-card"
-                        >
-                          <PieChart className="h-3.5 w-3.5" />
-                          <span>Частки на місяць</span>
-                        </Button>
-                      }
-                      onFeedback={setFeedback}
-                    />
                     <ImportSalesPlanDialog
                       periodMonth={effectiveAdminSlice.periodMonth}
                       snapshotDate={effectiveAdminSlice.snapshotDate}
@@ -4682,7 +4720,8 @@ export function RatingsView({
                       planCategories={planCategories}
                       monthlyPlanShares={monthlyPlanShares}
                       storePlans={storePlans}
-                      onSuccess={setFeedback}
+                      closedMonths={settings.closedMonths}
+                      onSuccess={handlePlanSaveSuccess}
                     />
                     <EditStorePlanDialog
                       periodMonth={effectiveAdminSlice.periodMonth}
@@ -4694,7 +4733,8 @@ export function RatingsView({
                       monthlyPlanShares={monthlyPlanShares}
                       storePlans={storePlans}
                       planActuals={planActuals}
-                      onSuccess={setFeedback}
+                      closedMonths={settings.closedMonths}
+                      onSuccess={handlePlanSaveSuccess}
                     />
                   </>
                 ) : null
@@ -4728,7 +4768,14 @@ export function RatingsView({
                   </div>
 
                   {networkPlanSummary.categories.length > 0 ? (
-                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                    <div
+                      className={cn(
+                        "mt-3 grid gap-2",
+                        networkPlanSummary.categories.length >= 4
+                          ? "sm:grid-cols-2 lg:grid-cols-4"
+                          : "sm:grid-cols-3"
+                      )}
+                    >
                       {networkPlanSummary.categories.map((cat) => (
                         <div
                           key={cat.categoryId}

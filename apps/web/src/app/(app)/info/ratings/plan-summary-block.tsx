@@ -13,6 +13,7 @@ import {
   formatRatingDelta,
   formatRatingValue,
   formatUahAmount,
+  isTrackedActualShareCategory,
   type ComputedSalesPlanSummary,
   type PlanCompletionTone,
   type StorePlanActualsSource,
@@ -259,6 +260,14 @@ export function PlanSummaryBlock({
                   <p className="text-[11px] tabular-nums text-muted-foreground">
                     Частка плану: {formatRatingValue(cat.sharePercent, "%")}
                   </p>
+                  {cat.includedSubcategoryNames.length > 0 ? (
+                    <p
+                      className="truncate text-[10px] text-muted-foreground/85"
+                      title={`Разом із підкатегорією: ${cat.includedSubcategoryNames.join(", ")}`}
+                    >
+                      Вкл.: {cat.includedSubcategoryNames.join(", ")}
+                    </p>
+                  ) : null}
                 </div>
                 <ToneBadge percent={cat.completionPercent} tone={cat.tone} />
               </div>
@@ -304,7 +313,8 @@ export function PlanSummaryBlock({
                   ) : (
                     <span>Очікує факт</span>
                   )}
-                  {cat.actualSharePercent !== null ? (
+                  {cat.actualSharePercent !== null &&
+                  isTrackedActualShareCategory(cat.name) ? (
                     <span
                       className={cn(
                         cat.actualShareTone !== "none" &&
@@ -332,6 +342,15 @@ export function PlanSummaryBlock({
 
 function shortCategoryLabel(name: string): string {
   const lower = name.trim().toLowerCase();
+  if (
+    lower.includes("преміум") ||
+    lower.includes("премиум") ||
+    lower.includes("premium") ||
+    lower.includes("флагман") ||
+    lower.includes("flagship")
+  ) {
+    return "Прем";
+  }
   if (lower.includes("основн")) return "ОТ";
   if (lower.includes("аксесуар")) return "АСС";
   if (lower.includes("послуг")) return "Посл";

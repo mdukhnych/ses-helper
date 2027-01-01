@@ -2,23 +2,29 @@
 
 import * as React from "react";
 import {
+  Archive,
   ArrowUpRight,
   Award,
   Calendar,
   CheckCircle2,
   Clock,
+  Eye,
   Globe2,
   History,
+  Lock,
   Store,
   TrendingDown,
   TrendingUp,
   User,
+  X,
 } from "lucide-react";
 import {
+  RATING_MOTIVATION_STATUS_LABELS,
   buildEmployeePlanActualsTotalMap,
   computeEmployeePlanTargets,
   computeNpsMetrics,
   computeSalesPlanSummary,
+  computeStoreSalesDashboard,
   formatDateUk,
   formatPeriodMonthUk,
   formatRatingDelta,
@@ -44,19 +50,23 @@ import {
   type RatingStoreRef,
   type RatingValue,
   type StorePlanMonthWeightAggregate,
+  type StoreRatingsSettings,
   type StoreSnapshotActualsAggregate,
   type UserRole,
 } from "@ses-helper/shared";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { AppSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { NpsMetricCell } from "./nps-summary-cards";
+import { NpsMetricCell, NpsSummaryCards } from "./nps-summary-cards";
 import { PlanCompletionCell } from "./plan-summary-block";
+import { StorePlanBoard } from "./store-plan-board";
 
 interface RatingsHistoryViewProps {
   currentUserId: string;
   currentUserRole: UserRole;
   ownStoreId: string | null;
+  todayIsoDate?: string;
   stores: RatingStoreRef[];
   employees: RatingEmployeeRef[];
   metrics: RatingMetric[];
@@ -72,7 +82,9 @@ interface RatingsHistoryViewProps {
   planActuals: RatingPlanActual[];
   storeWeightAggregates?: StorePlanMonthWeightAggregate[];
   storeActualsAggregates?: StoreSnapshotActualsAggregate[];
+  settings: StoreRatingsSettings;
   thresholds: NpsThresholds;
+  initialArchiveMonth?: string | null;
   onOpenMonth: (periodMonth: string, storeId?: string | null) => void;
 }
 
@@ -156,6 +168,7 @@ export function RatingsHistoryView({
   currentUserId,
   currentUserRole,
   ownStoreId,
+  todayIsoDate,
   stores,
   employees,
   metrics,
@@ -171,13 +184,27 @@ export function RatingsHistoryView({
   planActuals,
   storeWeightAggregates = [],
   storeActualsAggregates = [],
+  settings,
   thresholds,
+  initialArchiveMonth = null,
   onOpenMonth,
 }: RatingsHistoryViewProps) {
   const isAdmin = currentUserRole === "admin";
   const isStore = currentUserRole === "store";
   const isEmployee = currentUserRole === "employee";
-  const currentKyivMonth = React.useMemo(() => getKyivCurrentPeriodMonth(), []);
+  const canSeeArchiveColleagues =
+    isAdmin ||
+    isStore ||
+    settings.colleagueVisibility === "store" ||
+    settings.colleagueVisibility === "network";
+  const closedMonthsSet = React.useMemo(
+    () => new Set(settings.closedMonths),
+    [settings.closedMonths]
+  );
+  const currentKyivMonth = React.useMemo(
+    () => (todayIsoDate ? todayIsoDate.slice(0, 7) : getKyivCurrentPeriodMonth()),
+    [todayIsoDate]
+  );
 
   // Доступні мережеві сутності (Protoria + регіони) з імпортованої історії
   const networkEntities = React.useMemo(() => {
@@ -908,6 +935,177 @@ export function RatingsHistoryView({
     [historyPoints]
   );
 
+  // Стан повного архівного перегляду обраного місяця прямо всередині «Історії» (read-only)
+  const defaultArchiveMonth = React.useMemo(() => {
+    if (initialArchiveMonth) return initialArchiveMonth;
+    if (settings.closedMonths.length > 0) return settings.closedMonths[0];
+    return null;
+  }, [initialArchiveMonth, settings.closedMonths]);
+
+  const [selectedArchiveMonthState, setSelectedArchiveMonthState] =
+    React.useState<string | null>(defaultArchiveMonth);
+  const [archiveStoreIdState, setArchiveStoreIdState] = React.useState<string>(
+    () => {
+      if (ownStoreId && stores.some((s) => s.id === ownStoreId)) {
+        return ownStoreId;
+      }
+      return stores[0]?.id ?? "";
+    }
+  );
+
+  const activeArchiveMonth = React.useMemo(() => {
+    if (selectedArchiveMonthState === null) return null;
+    if (historyPoints.some((p) => p.periodMonth === selectedArchiveMonthState)) {
+      return selectedArchiveMonthState;
+    }
+    if (
+      settings.closedMonths.includes(selectedArchiveMonthState) &&
+      (snapshots.some((s) => s.periodMonth === selectedArchiveMonthState) ||
+        storePlans.some((p) => p.periodMonth === selectedArchiveMonthState))
+    ) {
+      return selectedArchiveMonthState;
+    }
+    return null;
+  }, [
+    selectedArchiveMonthState,
+    historyPoints,
+    settings.closedMonths,
+    snapshots,
+    storePlans,
+  ]);
+
+  const archiveStoreId = React.useMemo(() => {
+    if (!isAdmin) {
+      return ownStoreId ?? stores[0]?.id ?? "";
+    }
+    if (effectiveScope.startsWith("store:")) {
+      return effectiveScope.slice(6);
+    }
+    if (archiveStoreIdState && stores.some((s) => s.id === archiveStoreIdState)) {
+      return archiveStoreIdState;
+    }
+    if (ownStoreId && stores.some((s) => s.id === ownStoreId)) {
+      return ownStoreId;
+    }
+    return stores[0]?.id ?? "";
+  }, [isAdmin, ownStoreId, stores, effectiveScope, archiveStoreIdState]);
+
+  const archiveStoreDetail = React.useMemo(() => {
+    if (!activeArchiveMonth || !archiveStoreId) return null;
+    const store = stores.find((s) => s.id === archiveStoreId) ?? null;
+    if (!store) return null;
+
+    const monthSnaps = snapshots.filter(
+      (s) => s.storeId === archiveStoreId && s.periodMonth === activeArchiveMonth
+    );
+    const snap = pickDefaultSnapshotForMonth(monthSnaps);
+    const storePlan = storePlanByStoreMonth.get(
+      `${archiveStoreId}::${activeArchiveMonth}`
+    );
+    const resolvedShares = resolveStoreCategoryShares(
+      planCategories,
+      storePlan,
+      monthlyPlanShares,
+      activeArchiveMonth
+    );
+    const storeEmps = employees.filter((e) => e.storeId === archiveStoreId);
+    const storeAllocs =
+      allocationsByStoreMonth.get(`${archiveStoreId}::${activeArchiveMonth}`) ??
+      [];
+    const snapActuals = snap ? (planActualsBySnapshot.get(snap.id) ?? []) : [];
+    const resolvedActuals = resolveStorePlanActualsByCategory(
+      snapActuals,
+      planCategories,
+      snap ? storeActualsAggBySnapshot.get(snap.id) : undefined
+    );
+    const isMonthClosed = closedMonthsSet.has(activeArchiveMonth);
+    const planSummary = computeSalesPlanSummary({
+      totalPlanAmount: storePlan?.totalPlanAmount ?? null,
+      categories: planCategories,
+      categoryShares: resolvedShares.shares,
+      actualsByCategory: resolvedActuals.totalByCategory,
+      hideZeroCategories: isMonthClosed,
+    });
+
+    const dashboard = computeStoreSalesDashboard({
+      periodMonth: activeArchiveMonth,
+      snapshotDate: snap?.snapshotDate ?? `${activeArchiveMonth}-01`,
+      todayIsoDate,
+      isClosedMonth: isMonthClosed,
+      storePlan,
+      categories: planCategories,
+      categoryShares: resolvedShares.shares,
+      employees: storeEmps,
+      allocations: storeAllocs,
+      snapshotActuals: snapActuals,
+      salaryConfig: settings.salaryConfig,
+      storeWeightAggregate: storeWeightAggByStoreMonth.get(
+        `${archiveStoreId}::${activeArchiveMonth}`
+      ),
+      storeAggregatedActuals: snap
+        ? storeActualsAggBySnapshot.get(snap.id)
+        : undefined,
+    });
+
+    const snapNps = snap ? (npsBySnapshot.get(snap.id) ?? []) : [];
+    const storeNpsEntry = snapNps.find((n) => n.employeeId === null);
+
+    const storeActiveMetrics = metrics.filter(
+      (m) => m.isActive && (m.scope === "store" || m.scope === "both")
+    );
+    const snapVals = snap ? (valuesBySnapshot.get(snap.id) ?? []) : [];
+    const storeKpis = storeActiveMetrics
+      .map((metric) => {
+        const val = snapVals.find(
+          (v) => v.employeeId === null && v.metricId === metric.id
+        );
+        return { metric, val };
+      })
+      .filter((item) => item.val !== undefined);
+
+    const allMots = snap ? (motivationsBySnapshot.get(snap.id) ?? []) : [];
+    const visibleMots = isEmployee
+      ? allMots.filter(
+          (m) => m.employeeId === null || m.employeeId === currentUserId
+        )
+      : allMots;
+
+    return {
+      store,
+      snapshot: snap,
+      storePlan,
+      resolvedShares,
+      planSummary,
+      dashboard,
+      storeNpsEntry,
+      storeKpis,
+      motivations: visibleMots,
+      isMonthClosed,
+    };
+  }, [
+    activeArchiveMonth,
+    archiveStoreId,
+    stores,
+    snapshots,
+    storePlanByStoreMonth,
+    planCategories,
+    monthlyPlanShares,
+    employees,
+    allocationsByStoreMonth,
+    planActualsBySnapshot,
+    storeActualsAggBySnapshot,
+    closedMonthsSet,
+    todayIsoDate,
+    settings.salaryConfig,
+    storeWeightAggByStoreMonth,
+    npsBySnapshot,
+    metrics,
+    valuesBySnapshot,
+    motivationsBySnapshot,
+    isEmployee,
+    currentUserId,
+  ]);
+
   return (
     <div className="space-y-5">
       {/* Панель вибору об'єкта динаміки */}
@@ -1103,7 +1301,7 @@ export function RatingsHistoryView({
                       <g
                         key={dot.pt.periodMonth}
                         onClick={() =>
-                          onOpenMonth(dot.pt.periodMonth, targetStoreIdForClick)
+                          setSelectedArchiveMonthState(dot.pt.periodMonth)
                         }
                         className="cursor-pointer text-primary"
                       >
@@ -1142,7 +1340,7 @@ export function RatingsHistoryView({
                       y={chartGeometry.height - 12}
                       textAnchor="middle"
                       onClick={() =>
-                        onOpenMonth(p.pt.periodMonth, targetStoreIdForClick)
+                        setSelectedArchiveMonthState(p.pt.periodMonth)
                       }
                       className="cursor-pointer fill-muted-foreground text-[11px] font-medium hover:fill-foreground"
                     >
@@ -1216,29 +1414,43 @@ export function RatingsHistoryView({
                         thresholds.responseShareBase === "loyalty_checks"
                           ? pt.npsData?.loyaltyChecks
                           : pt.npsData?.totalChecks;
+                      const isClosed = closedMonthsSet.has(pt.periodMonth);
+                      const isSelectedArchive =
+                        activeArchiveMonth === pt.periodMonth;
                       return (
                         <tr
                           key={pt.periodMonth}
-                          className="transition-colors hover:bg-accent/45"
+                          className={cn(
+                            "transition-colors hover:bg-accent/45",
+                            isSelectedArchive && "bg-primary/[0.06]"
+                          )}
                         >
                           <td className="border-r border-border/70 px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() =>
-                                  onOpenMonth(
-                                    pt.periodMonth,
-                                    targetStoreIdForClick
+                                  setSelectedArchiveMonthState(
+                                    isSelectedArchive ? null : pt.periodMonth
                                   )
                                 }
                                 className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+                                title="Відкрити детальний архівний звіт за цей місяць"
                               >
                                 <span>
                                   {formatPeriodMonthUk(pt.periodMonth)}
                                 </span>
-                                <ArrowUpRight className="h-3.5 w-3.5 opacity-60" />
+                                <Eye className="h-3.5 w-3.5 opacity-70" />
                               </button>
-                              {pt.isMonthlySummary ? (
+                              {isClosed ? (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 gap-0.5 border-emerald-500/35 bg-emerald-500/10 px-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                                >
+                                  <Lock className="h-2.5 w-2.5" />
+                                  <span>Архів</span>
+                                </Badge>
+                              ) : pt.isMonthlySummary ? (
                                 <Badge
                                   variant="outline"
                                   className="h-4 gap-0.5 border-emerald-500/35 bg-emerald-500/10 px-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
@@ -1252,16 +1464,32 @@ export function RatingsHistoryView({
                                   className="h-4 gap-0.5 border-amber-500/35 bg-amber-500/10 px-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
                                 >
                                   <Clock className="h-2.5 w-2.5" />
-                                  <span>Поточний</span>
+                                  <span>Відкритий</span>
                                 </Badge>
                               ) : (
                                 <Badge
                                   variant="secondary"
                                   className="h-4 px-1.5 text-[10px] font-normal"
                                 >
-                                  Не закрито
+                                  Відкритий
                                 </Badge>
                               )}
+                              {!isClosed ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenMonth(
+                                      pt.periodMonth,
+                                      targetStoreIdForClick
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10"
+                                  title="Перейти до редагування відкритого місяця"
+                                >
+                                  <span>У роботу</span>
+                                  <ArrowUpRight className="h-3 w-3" />
+                                </button>
+                              ) : null}
                             </div>
                             <p className="text-[11px] text-muted-foreground">
                               {pt.label} · {formatDateUk(pt.snapshotDate)}
@@ -1381,6 +1609,159 @@ export function RatingsHistoryView({
               </div>
             </div>
           </section>
+
+          {/* Повний архівний звіт обраного місяця (тільки для перегляду: план, УТ/Бопіс, ЗП, NPS, KPI, мотивації) */}
+          {archiveStoreDetail && activeArchiveMonth ? (
+            <section className="space-y-4 rounded-xl border border-primary/25 bg-card p-3.5 shadow-sm sm:p-4 dark:shadow-black/30">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/80 pb-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Archive className="h-4 w-4 text-primary" />
+                  <h3 className="text-sm font-semibold text-foreground sm:text-base">
+                    Детальний звіт за{" "}
+                    {formatPeriodMonthUk(activeArchiveMonth)} —{" "}
+                    {archiveStoreDetail.store.storeName}
+                  </h3>
+                  {archiveStoreDetail.isMonthClosed ? (
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                    >
+                      <Lock className="h-3 w-3" />
+                      <span>Закрито в архів · тільки перегляд</span>
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-[11px] font-normal">
+                      Попередній перегляд
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {isAdmin && stores.length > 1 ? (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {stores.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setArchiveStoreIdState(st.id)}
+                          className={cn(
+                            "rounded-md border px-2 py-1 text-[11px] font-medium transition-colors",
+                            st.id === archiveStoreDetail.store.id
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          )}
+                        >
+                          {st.storeName}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7 text-muted-foreground"
+                    onClick={() => setSelectedArchiveMonthState(null)}
+                    aria-label="Сховати детальний звіт"
+                    title="Сховати детальний звіт"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+
+              {/* 1. NPS магазину в архіві */}
+              {archiveStoreDetail.storeNpsEntry ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    NPS та програма лояльності
+                  </p>
+                  <NpsSummaryCards
+                    entry={archiveStoreDetail.storeNpsEntry}
+                    thresholds={thresholds}
+                    compact
+                  />
+                </div>
+              ) : null}
+
+              {/* 2. Повна таблиця виконання плану, УТ/Бопіс та підсумкової ЗП (read-only) */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Виконання плану, УТ / Бопіс та ЗП
+                </p>
+                <StorePlanBoard
+                  dashboard={archiveStoreDetail.dashboard}
+                  summary={archiveStoreDetail.planSummary}
+                  currentUserId={currentUserId}
+                  currentUserRole={currentUserRole}
+                  canSeeColleagues={canSeeArchiveColleagues}
+                  todayIsoDate={todayIsoDate}
+                  isArchived={true}
+                  isCustomShares={archiveStoreDetail.resolvedShares.isCustom}
+                  planNotes={archiveStoreDetail.storePlan?.notes}
+                />
+              </div>
+
+              {/* 3. Інші KPI магазину */}
+              {archiveStoreDetail.storeKpis.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Інші показники (KPI)
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {archiveStoreDetail.storeKpis.map(({ metric, val }) => (
+                      <div
+                        key={metric.id}
+                        className="rounded-lg border border-border/80 bg-muted/20 px-3 py-2"
+                      >
+                        <p className="text-[11px] text-muted-foreground">
+                          {metric.name}
+                        </p>
+                        <p className="mt-0.5 text-base font-bold tabular-nums text-foreground">
+                          {formatRatingValue(val!.actualValue, metric.unit)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* 4. Підсумки мотивацій */}
+              {archiveStoreDetail.motivations.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Результати мотивацій ({archiveStoreDetail.motivations.length})
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {archiveStoreDetail.motivations.map((mot) => {
+                      const emp = mot.employeeId
+                        ? employeeById.get(mot.employeeId)
+                        : null;
+                      return (
+                        <div
+                          key={mot.id}
+                          className="rounded-lg border border-border/80 bg-muted/15 p-2.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground">
+                              {mot.title}
+                            </span>
+                            <Badge variant="outline" className="text-[10px]">
+                              {RATING_MOTIVATION_STATUS_LABELS[mot.status]}
+                            </Badge>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {emp ? emp.displayName : "Магазин"}
+                            {mot.rewardText ? ` · ${mot.rewardText}` : ""}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
         </>
       )}
     </div>

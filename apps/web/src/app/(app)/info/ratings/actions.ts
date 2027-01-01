@@ -9,6 +9,8 @@ import {
   STORE_RATINGS_VISIBILITY_LABELS,
   STORE_RATINGS_VISIBILITY_OPTIONS,
   formatPeriodMonthUk,
+  getCalendarDaysInMonth,
+  getKyivTodayIsoDate,
   parseStoreRatingsSettings,
   type Json,
   type NetworkNpsRowKind,
@@ -20,7 +22,6 @@ import {
   type StoreRatingsSettings,
   type StoreRatingsVisibility,
 } from "@ses-helper/shared";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { requireActiveUser, requireAdmin } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -55,7 +56,28 @@ function serializeStoreRatingsSettings(
         lowTierMultiplier: s.salaryConfig.kpiMultiplier.lowTierMultiplier,
       },
     },
+    closedMonths: s.closedMonths,
   };
+}
+
+async function assertPeriodMonthOpen(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  periodMonth: string
+): Promise<RatingsActionState | null> {
+  const { data: settingsRow } = await supabase
+    .from("app_page_settings")
+    .select("settings")
+    .eq("page_key", "store_ratings")
+    .maybeSingle();
+
+  const currentSettings = parseStoreRatingsSettings(settingsRow?.settings);
+  if (currentSettings.closedMonths.includes(periodMonth)) {
+    return {
+      status: "error",
+      message: `Місяць «${formatPeriodMonthUk(periodMonth)}» вже закрито в архів («Історія»). Редагування закритого місяця заборонено.`,
+    };
+  }
+  return null;
 }
 
 export interface RatingsActionState {
@@ -108,7 +130,7 @@ async function requireRatingsEditorForSnapshot(snapshotId: string): Promise<
   const supabase = await createClient();
   const { data: snap, error: snapError } = await supabase
     .from("rating_snapshots")
-    .select("id, store_id")
+    .select("id, store_id, period_month")
     .eq("id", snapshotId)
     .maybeSingle();
 
@@ -117,6 +139,11 @@ async function requireRatingsEditorForSnapshot(snapshotId: string): Promise<
       ok: false,
       error: { status: "error", message: "Зріз не знайдено." },
     };
+  }
+
+  const closedErr = await assertPeriodMonthOpen(supabase, snap.period_month);
+  if (closedErr) {
+    return { ok: false, error: closedErr };
   }
 
   if (user.role === "store" && snap.store_id !== user.id) {
@@ -591,264 +618,7 @@ export async function deleteRatingMetricAction(
 }
 
 /* ============================================================================
- * 3. Зрізи показників (тижневі / довільні дати + підсумок місяця, тільки admin)
- * ============================================================================ */
-
-export interface SnapshotPayload {
-  id?: string;
-  storeId: string;
-  periodMonth: string;
-  snapshotDate: string;
-  label: string;
-  isMonthlySummary: boolean;
-  notes: string;
-  copyFromPrevious?: boolean;
-}
-
-export async function createRatingSnapshotAction(
-  payload: SnapshotPayload
-): Promise<RatingsActionState> {
-  const admin = await requireAdmin();
-
-  if (!UUID_PATTERN.test(payload.storeId)) {
-    return { status: "error", message: "Оберіть магазин." };
-  }
-  const periodMonth = String(payload.periodMonth ?? "").trim();
-  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
-    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
-  }
-  const snapshotDate = String(payload.snapshotDate ?? "").trim();
-  if (!ISO_DATE_PATTERN.test(snapshotDate)) {
-    return { status: "error", message: "Вкажіть коректну дату зрізу." };
-  }
-  const label = String(payload.label ?? "").trim().slice(0, 120);
-  if (!label) {
-    return { status: "error", message: "Вкажіть назву зрізу." };
-  }
-  const notes = String(payload.notes ?? "").trim().slice(0, 1000);
-
-  const supabase = await createClient();
-
-  if (payload.isMonthlySummary) {
-    await supabase
-      .from("rating_snapshots")
-      .update({ is_monthly_summary: false, updated_by: admin.id })
-      .eq("store_id", payload.storeId)
-      .eq("period_month", periodMonth)
-      .eq("is_monthly_summary", true);
-  }
-
-  // Знаходимо попередній зріз цього магазину ДО вставки, якщо потрібне копіювання
-  let prevSnapshotId: string | null = null;
-  if (payload.copyFromPrevious) {
-    const { data: prevRows } = await supabase
-      .from("rating_snapshots")
-      .select("id")
-      .eq("store_id", payload.storeId)
-      .order("period_month", { ascending: false })
-      .order("snapshot_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(1);
-    prevSnapshotId = prevRows?.[0]?.id ?? null;
-  }
-
-  const { data: created, error } = await supabase
-    .from("rating_snapshots")
-    .insert({
-      store_id: payload.storeId,
-      period_month: periodMonth,
-      snapshot_date: snapshotDate,
-      label,
-      is_monthly_summary: Boolean(payload.isMonthlySummary),
-      notes,
-      created_by: admin.id,
-      updated_by: admin.id,
-    })
-    .select("id")
-    .single();
-
-  if (error || !created) {
-    return {
-      status: "error",
-      message: `Не вдалося створити зріз: ${error?.message ?? "помилка БД"}`,
-    };
-  }
-
-  if (prevSnapshotId) {
-    const [{ data: prevValues }, { data: prevMotivations }, { data: prevNps }] =
-      await Promise.all([
-        supabase
-          .from("rating_values")
-          .select("metric_id, employee_id, actual_value, target_value, comment")
-          .eq("snapshot_id", prevSnapshotId),
-        supabase
-          .from("rating_motivations")
-          .select(
-            "employee_id, title, progress_text, reward_text, status, comment, sort_order"
-          )
-          .eq("snapshot_id", prevSnapshotId),
-        supabase
-          .from("rating_nps_entries")
-          .select(
-            "employee_id, total_checks, loyalty_checks, promoters_count, passives_count, detractors_count, nps_percent, loyalty_share_percent, response_share_percent, comment"
-          )
-          .eq("snapshot_id", prevSnapshotId),
-      ]);
-
-    if (prevValues && prevValues.length > 0) {
-      await supabase.from("rating_values").insert(
-        prevValues.map((row) => ({
-          snapshot_id: created.id,
-          metric_id: row.metric_id,
-          employee_id: row.employee_id,
-          actual_value: row.actual_value,
-          target_value: row.target_value,
-          comment: row.comment,
-          created_by: admin.id,
-          updated_by: admin.id,
-        }))
-      );
-    }
-
-    if (prevMotivations && prevMotivations.length > 0) {
-      await supabase.from("rating_motivations").insert(
-        prevMotivations.map((row) => ({
-          snapshot_id: created.id,
-          employee_id: row.employee_id,
-          title: row.title,
-          progress_text: row.progress_text,
-          reward_text: row.reward_text,
-          status: row.status,
-          comment: row.comment,
-          sort_order: row.sort_order,
-          created_by: admin.id,
-          updated_by: admin.id,
-        }))
-      );
-    }
-
-    if (prevNps && prevNps.length > 0) {
-      await supabase.from("rating_nps_entries").insert(
-        prevNps.map((row) => ({
-          snapshot_id: created.id,
-          employee_id: row.employee_id,
-          total_checks: row.total_checks,
-          loyalty_checks: row.loyalty_checks,
-          promoters_count: row.promoters_count,
-          passives_count: row.passives_count,
-          detractors_count: row.detractors_count,
-          nps_percent: row.nps_percent,
-          loyalty_share_percent: row.loyalty_share_percent,
-          response_share_percent: row.response_share_percent,
-          comment: row.comment,
-          created_by: admin.id,
-          updated_by: admin.id,
-        }))
-      );
-    }
-  }
-
-  revalidateRatingsPath();
-  return {
-    status: "success",
-    message: `Зріз «${label}» створено.`,
-    createdId: created.id,
-  };
-}
-
-export async function updateRatingSnapshotAction(
-  payload: SnapshotPayload
-): Promise<RatingsActionState> {
-  const admin = await requireAdmin();
-
-  if (!payload.id || !UUID_PATTERN.test(payload.id)) {
-    return { status: "error", message: "Некоректний ідентифікатор зрізу." };
-  }
-  const periodMonth = String(payload.periodMonth ?? "").trim();
-  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
-    return { status: "error", message: "Некоректний формат місяця (YYYY-MM)." };
-  }
-  const snapshotDate = String(payload.snapshotDate ?? "").trim();
-  if (!ISO_DATE_PATTERN.test(snapshotDate)) {
-    return { status: "error", message: "Вкажіть коректну дату зрізу." };
-  }
-  const label = String(payload.label ?? "").trim().slice(0, 120);
-  if (!label) {
-    return { status: "error", message: "Вкажіть назву зрізу." };
-  }
-  const notes = String(payload.notes ?? "").trim().slice(0, 1000);
-
-  const supabase = await createClient();
-  const { data: current } = await supabase
-    .from("rating_snapshots")
-    .select("id, store_id")
-    .eq("id", payload.id)
-    .maybeSingle();
-
-  if (!current) {
-    return { status: "error", message: "Зріз не знайдено." };
-  }
-
-  if (payload.isMonthlySummary) {
-    await supabase
-      .from("rating_snapshots")
-      .update({ is_monthly_summary: false, updated_by: admin.id })
-      .eq("store_id", current.store_id)
-      .eq("period_month", periodMonth)
-      .eq("is_monthly_summary", true)
-      .neq("id", payload.id);
-  }
-
-  const { error } = await supabase
-    .from("rating_snapshots")
-    .update({
-      period_month: periodMonth,
-      snapshot_date: snapshotDate,
-      label,
-      is_monthly_summary: Boolean(payload.isMonthlySummary),
-      notes,
-      updated_by: admin.id,
-    })
-    .eq("id", payload.id);
-
-  if (error) {
-    return {
-      status: "error",
-      message: `Не вдалося оновити зріз: ${error.message}`,
-    };
-  }
-
-  revalidateRatingsPath();
-  return { status: "success", message: `Зріз «${label}» оновлено.` };
-}
-
-export async function deleteRatingSnapshotAction(
-  snapshotId: string
-): Promise<RatingsActionState> {
-  await requireAdmin();
-  if (!UUID_PATTERN.test(snapshotId)) {
-    return { status: "error", message: "Некоректний ідентифікатор зрізу." };
-  }
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("rating_snapshots")
-    .delete()
-    .eq("id", snapshotId);
-
-  if (error) {
-    return {
-      status: "error",
-      message: `Не вдалося видалити зріз: ${error.message}`,
-    };
-  }
-
-  revalidateRatingsPath();
-  return { status: "success", message: "Зріз видалено." };
-}
-
-/* ============================================================================
- * 3Б. Спільні мережеві зрізи (створення/оновлення/видалення одразу для всіх магазинів)
+ * 3. Спільні мережеві зрізи (створення/оновлення/видалення одразу для всіх магазинів)
  * ============================================================================ */
 
 export interface NetworkSlicePayload {
@@ -882,6 +652,8 @@ export async function createNetworkSliceAction(
   const notes = String(payload.notes ?? "").trim().slice(0, 1000);
 
   const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
 
   const [{ data: storeRows, error: storeErr }, { data: existingOnDate }] =
     await Promise.all([
@@ -1127,6 +899,12 @@ export async function updateNetworkSliceAction(
   const notes = String(payload.notes ?? "").trim().slice(0, 1000);
 
   const supabase = await createClient();
+  const closedOrigErr = await assertPeriodMonthOpen(supabase, origMonth);
+  if (closedOrigErr) return closedOrigErr;
+  if (periodMonth !== origMonth) {
+    const closedTargetErr = await assertPeriodMonthOpen(supabase, periodMonth);
+    if (closedTargetErr) return closedTargetErr;
+  }
   const dateChanged = origMonth !== periodMonth || origDate !== snapshotDate;
 
   if (dateChanged) {
@@ -1226,6 +1004,9 @@ export async function deleteNetworkSliceAction(
   }
 
   const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
+
   const [{ error: snapErr }, { error: netErr }] = await Promise.all([
     supabase
       .from("rating_snapshots")
@@ -1271,6 +1052,19 @@ export async function closeRatingMonthAction(
   }
 
   const supabase = await createClient();
+  const { data: settingsRow } = await supabase
+    .from("app_page_settings")
+    .select("settings")
+    .eq("page_key", "store_ratings")
+    .maybeSingle();
+
+  const currentSettings = parseStoreRatingsSettings(settingsRow?.settings);
+  if (currentSettings.closedMonths.includes(periodMonth)) {
+    return {
+      status: "error",
+      message: `Місяць «${formatPeriodMonthUk(periodMonth)}» вже закрито та заархівовано в «Історію».`,
+    };
+  }
 
   // Рахуємо скільки проміжних дат буде очищено (для зрозумілого повідомлення)
   const [{ data: monthSnaps }, { data: monthNet }] = await Promise.all([
@@ -1307,6 +1101,7 @@ export async function closeRatingMonthAction(
   }
 
   const removedDatesCount = Math.max(0, allDates.size - 1);
+  const fullDaysInMonth = getCalendarDaysInMonth(periodMonth);
 
   // 1. Видаляємо всі проміжні зрізи цього місяця, крім підсумкової дати
   const [{ error: delSnapErr }, { error: delNetErr }] = await Promise.all([
@@ -1329,11 +1124,15 @@ export async function closeRatingMonthAction(
     };
   }
 
-  // 2. Позначаємо залишений зріз як «Підсумок місяця»
+  // 2. Позначаємо залишений зріз як «Підсумок місяця» і фіксуємо повну кількість днів місяця
   const [{ error: updSnapErr }, { error: updNetErr }] = await Promise.all([
     supabase
       .from("rating_snapshots")
-      .update({ is_monthly_summary: true, updated_by: admin.id })
+      .update({
+        is_monthly_summary: true,
+        worked_days: fullDaysInMonth,
+        updated_by: admin.id,
+      })
       .eq("period_month", periodMonth)
       .eq("snapshot_date", summarySnapshotDate),
     supabase
@@ -1350,13 +1149,39 @@ export async function closeRatingMonthAction(
     };
   }
 
+  // 3. Архівуємо місяць у `closedMonths` (після цього його редагування заблоковано, дані живуть в «Історії»)
+  const nextClosedMonths = Array.from(
+    new Set([...currentSettings.closedMonths, periodMonth])
+  ).sort((a, b) => b.localeCompare(a));
+
+  const { error: settingsErr } = await supabase
+    .from("app_page_settings")
+    .upsert(
+      {
+        page_key: "store_ratings",
+        settings: serializeStoreRatingsSettings({
+          ...currentSettings,
+          closedMonths: nextClosedMonths,
+        }),
+        updated_by: admin.id,
+      },
+      { onConflict: "page_key" }
+    );
+
+  if (settingsErr) {
+    return {
+      status: "error",
+      message: `Не вдалося заархівувати місяць: ${settingsErr.message}`,
+    };
+  }
+
   revalidateRatingsPath();
   return {
     status: "success",
     message:
       removedDatesCount > 0
-        ? `Місяць закрито: підсумком зафіксовано «${summaryLabel || summarySnapshotDate}», видалено проміжних зрізів: ${removedDatesCount}.`
-        : `Місяць закрито: «${summaryLabel || summarySnapshotDate}» зафіксовано як підсумок місяця.`,
+        ? `Місяць «${formatPeriodMonthUk(periodMonth)}» закрито та заархівовано в «Історію» (очищено проміжних зрізів: ${removedDatesCount}). Тепер можна внести план на новий місяць.`
+        : `Місяць «${formatPeriodMonthUk(periodMonth)}» закрито та заархівовано в «Історію» без можливості редагування. Тепер можна внести план на новий місяць.`,
   };
 }
 
@@ -2225,6 +2050,8 @@ export async function batchImportNetworkNpsAction(
   }
 
   const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
 
   // Беремо актуальні назву та статус «Підсумок місяця» з наявного зрізу в БД (якщо вже створений)
   const { data: sliceSample } = await supabase
@@ -2598,43 +2425,6 @@ export async function batchImportNetworkNpsAction(
   };
 }
 
-export async function deleteNetworkNpsSliceAction(
-  periodMonth: string,
-  snapshotDate: string
-): Promise<RatingsActionState> {
-  await requireAdmin();
-
-  if (
-    !PERIOD_MONTH_PATTERN.test(periodMonth) ||
-    !ISO_DATE_PATTERN.test(snapshotDate)
-  ) {
-    return {
-      status: "error",
-      message: "Некоректний період або дата мережевого зрізу.",
-    };
-  }
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("rating_network_nps_entries")
-    .delete()
-    .eq("period_month", periodMonth)
-    .eq("snapshot_date", snapshotDate);
-
-  if (error) {
-    return {
-      status: "error",
-      message: `Не вдалося видалити мережевий зріз: ${error.message}`,
-    };
-  }
-
-  revalidateRatingsPath();
-  return {
-    status: "success",
-    message: "Імпортований мережевий зріз видалено.",
-  };
-}
-
 /* ============================================================================
  * 9. Модуль «Виконання плану»: категорії, плани магазинів, розподіл по днях і факт
  * ============================================================================ */
@@ -2643,6 +2433,7 @@ export interface PlanCategoryPayload {
   id?: string;
   name: string;
   defaultSharePercent: number;
+  parentCategoryId?: string | null;
   isActive?: boolean;
 }
 
@@ -2663,7 +2454,40 @@ export async function createPlanCategoryAction(
     };
   }
 
+  const rawParentId =
+    typeof payload.parentCategoryId === "string"
+      ? payload.parentCategoryId.trim()
+      : "";
+  const parentCategoryId = rawParentId.length > 0 ? rawParentId : null;
+  if (parentCategoryId && !UUID_PATTERN.test(parentCategoryId)) {
+    return {
+      status: "error",
+      message: "Некоректний ідентифікатор батьківської категорії.",
+    };
+  }
+
   const supabase = await createClient();
+  if (parentCategoryId) {
+    const { data: parentRow } = await supabase
+      .from("rating_plan_categories")
+      .select("id, parent_category_id")
+      .eq("id", parentCategoryId)
+      .maybeSingle();
+    if (!parentRow) {
+      return {
+        status: "error",
+        message: "Обрану батьківську категорію плану не знайдено.",
+      };
+    }
+    if (parentRow.parent_category_id) {
+      return {
+        status: "error",
+        message:
+          "Не можна прив'язати до іншої підкатегорії. Оберіть основну категорію плану.",
+      };
+    }
+  }
+
   const { data: last } = await supabase
     .from("rating_plan_categories")
     .select("sort_order")
@@ -2676,7 +2500,8 @@ export async function createPlanCategoryAction(
     .from("rating_plan_categories")
     .insert({
       name,
-      default_share_percent: Math.round(share * 100) / 100,
+      default_share_percent: parentCategoryId ? 0 : Math.round(share * 100) / 100,
+      parent_category_id: parentCategoryId,
       sort_order: nextSortOrder,
       is_active: payload.isActive !== false,
     })
@@ -2696,7 +2521,9 @@ export async function createPlanCategoryAction(
   revalidateRatingsPath();
   return {
     status: "success",
-    message: `Категорію плану «${name}» додано.`,
+    message: parentCategoryId
+      ? `Підкатегорію оплати «${name}» додано.`
+      : `Категорію плану «${name}» додано.`,
     createdId: data?.id,
   };
 }
@@ -2721,14 +2548,83 @@ export async function updatePlanCategoryAction(
     };
   }
 
+  const hasParentField = payload.parentCategoryId !== undefined;
+  const rawParentId =
+    typeof payload.parentCategoryId === "string"
+      ? payload.parentCategoryId.trim()
+      : "";
+  const parentCategoryId = rawParentId.length > 0 ? rawParentId : null;
+
+  if (hasParentField && parentCategoryId) {
+    if (!UUID_PATTERN.test(parentCategoryId)) {
+      return {
+        status: "error",
+        message: "Некоректний ідентифікатор батьківської категорії.",
+      };
+    }
+    if (parentCategoryId === payload.id) {
+      return {
+        status: "error",
+        message: "Категорія не може входити сама в себе.",
+      };
+    }
+  }
+
   const supabase = await createClient();
+  if (hasParentField && parentCategoryId) {
+    const [{ data: parentRow }, { data: childrenRows }] = await Promise.all([
+      supabase
+        .from("rating_plan_categories")
+        .select("id, parent_category_id")
+        .eq("id", parentCategoryId)
+        .maybeSingle(),
+      supabase
+        .from("rating_plan_categories")
+        .select("id")
+        .eq("parent_category_id", payload.id)
+        .limit(1),
+    ]);
+
+    if (!parentRow) {
+      return {
+        status: "error",
+        message: "Обрану батьківську категорію плану не знайдено.",
+      };
+    }
+    if (parentRow.parent_category_id) {
+      return {
+        status: "error",
+        message:
+          "Не можна прив'язати до іншої підкатегорії. Оберіть основну категорію плану.",
+      };
+    }
+    if (childrenRows && childrenRows.length > 0) {
+      return {
+        status: "error",
+        message:
+          "Ця категорія вже має власні підкатегорії — спочатку відв'яжіть їх.",
+      };
+    }
+  }
+
+  const updatePatch: {
+    name: string;
+    default_share_percent: number;
+    is_active: boolean;
+    parent_category_id?: string | null;
+  } = {
+    name,
+    default_share_percent:
+      hasParentField && parentCategoryId ? 0 : Math.round(share * 100) / 100,
+    is_active: payload.isActive !== false,
+  };
+  if (hasParentField) {
+    updatePatch.parent_category_id = parentCategoryId;
+  }
+
   const { error } = await supabase
     .from("rating_plan_categories")
-    .update({
-      name,
-      default_share_percent: Math.round(share * 100) / 100,
-      is_active: payload.isActive !== false,
-    })
+    .update(updatePatch)
     .eq("id", payload.id);
 
   if (error) {
@@ -2743,137 +2639,6 @@ export async function updatePlanCategoryAction(
 
   revalidateRatingsPath();
   return { status: "success", message: `Категорію «${name}» оновлено.` };
-}
-
-export async function saveAllPlanCategorySharesAction(
-  items: Array<{ id: string; defaultSharePercent: number }>
-): Promise<RatingsActionState> {
-  await requireAdmin();
-
-  if (!Array.isArray(items) || items.length === 0) {
-    return { status: "error", message: "Немає категорій для збереження." };
-  }
-
-  const cleaned: Array<{ id: string; share: number }> = [];
-  for (const item of items) {
-    if (!UUID_PATTERN.test(item.id)) continue;
-    const share = Number(item.defaultSharePercent);
-    if (!Number.isFinite(share) || share < 0 || share > 100) {
-      return {
-        status: "error",
-        message: "Кожна частка має бути числом від 0 до 100%.",
-      };
-    }
-    cleaned.push({ id: item.id, share: Math.round(share * 100) / 100 });
-  }
-
-  const supabase = await createClient();
-  const results = await Promise.all(
-    cleaned.map((item) =>
-      supabase
-        .from("rating_plan_categories")
-        .update({ default_share_percent: item.share })
-        .eq("id", item.id)
-    )
-  );
-
-  const failed = results.find((r) => r.error);
-  if (failed?.error) {
-    return {
-      status: "error",
-      message: `Не вдалося оновити частки: ${failed.error.message}`,
-    };
-  }
-
-  revalidateRatingsPath();
-  return {
-    status: "success",
-    message: "Стартові частки категорій плану за замовчуванням оновлено.",
-  };
-}
-
-export async function saveMonthlyPlanSharesAction(
-  periodMonth: string,
-  categoryShares: Record<string, number>
-): Promise<RatingsActionState> {
-  const admin = await requireAdmin();
-
-  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
-    return { status: "error", message: "Некоректний звітний місяць." };
-  }
-
-  const cleaned: Record<string, number> = {};
-  for (const [catId, rawVal] of Object.entries(categoryShares ?? {})) {
-    if (!UUID_PATTERN.test(catId)) continue;
-    const num = Number(rawVal);
-    if (!Number.isFinite(num) || num < 0 || num > 100) {
-      return {
-        status: "error",
-        message: "Кожна частка має бути числом від 0 до 100%.",
-      };
-    }
-    cleaned[catId] = Math.round(num * 100) / 100;
-  }
-
-  if (Object.keys(cleaned).length === 0) {
-    return {
-      status: "error",
-      message: "Немає активних категорій для збереження часток.",
-    };
-  }
-
-  const supabase = await createClient();
-  const { error } = await supabase.from("rating_monthly_plan_shares").upsert(
-    {
-      period_month: periodMonth,
-      category_shares: cleaned,
-      created_by: admin.id,
-      updated_by: admin.id,
-    },
-    { onConflict: "period_month" }
-  );
-
-  if (error) {
-    return {
-      status: "error",
-      message: `Не вдалося зберегти частки на місяць: ${error.message}`,
-    };
-  }
-
-  revalidateRatingsPath();
-  return {
-    status: "success",
-    message: `Частки плану на ${formatPeriodMonthUk(periodMonth)} збережено для всіх магазинів.`,
-  };
-}
-
-export async function resetMonthlyPlanSharesAction(
-  periodMonth: string
-): Promise<RatingsActionState> {
-  await requireAdmin();
-
-  if (!PERIOD_MONTH_PATTERN.test(periodMonth)) {
-    return { status: "error", message: "Некоректний звітний місяць." };
-  }
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("rating_monthly_plan_shares")
-    .delete()
-    .eq("period_month", periodMonth);
-
-  if (error) {
-    return {
-      status: "error",
-      message: `Не вдалося скинути частки на місяць: ${error.message}`,
-    };
-  }
-
-  revalidateRatingsPath();
-  return {
-    status: "success",
-    message: `Частки на ${formatPeriodMonthUk(periodMonth)} скинуто (застосовуватимуться частки попереднього місяця або за замовчуванням).`,
-  };
 }
 
 export async function movePlanCategoryAction(
@@ -3001,6 +2766,8 @@ export async function saveStorePlansAndActualsAction(input: {
   }
 
   const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
 
   // 0. Оновлюємо помісячні мережеві частки категорій (якщо передано з Excel-імпорту)
   if (hasMonthlySharesUpdate) {
@@ -3059,7 +2826,7 @@ export async function saveStorePlansAndActualsAction(input: {
     );
   }
 
-  // Підтягуємо існуючі зрізи за дату, якщо передано `snapshotDate` без явного `snapshotId`
+  // Підтягуємо існуючі зрізи за обраний місяць або автоматично відкриваємо новий звітний період для всіх магазинів
   const snapshotByStore = new Map<string, string>();
   if (input.snapshotDate && ISO_DATE_PATTERN.test(input.snapshotDate)) {
     const { data: snaps } = await supabase
@@ -3069,6 +2836,70 @@ export async function saveStorePlansAndActualsAction(input: {
       .eq("snapshot_date", input.snapshotDate);
     for (const s of snaps ?? []) {
       snapshotByStore.set(s.store_id, s.id);
+    }
+  }
+
+  const [{ data: allStores }, { data: existingMonthSnaps }] = await Promise.all([
+    supabase.from("store_profiles").select("profile_id"),
+    supabase
+      .from("rating_snapshots")
+      .select("id, store_id, snapshot_date, label")
+      .eq("period_month", periodMonth)
+      .order("snapshot_date", { ascending: false })
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const storesWithMonthSnap = new Set<string>();
+  for (const s of existingMonthSnaps ?? []) {
+    storesWithMonthSnap.add(s.store_id);
+    if (!snapshotByStore.has(s.store_id)) {
+      snapshotByStore.set(s.store_id, s.id);
+    }
+  }
+
+  const missingStoreIds = (allStores ?? [])
+    .map((s) => s.profile_id)
+    .filter((id) => !storesWithMonthSnap.has(id));
+
+  let autoOpenedMonth = false;
+  if (missingStoreIds.length > 0) {
+    const existingDate = existingMonthSnaps?.[0]?.snapshot_date;
+    const existingLabel = existingMonthSnaps?.[0]?.label;
+    const todayIso = getKyivTodayIsoDate();
+    const targetDate =
+      existingDate ??
+      (input.snapshotDate &&
+      ISO_DATE_PATTERN.test(input.snapshotDate) &&
+      input.snapshotDate.startsWith(periodMonth)
+        ? input.snapshotDate
+        : todayIso.startsWith(periodMonth)
+          ? todayIso
+          : `${periodMonth}-01`);
+    const targetLabel = existingLabel || formatPeriodMonthUk(periodMonth);
+
+    const { data: insertedSnaps } = await supabase
+      .from("rating_snapshots")
+      .insert(
+        missingStoreIds.map((storeId) => ({
+          store_id: storeId,
+          period_month: periodMonth,
+          snapshot_date: targetDate,
+          label: targetLabel,
+          is_monthly_summary: false,
+          notes: "",
+          created_by: admin.id,
+          updated_by: admin.id,
+        }))
+      )
+      .select("id, store_id");
+
+    if (insertedSnaps && insertedSnaps.length > 0) {
+      autoOpenedMonth = storesWithMonthSnap.size === 0;
+      for (const s of insertedSnaps) {
+        if (!snapshotByStore.has(s.store_id)) {
+          snapshotByStore.set(s.store_id, s.id);
+        }
+      }
     }
   }
 
@@ -3220,9 +3051,12 @@ export async function saveStorePlansAndActualsAction(input: {
 
   return {
     status: "success",
+    createdId: periodMonth,
     message:
       parts.length > 0
-        ? `Дані плану збережено (${parts.join(", ")}).`
+        ? autoOpenedMonth
+          ? `Робочий місяць «${formatPeriodMonthUk(periodMonth)}» відкрито та план збережено (${parts.join(", ")}).`
+          : `Дані плану за ${formatPeriodMonthUk(periodMonth)} збережено (${parts.join(", ")}).`
         : "Зміни плану збережено.",
   };
 }
@@ -3267,6 +3101,9 @@ export async function saveEmployeePlanAllocationsAction(input: {
   }
 
   const supabase = await createClient();
+  const closedErr = await assertPeriodMonthOpen(supabase, periodMonth);
+  if (closedErr) return closedErr;
+
   const { data: storeEmpRows } = await supabase
     .from("employee_profiles")
     .select("profile_id")
@@ -3346,53 +3183,6 @@ export async function saveEmployeePlanAllocationsAction(input: {
   return {
     status: "success",
     message: `Розподіл плану по працівниках збережено (${upsertRows.length}).`,
-  };
-}
-
-/**
- * Оновлює кількість відпрацьованих днів у зрізі (для точного розрахунку денного плану та прогнозу).
- * Доступно `admin` і `store` (лише для власного зрізу).
- */
-export async function updateSnapshotWorkedDaysAction(
-  snapshotId: string,
-  workedDays: number | null
-): Promise<RatingsActionState> {
-  const access = await requireRatingsEditorForSnapshot(snapshotId);
-  if (!access.ok) return access.error;
-  const { user, supabase } = access;
-
-  let cleanWorkedDays: number | null = null;
-  if (workedDays !== null) {
-    const n = Math.round(Number(workedDays));
-    if (!Number.isFinite(n) || n < 1 || n > 31) {
-      return {
-        status: "error",
-        message: "Кількість відпрацьованих днів має бути від 1 до 31.",
-      };
-    }
-    cleanWorkedDays = n;
-  }
-
-  const client = user.role === "admin" ? supabase : createAdminClient();
-  const { error } = await client
-    .from("rating_snapshots")
-    .update({ worked_days: cleanWorkedDays, updated_by: user.id })
-    .eq("id", snapshotId);
-
-  if (error) {
-    return {
-      status: "error",
-      message: `Не вдалося оновити відпрацьовані дні: ${error.message}`,
-    };
-  }
-
-  revalidateRatingsPath();
-  return {
-    status: "success",
-    message:
-      cleanWorkedDays !== null
-        ? `Відпрацьовано днів оновлено: ${cleanWorkedDays}.`
-        : "Відпрацьовані дні скинуто до автоматичного значення з дати зрізу.",
   };
 }
 

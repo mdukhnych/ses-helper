@@ -5,6 +5,7 @@ import { Loader2, RotateCcw, Wallet } from "lucide-react";
 import {
   DEFAULT_SALARY_CONFIG,
   getDefaultCategoryBonusRate,
+  getOrderedFactCategories,
   resolveCategoryBonusRate,
   type RatingPlanCategory,
   type SalaryConfig,
@@ -68,12 +69,12 @@ export function SalarySettingsDialog({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const activeCategories = React.useMemo(
-    () =>
-      planCategories
-        .filter((c) => c.isActive)
-        .sort(
-          (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "uk")
-        ),
+    () => getOrderedFactCategories(planCategories),
+    [planCategories]
+  );
+
+  const categoryNameById = React.useMemo(
+    () => new Map(planCategories.map((c) => [c.id, c.name])),
     [planCategories]
   );
 
@@ -309,47 +310,63 @@ export function SalarySettingsDialog({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
-                  {activeCategories.map((cat) => (
-                    <tr key={cat.id}>
-                      <td className="border-r border-border/60 px-3 py-2 font-medium text-foreground">
-                        {cat.name}
-                      </td>
-                      <td className="border-r border-border/60 px-2.5 py-1.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <Input
-                            aria-label={`ДМ % для ${cat.name}`}
-                            inputMode="decimal"
-                            value={dmRates[cat.id] ?? "0"}
-                            onChange={(e) =>
-                              setDmRates((prev) => ({
-                                ...prev,
-                                [cat.id]: e.target.value,
-                              }))
-                            }
-                            className="h-7 w-20 px-2 text-right text-xs font-semibold tabular-nums"
-                          />
-                          <span className="text-muted-foreground">%</span>
-                        </div>
-                      </td>
-                      <td className="px-2.5 py-1.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <Input
-                            aria-label={`Продавець % для ${cat.name}`}
-                            inputMode="decimal"
-                            value={sellerRates[cat.id] ?? "0"}
-                            onChange={(e) =>
-                              setSellerRates((prev) => ({
-                                ...prev,
-                                [cat.id]: e.target.value,
-                              }))
-                            }
-                            className="h-7 w-20 px-2 text-right text-xs font-semibold tabular-nums"
-                          />
-                          <span className="text-muted-foreground">%</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {activeCategories.map((cat) => {
+                    const parentName = cat.parentCategoryId
+                      ? categoryNameById.get(cat.parentCategoryId)
+                      : null;
+                    return (
+                      <tr
+                        key={cat.id}
+                        className={cn(parentName && "bg-muted/15")}
+                      >
+                        <td className="border-r border-border/60 px-3 py-2 font-medium text-foreground">
+                          <div className={cn(parentName && "pl-3")}>
+                            <span>{cat.name}</span>
+                            {parentName ? (
+                              <span className="block text-[10px] font-normal text-sky-700 dark:text-sky-300">
+                                У складі плану «{parentName}» (коеф. K від її
+                                виконання)
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="border-r border-border/60 px-2.5 py-1.5">
+                          <div className="flex items-center justify-end gap-1">
+                            <Input
+                              aria-label={`ДМ % для ${cat.name}`}
+                              inputMode="decimal"
+                              value={dmRates[cat.id] ?? "0"}
+                              onChange={(e) =>
+                                setDmRates((prev) => ({
+                                  ...prev,
+                                  [cat.id]: e.target.value,
+                                }))
+                              }
+                              className="h-7 w-20 px-2 text-right text-xs font-semibold tabular-nums"
+                            />
+                            <span className="text-muted-foreground">%</span>
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-1.5">
+                          <div className="flex items-center justify-end gap-1">
+                            <Input
+                              aria-label={`Продавець % для ${cat.name}`}
+                              inputMode="decimal"
+                              value={sellerRates[cat.id] ?? "0"}
+                              onChange={(e) =>
+                                setSellerRates((prev) => ({
+                                  ...prev,
+                                  [cat.id]: e.target.value,
+                                }))
+                              }
+                              className="h-7 w-20 px-2 text-right text-xs font-semibold tabular-nums"
+                            />
+                            <span className="text-muted-foreground">%</span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -2,6 +2,7 @@ import * as React from "react";
 import type { Metadata } from "next";
 import {
   formatEmployeeFullName,
+  getKyivTodayIsoDate,
   parseStorePlanCategoryShares,
   parseStoreRatingsSettings,
   type NetworkNpsRowKind,
@@ -255,6 +256,7 @@ async function RatingsContent() {
       id: row.id,
       name: row.name,
       defaultSharePercent: Number(row.default_share_percent),
+      parentCategoryId: row.parent_category_id ?? null,
       sortOrder: row.sort_order,
       isActive: row.is_active,
       createdAt: row.created_at,
@@ -593,11 +595,14 @@ async function RatingsContent() {
     }
   }
 
+  const todayIsoDate = getKyivTodayIsoDate();
+
   return (
     <RatingsView
       currentUserId={user.id}
       currentUserRole={user.role}
       ownStoreId={ownStoreId}
+      todayIsoDate={todayIsoDate}
       pageTitle={pageTitle}
       isSectionHidden={isSectionHidden}
       settings={settings}

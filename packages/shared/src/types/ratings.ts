@@ -2,6 +2,8 @@
  * Спільні типи та утиліти для розділу «Інформація» → «Рейтинги магазину» (`/info/ratings`).
  */
 
+import { getKyivTodayIsoDate } from './promos';
+
 export type RatingMetricScope = 'store' | 'employee' | 'both';
 
 export const RATING_METRIC_SCOPES: readonly RatingMetricScope[] = [
@@ -168,6 +170,8 @@ export interface StoreRatingsSettings {
   storeReportAliases: Record<string, string>;
   /** Налаштування ставок, відсотків бонусів, Бопіс та податку для розрахунку ЗП. */
   salaryConfig: SalaryConfig;
+  /** Закриті та заархівовані місяці (`YYYY-MM`, лише для перегляду в «Історії»). */
+  closedMonths: string[];
 }
 
 export const DEFAULT_STORE_RATINGS_SETTINGS: StoreRatingsSettings = {
@@ -175,6 +179,7 @@ export const DEFAULT_STORE_RATINGS_SETTINGS: StoreRatingsSettings = {
   npsThresholds: DEFAULT_NPS_THRESHOLDS,
   storeReportAliases: {},
   salaryConfig: DEFAULT_SALARY_CONFIG,
+  closedMonths: [],
 };
 
 function clampFiniteNumber(
@@ -332,6 +337,21 @@ export function parseStoreRatingsSettings(raw: unknown): StoreRatingsSettings {
     },
   };
 
+  const closedMonthsSet = new Set<string>();
+  if (Array.isArray(obj.closedMonths)) {
+    for (const item of obj.closedMonths) {
+      if (
+        typeof item === 'string' &&
+        /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(item.trim())
+      ) {
+        closedMonthsSet.add(item.trim());
+      }
+    }
+  }
+  const closedMonths = Array.from(closedMonthsSet).sort((a, b) =>
+    b.localeCompare(a)
+  );
+
   return {
     colleagueVisibility,
     npsThresholds: {
@@ -357,6 +377,7 @@ export function parseStoreRatingsSettings(raw: unknown): StoreRatingsSettings {
     },
     storeReportAliases,
     salaryConfig,
+    closedMonths,
   };
 }
 
@@ -905,10 +926,102 @@ export interface RatingPlanCategory {
   id: string;
   name: string;
   defaultSharePercent: number;
+  /**
+   * Опціональне посилання на батьківську категорію плану (напр. «Смартфони преміум» → «Основний товар»).
+   * Якщо задано: категорія не має власної частки плану, вводиться окремо по УТ/Бопіс і оплачується по власній ставці ДЗП,
+   * а її продажі автоматично сумуються у виконання плану батьківської категорії (та використовують її коефіцієнт K).
+   */
+  parentCategoryId: string | null;
   sortOrder: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Повертає активні категорії, відсортовані за `sortOrder`, потім за назвою.
+ */
+export function sortActivePlanCategories<
+  T extends Pick<RatingPlanCategory, 'isActive' | 'sortOrder' | 'name'>,
+>(categories: ReadonlyArray<T>): T[] {
+  return categories
+    .filter((c) => c.isActive)
+    .sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'uk')
+    );
+}
+
+/**
+ * Визначає ефективний ID планової (кореневої) категорії для заданої категорії.
+ * Якщо `parentCategoryId` посилається на активну кореневу категорію — повертає його, інакше `cat.id`.
+ */
+export function getEffectivePlanParentId(
+  cat: Pick<RatingPlanCategory, 'id' | 'parentCategoryId'>,
+  activeCategoryById: ReadonlyMap<
+    string,
+    Pick<RatingPlanCategory, 'id' | 'parentCategoryId'>
+  >
+): string {
+  const pid = cat.parentCategoryId;
+  if (!pid || pid === cat.id) return cat.id;
+  const parent = activeCategoryById.get(pid);
+  if (!parent) return cat.id;
+  // Захист від багаторівневої вкладеності або циклів: приймаємо лише кореневого батька
+  if (parent.parentCategoryId && parent.parentCategoryId !== parent.id && activeCategoryById.has(parent.parentCategoryId)) {
+    return cat.id;
+  }
+  return parent.id;
+}
+
+/**
+ * Повертає лише активні планові (кореневі) категорії, між якими розподіляються 100% часток плану.
+ */
+export function getActivePlanRootCategories(
+  categories: ReadonlyArray<RatingPlanCategory>
+): RatingPlanCategory[] {
+  const sorted = sortActivePlanCategories(categories);
+  const byId = new Map(sorted.map((c) => [c.id, c]));
+  return sorted.filter((cat) => getEffectivePlanParentId(cat, byId) === cat.id);
+}
+
+/**
+ * Повертає мапу `parentCategoryId -> активні підкатегорії` (для підказок і групування).
+ */
+export function getActiveSubcategoriesByParent(
+  categories: ReadonlyArray<RatingPlanCategory>
+): Map<string, RatingPlanCategory[]> {
+  const sorted = sortActivePlanCategories(categories);
+  const byId = new Map(sorted.map((c) => [c.id, c]));
+  const map = new Map<string, RatingPlanCategory[]>();
+  for (const cat of sorted) {
+    const parentId = getEffectivePlanParentId(cat, byId);
+    if (parentId !== cat.id) {
+      const list = map.get(parentId) ?? [];
+      list.push(cat);
+      map.set(parentId, list);
+    }
+  }
+  return map;
+}
+
+/**
+ * Повертає всі активні категорії (кореневі + підкатегорії), згруповані так,
+ * щоб підкатегорії йшли одразу після своєї батьківської категорії (зручно для УТ/Бопіс та ДЗП).
+ */
+export function getOrderedFactCategories(
+  categories: ReadonlyArray<RatingPlanCategory>
+): RatingPlanCategory[] {
+  const roots = getActivePlanRootCategories(categories);
+  const subsByParent = getActiveSubcategoriesByParent(categories);
+  const result: RatingPlanCategory[] = [];
+  for (const root of roots) {
+    result.push(root);
+    const subs = subsByParent.get(root.id);
+    if (subs && subs.length > 0) {
+      result.push(...subs);
+    }
+  }
+  return result;
 }
 
 /** Мережеві частки категорій плану продажів на конкретний місяць (спільні для всіх магазинів). */
@@ -997,22 +1110,37 @@ export function getPlanCompletionTone(
   return 'bad';
 }
 
-export function isPrimaryGoodsCategoryName(name: string): boolean {
-  const lower = name.trim().toLowerCase();
-  return lower.includes('основн') || lower === 'от' || lower === 'ot';
+/**
+ * Повертає `true` лише для категорій, по яких відстежується фактична частка в обороті
+ * («Аксесуари» та «Послуги»). Для «Основного товару», «Смартфонів преміум» тощо частка не виводиться.
+ */
+export function isTrackedActualShareCategory(name: string): boolean {
+  const lower = name
+    .trim()
+    .toLowerCase()
+    .replace(/a/g, 'а')
+    .replace(/c/g, 'с');
+  return (
+    lower.includes('аксесуар') ||
+    lower.includes('акс') ||
+    /(?:^|\s)асс(?:$|\s)/.test(lower) ||
+    lower.includes('послуг') ||
+    lower.includes('сервіс') ||
+    lower.includes('услуг')
+  );
 }
 
 /**
  * Кольорова зона фактичної частки категорії в обороті відносно планової частки:
- * для «Основного товару» завжди нейтральна (`'none'`), а для решти категорій
- * (`Аксесуари`, `Послуги` тощо) порівнює `Факт частка ÷ Планова частка` за порогом <90% / 90–100% / >=100%.
+ * застосовується лише до «Аксесуари» та «Послуги» (`Факт частка ÷ Планова частка`
+ * за порогом <90% червоний / 90–100% жовтий / >=100% зелений).
  */
 export function getActualShareTone(
   actualSharePercent: number | null,
   plannedSharePercent: number | null,
   categoryName?: string
 ): PlanCompletionTone {
-  if (categoryName && isPrimaryGoodsCategoryName(categoryName)) {
+  if (categoryName && !isTrackedActualShareCategory(categoryName)) {
     return 'none';
   }
   if (
@@ -1070,7 +1198,7 @@ export function resolveNetworkMonthlyCategoryShares(
   sourceMonth: string | null;
   totalSharePercent: number;
 } {
-  const active = categories.filter((c) => c.isActive);
+  const active = getActivePlanRootCategories(categories);
   const hasAnyActiveShare = (map: Record<string, number>) =>
     active.some((cat) => Object.prototype.hasOwnProperty.call(map, cat.id));
 
@@ -1141,7 +1269,7 @@ export function resolveStoreCategoryShares(
   sourceMonth: string | null;
   totalSharePercent: number;
 } {
-  const active = categories.filter((c) => c.isActive);
+  const active = getActivePlanRootCategories(categories);
   const customMap = storePlan?.categoryShares ?? {};
   const hasCustomOverride = active.some((cat) =>
     Object.prototype.hasOwnProperty.call(customMap, cat.id)
@@ -1318,6 +1446,8 @@ export function computeEmployeePlanTargets(input: {
 export interface ComputedSalesPlanCategoryItem {
   categoryId: string;
   name: string;
+  /** Назви підкатегорій оплати, чиї продажі автоматично просумовано в цю категорію плану. */
+  includedSubcategoryNames: string[];
   sharePercent: number;
   planAmount: number | null;
   actualAmount: number | null;
@@ -1346,10 +1476,35 @@ export function computeSalesPlanSummary(input: {
   categories: RatingPlanCategory[];
   categoryShares: Record<string, number>;
   actualsByCategory: Map<string, number>;
+  /** Для закритих архівних місяців приховує пізніше додані категорії з нульовою часткою та нульовим фактом. */
+  hideZeroCategories?: boolean;
 }): ComputedSalesPlanSummary {
-  const activeCategories = input.categories
-    .filter((c) => c.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'uk'));
+  const allActiveCategories = sortActivePlanCategories(input.categories);
+  const activeById = new Map(allActiveCategories.map((c) => [c.id, c]));
+  const rootPlanCategories = getActivePlanRootCategories(input.categories);
+  const subsByParent = getActiveSubcategoriesByParent(input.categories);
+
+  // Сумуємо продажі підкатегорій (напр. «Смартфони преміум») у їх батьківську категорію плану («Основний товар»)
+  const rolledActuals = new Map<string, number>();
+  const rolledHasActual = new Set<string>();
+  for (const cat of allActiveCategories) {
+    const val = input.actualsByCategory.get(cat.id);
+    if (val !== undefined && Number.isFinite(val)) {
+      const targetId = getEffectivePlanParentId(cat, activeById);
+      rolledActuals.set(targetId, (rolledActuals.get(targetId) ?? 0) + val);
+      rolledHasActual.add(targetId);
+    }
+  }
+
+  const filteredActive = input.hideZeroCategories
+    ? rootPlanCategories.filter((cat) => {
+        const share = Number(input.categoryShares[cat.id] ?? 0) || 0;
+        const actual = rolledActuals.get(cat.id) ?? 0;
+        return share > 0 || actual > 0;
+      })
+    : rootPlanCategories;
+  const activeCategories =
+    filteredActive.length > 0 ? filteredActive : rootPlanCategories;
 
   const totalPlanAmount =
     input.totalPlanAmount !== null &&
@@ -1363,8 +1518,8 @@ export function computeSalesPlanSummary(input: {
   let actualSum = 0;
   let hasActuals = false;
   for (const cat of activeCategories) {
-    const val = input.actualsByCategory.get(cat.id);
-    if (val !== undefined && Number.isFinite(val)) {
+    if (rolledHasActual.has(cat.id)) {
+      const val = rolledActuals.get(cat.id) ?? 0;
       actualSum += val;
       hasActuals = true;
     }
@@ -1376,7 +1531,10 @@ export function computeSalesPlanSummary(input: {
     (cat) => {
       const sharePercent = Math.min(
         100,
-        Math.max(0, Number(input.categoryShares[cat.id] ?? cat.defaultSharePercent) || 0)
+        Math.max(
+          0,
+          Number(input.categoryShares[cat.id] ?? cat.defaultSharePercent) || 0
+        )
       );
       totalSharePercent += sharePercent;
 
@@ -1384,11 +1542,9 @@ export function computeSalesPlanSummary(input: {
         totalPlanAmount !== null
           ? Math.round(totalPlanAmount * (sharePercent / 100))
           : null;
-      const rawActual = input.actualsByCategory.get(cat.id);
-      const actualAmount =
-        rawActual !== undefined && Number.isFinite(rawActual)
-          ? Math.round(rawActual)
-          : null;
+      const actualAmount = rolledHasActual.has(cat.id)
+        ? Math.round(rolledActuals.get(cat.id) ?? 0)
+        : null;
 
       const completionPercent =
         planAmount !== null && planAmount > 0 && actualAmount !== null
@@ -1407,9 +1563,15 @@ export function computeSalesPlanSummary(input: {
           ? Math.round((actualAmount / totalActualAmount) * 10000) / 100
           : null;
 
+      const subs = (subsByParent.get(cat.id) ?? []).filter((sub) => {
+        if (!input.hideZeroCategories) return true;
+        return (input.actualsByCategory.get(sub.id) ?? 0) > 0;
+      });
+
       return {
         categoryId: cat.id,
         name: cat.name,
+        includedSubcategoryNames: subs.map((s) => s.name),
         sharePercent: Math.round(sharePercent * 100) / 100,
         planAmount,
         actualAmount,
@@ -1480,6 +1642,15 @@ export function getDefaultCategoryBonusRate(
   role: 'dm' | 'seller'
 ): number {
   const lower = categoryName.trim().toLowerCase();
+  if (
+    lower.includes('преміум') ||
+    lower.includes('премиум') ||
+    lower.includes('premium') ||
+    lower.includes('флагман') ||
+    lower.includes('flagship')
+  ) {
+    return role === 'dm' ? 0.15 : 0.3;
+  }
   if (lower.includes('основн') || lower.includes('товар')) {
     return role === 'dm' ? 0.15 : 0.4;
   }
@@ -1549,20 +1720,88 @@ export function getCalendarDaysInMonth(periodMonth: string): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-export function inferWorkedDaysFromSnapshotDate(
-  periodMonth: string,
-  snapshotDate: string,
-  daysInMonth: number
-): number {
-  const safeDays = Math.max(1, Math.min(31, daysInMonth));
-  const match = /^(\d{4}-\d{2})-(\d{2})$/.exec(snapshotDate.trim());
-  if (match && match[1] === periodMonth.trim()) {
-    const day = Number(match[2]);
-    if (Number.isFinite(day) && day >= 1) {
-      return Math.min(safeDays, day);
+export interface AutoMonthDaysProgress {
+  daysInMonth: number;
+  workedDays: number;
+  remainingDays: number;
+}
+
+/**
+ * Автоматично визначає календарну кількість днів у робочому місяці,
+ * повних відпрацьованих днів (на ранок сьогодні = `сьогодні - 1`, бо показники
+ * вносяться зранку до початку робочого дня) та залишок днів:
+ * - Закритий або минулий місяць: `workedDays = daysInMonth`, `remainingDays = 0`.
+ * - Поточний відкритий місяць (напр., 15 січня): `workedDays = 14`, `remainingDays = 17` (1 січня: `0` і `31`).
+ * - Майбутній місяць: `workedDays = 0`, `remainingDays = daysInMonth`.
+ */
+export function computeAutoMonthDays(input: {
+  periodMonth: string;
+  todayIsoDate?: string;
+  isClosed?: boolean;
+  daysInMonthOverride?: number | null;
+}): AutoMonthDaysProgress {
+  const periodMonth = input.periodMonth.trim();
+  const daysInMonth =
+    input.daysInMonthOverride &&
+    input.daysInMonthOverride >= 1 &&
+    input.daysInMonthOverride <= 31
+      ? Math.round(input.daysInMonthOverride)
+      : getCalendarDaysInMonth(periodMonth);
+
+  const todayIso =
+    input.todayIsoDate && /^\d{4}-\d{2}-\d{2}$/.test(input.todayIsoDate.trim())
+      ? input.todayIsoDate.trim()
+      : getKyivTodayIsoDate();
+  const todayMonth = todayIso.slice(0, 7);
+  const todayDay = Number(todayIso.slice(8, 10));
+
+  if (input.isClosed || periodMonth < todayMonth) {
+    return { daysInMonth, workedDays: daysInMonth, remainingDays: 0 };
+  }
+  if (periodMonth > todayMonth) {
+    return { daysInMonth, workedDays: 0, remainingDays: daysInMonth };
+  }
+
+  const workedDays = Math.max(
+    0,
+    Math.min(daysInMonth, Number.isFinite(todayDay) ? todayDay - 1 : 0)
+  );
+  return {
+    daysInMonth,
+    workedDays,
+    remainingDays: Math.max(0, daysInMonth - workedDays),
+  };
+}
+
+/**
+ * Повертає наступний рекомендований відкритий робочий місяць (`YYYY-MM`),
+ * починаючи від поточного місяця за Києвом (якщо він уже закритий — бере наступний).
+ */
+export function getNextSuggestedOpenMonth(
+  closedMonths: readonly string[],
+  todayIsoDate?: string
+): string {
+  const closedSet = new Set(closedMonths);
+  const baseIso =
+    todayIsoDate && /^\d{4}-\d{2}-\d{2}$/.test(todayIsoDate.trim())
+      ? todayIsoDate.trim()
+      : getKyivTodayIsoDate();
+  let year = Number(baseIso.slice(0, 4));
+  let month = Number(baseIso.slice(5, 7));
+
+  for (let i = 0; i < 24; i += 1) {
+    const candidate = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+    if (!closedSet.has(candidate)) {
+      return candidate;
+    }
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
     }
   }
-  return safeDays;
+
+  return baseIso.slice(0, 7);
 }
 
 export type StorePlanActualsSource = 'store' | 'employees_sum' | 'mixed' | 'none';
@@ -1694,6 +1933,8 @@ export function buildEmployeePlanActualsTotalMap(
 export interface StoreSalesDashboardCategoryCell {
   categoryId: string;
   name: string;
+  /** Назви підкатегорій оплати, продажі яких включено в цю планову категорію. */
+  includedSubcategoryNames: string[];
   sharePercent: number;
   planAmount: number | null;
   utAmount: number;
@@ -1706,6 +1947,21 @@ export interface StoreSalesDashboardCategoryCell {
   forecastTone: PlanCompletionTone;
   actualSharePercent: number | null;
   actualShareTone: PlanCompletionTone;
+  factBonusGross: number;
+  forecastBonusGross: number;
+}
+
+/** Роздільний факт продажів (УТ / Бопіс) та розрахований ДЗП по кожній категорії, включно з підкатегоріями оплати. */
+export interface StoreSalesDashboardFactCategoryCell {
+  categoryId: string;
+  name: string;
+  parentCategoryId: string | null;
+  utAmount: number;
+  bopisAmount: number;
+  totalActualAmount: number;
+  hasActual: boolean;
+  bonusRatePercent: number;
+  kpiPlanCategoryId: string;
   factBonusGross: number;
   forecastBonusGross: number;
 }
@@ -1728,7 +1984,10 @@ export interface StoreSalesDashboardEmployeeRow {
   totalFactTone: PlanCompletionTone;
   totalForecastCompletionPercent: number | null;
   totalForecastTone: PlanCompletionTone;
+  /** Планові (кореневі) категорії — підкатегорії просумовані у свою батьківську категорію. */
   categories: StoreSalesDashboardCategoryCell[];
+  /** Усі активні факт-категорії роздільно (включно з підкатегоріями оплати на кшталт «Смартфони преміум»). */
+  factCategories: StoreSalesDashboardFactCategoryCell[];
   baseSalaryGross: number;
   factGrossSalary: number | null;
   factNetSalary: number | null;
@@ -1752,7 +2011,10 @@ export interface ComputedStoreSalesDashboard {
   workedDays: number;
   remainingDays: number;
   actualsSource: StorePlanActualsSource;
+  /** Планові (кореневі) категорії для вкладки «План, виконання (%) та ЗП». */
   activeCategories: RatingPlanCategory[];
+  /** Усі активні категорії (включно з підкатегоріями оплати) для вкладки «Факт: УТ та Бопіс». */
+  factCategories: RatingPlanCategory[];
   dailyTargets: StoreSalesDailyTargetItem[];
   employeeRows: StoreSalesDashboardEmployeeRow[];
   storeRow: {
@@ -1766,6 +2028,7 @@ export interface ComputedStoreSalesDashboard {
     totalForecastCompletionPercent: number | null;
     totalForecastTone: PlanCompletionTone;
     categories: StoreSalesDashboardCategoryCell[];
+    factCategories: StoreSalesDashboardFactCategoryCell[];
     dmBaseSalaryGross: number;
     dmFactGrossSalary: number | null;
     dmFactNetSalary: number | null;
@@ -1777,11 +2040,18 @@ export interface ComputedStoreSalesDashboard {
 /**
  * Повний розрахунок таблиці плану, факту (УТ + Бопіс), денного плану (100% / 110%),
  * прогнозу виконання та чистої ЗП (факт і прогноз) для продавців і ДМ магазину.
- * Виправлено подвійне множення коефіцієнта K у прогнозі ЗП та використання Факт % для Бопіс.
+ * Підтримує підкатегорії оплати (`parentCategoryId`): продажі вводяться роздільно й оплачуються
+ * за власним % ДЗП, але автоматично сумуються у виконання плану батьківської категорії
+ * та використовують її коефіцієнт K.
  */
 export function computeStoreSalesDashboard(input: {
   periodMonth: string;
   snapshotDate: string;
+  /** Поточна дата за Києвом (`YYYY-MM-DD`) для автоматичного підрахунку повних відпрацьованих днів (`сьогодні - 1`). */
+  todayIsoDate?: string;
+  /** Якщо `true`, місяць закрито в архів (`workedDays = daysInMonth`, `remainingDays = 0`). */
+  isClosedMonth?: boolean;
+  /** Опціональне явне перевизначення відпрацьованих днів (для тестів / історичної звірки). */
   workedDaysOverride?: number | null;
   storePlan?: Pick<
     RatingStorePlan,
@@ -1801,32 +2071,86 @@ export function computeStoreSalesDashboard(input: {
     Pick<StoreSnapshotActualsAggregate, 'categoryId' | 'utAmount' | 'bopisAmount'>
   > | null;
 }): ComputedStoreSalesDashboard {
-  const activeCategories = input.categories
-    .filter((c) => c.isActive)
-    .sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'uk')
+  const allOrderedFactCategories = getOrderedFactCategories(input.categories);
+  const allActiveById = new Map(allOrderedFactCategories.map((c) => [c.id, c]));
+  const allRootPlanCategories = getActivePlanRootCategories(input.categories);
+  const allSubsByParent = getActiveSubcategoriesByParent(input.categories);
+
+  // Для закритого архівного місяця приховуємо пізніше додані категорії/підкатегорії без факту і без частки
+  const catsWithActual = new Set<string>();
+  const rootsWithActual = new Set<string>();
+  if (input.isClosedMonth) {
+    for (const act of input.snapshotActuals) {
+      if ((Number(act.actualAmount) || 0) > 0 || (Number(act.bopisAmount) || 0) > 0) {
+        catsWithActual.add(act.categoryId);
+        const catObj = allActiveById.get(act.categoryId);
+        if (catObj) {
+          rootsWithActual.add(getEffectivePlanParentId(catObj, allActiveById));
+        }
+      }
+    }
+    for (const agg of input.storeAggregatedActuals ?? []) {
+      if ((Number(agg.utAmount) || 0) > 0 || (Number(agg.bopisAmount) || 0) > 0) {
+        catsWithActual.add(agg.categoryId);
+        const catObj = allActiveById.get(agg.categoryId);
+        if (catObj) {
+          rootsWithActual.add(getEffectivePlanParentId(catObj, allActiveById));
+        }
+      }
+    }
+  }
+
+  let activeCategories = allRootPlanCategories;
+  if (input.isClosedMonth) {
+    const filteredRoots = allRootPlanCategories.filter((cat) => {
+      const share = Number(input.categoryShares[cat.id] ?? 0) || 0;
+      return share > 0 || rootsWithActual.has(cat.id);
+    });
+    if (filteredRoots.length > 0) {
+      activeCategories = filteredRoots;
+    }
+  }
+
+  const activeRootIds = new Set(activeCategories.map((c) => c.id));
+  const factCategories = allOrderedFactCategories.filter((cat) => {
+    const rootId = getEffectivePlanParentId(cat, allActiveById);
+    if (!activeRootIds.has(rootId)) return false;
+    if (input.isClosedMonth && rootId !== cat.id) {
+      // У закритому архіві показуємо підкатегорію лише якщо по ній реально були продажі
+      return catsWithActual.has(cat.id);
+    }
+    return true;
+  });
+
+  const factCatIdsSet = new Set(factCategories.map((c) => c.id));
+  const visibleSubsByParent = new Map<string, RatingPlanCategory[]>();
+  for (const root of activeCategories) {
+    const subs = (allSubsByParent.get(root.id) ?? []).filter((sub) =>
+      factCatIdsSet.has(sub.id)
     );
+    if (subs.length > 0) {
+      visibleSubsByParent.set(root.id, subs);
+    }
+  }
 
-  const daysInMonth =
-    input.storePlan?.daysInMonth &&
-    input.storePlan.daysInMonth >= 1 &&
-    input.storePlan.daysInMonth <= 31
-      ? input.storePlan.daysInMonth
-      : getCalendarDaysInMonth(input.periodMonth);
+  const autoDays = computeAutoMonthDays({
+    periodMonth: input.periodMonth,
+    todayIsoDate: input.todayIsoDate,
+    isClosed: input.isClosedMonth,
+    daysInMonthOverride: input.storePlan?.daysInMonth,
+  });
 
-  const rawWorkedDays =
-    input.workedDaysOverride &&
-    input.workedDaysOverride >= 1 &&
+  const daysInMonth = autoDays.daysInMonth;
+  const workedDays =
+    input.workedDaysOverride !== undefined &&
+    input.workedDaysOverride !== null &&
+    Number.isFinite(input.workedDaysOverride) &&
+    input.workedDaysOverride >= 0 &&
     input.workedDaysOverride <= 31
-      ? input.workedDaysOverride
-      : inferWorkedDaysFromSnapshotDate(
-          input.periodMonth,
-          input.snapshotDate,
-          daysInMonth
-        );
-  const workedDays = Math.max(1, Math.min(daysInMonth, rawWorkedDays));
+      ? Math.max(0, Math.min(daysInMonth, Math.round(input.workedDaysOverride)))
+      : autoDays.workedDays;
   const remainingDays = Math.max(0, daysInMonth - workedDays);
-  const forecastScale = daysInMonth / workedDays;
+  const forecastScale = workedDays > 0 ? daysInMonth / workedDays : null;
   const netFactor = Math.max(0, 1 - input.salaryConfig.taxPercent / 100);
 
   const storeTotalPlan =
@@ -1851,7 +2175,7 @@ export function computeStoreSalesDashboard(input: {
     storeWeightAggregate: input.storeWeightAggregate,
   });
 
-  // Індексуємо факти працівників (УТ і Бопіс)
+  // Індексуємо факти працівників (УТ і Бопіс) по всіх факт-категоріях
   const empActualsByKey = new Map<string, { ut: number; bopis: number }>();
   for (const act of input.snapshotActuals) {
     if (!act.employeeId) continue;
@@ -1880,105 +2204,194 @@ export function computeStoreSalesDashboard(input: {
       const empTotalPlan =
         target && target.targetAmount > 0 ? Math.round(target.targetAmount) : null;
 
+      // Крок 1: Збираємо роздільні продажі по кожній факт-категорії та агрегуємо їх на рівень планових (кореневих) категорій
       let totalUt = 0;
       let totalBopis = 0;
       let anyActual = false;
 
-      const prelimCats = activeCategories.map((cat) => {
+      const rolledByRoot = new Map<
+        string,
+        { ut: number; bopis: number; hasActual: boolean }
+      >();
+      const prelimFacts = factCategories.map((cat) => {
+        const entry = empActualsByKey.get(`${empId}::${cat.id}`);
+        const ut = entry ? Math.round(entry.ut) : 0;
+        const bopis = entry ? Math.round(entry.bopis) : 0;
+        const total = ut + bopis;
+        const hasActual = Boolean(entry);
+        if (hasActual) anyActual = true;
+        totalUt += ut;
+        totalBopis += bopis;
+
+        const rootId = getEffectivePlanParentId(cat, allActiveById);
+        const acc = rolledByRoot.get(rootId) ?? {
+          ut: 0,
+          bopis: 0,
+          hasActual: false,
+        };
+        acc.ut += ut;
+        acc.bopis += bopis;
+        if (hasActual) acc.hasActual = true;
+        rolledByRoot.set(rootId, acc);
+
+        return { cat, rootId, ut, bopis, total, hasActual };
+      });
+
+      const totalActual = totalUt + totalBopis;
+
+      // Крок 2: Рахуємо % виконання і коефіцієнти K для кожної планової (кореневої) категорії
+      const rootKpiById = new Map<
+        string,
+        {
+          sharePercent: number;
+          planAmount: number | null;
+          ut: number;
+          bopis: number;
+          total: number;
+          hasActual: boolean;
+          factPct: number | null;
+          forecastPct: number | null;
+          factK: number;
+          forecastK: number;
+          actualSharePct: number | null;
+        }
+      >();
+
+      for (const root of activeCategories) {
         const sharePercent = Math.min(
           100,
           Math.max(
             0,
-            Number(input.categoryShares[cat.id] ?? cat.defaultSharePercent) || 0
+            Number(input.categoryShares[root.id] ?? root.defaultSharePercent) || 0
           )
         );
         const planAmount =
           empTotalPlan !== null
             ? Math.round(empTotalPlan * (sharePercent / 100))
             : null;
-        const entry = empActualsByKey.get(`${empId}::${cat.id}`);
-        const ut = entry ? Math.round(entry.ut) : 0;
-        const bopis = entry ? Math.round(entry.bopis) : 0;
-        const total = ut + bopis;
-        if (entry) anyActual = true;
-        totalUt += ut;
-        totalBopis += bopis;
+        const rolled = rolledByRoot.get(root.id) ?? {
+          ut: 0,
+          bopis: 0,
+          hasActual: false,
+        };
+        const total = rolled.ut + rolled.bopis;
+        const factPct =
+          planAmount !== null && planAmount > 0 && anyActual
+            ? Math.round((total / planAmount) * 10000) / 100
+            : null;
+        const forecastPct =
+          factPct !== null && forecastScale !== null
+            ? Math.round(factPct * forecastScale * 100) / 100
+            : null;
+        const actualSharePct =
+          totalActual > 0
+            ? Math.round((total / totalActual) * 10000) / 100
+            : null;
 
-        return {
-          cat,
+        rootKpiById.set(root.id, {
           sharePercent: Math.round(sharePercent * 100) / 100,
           planAmount,
-          ut,
-          bopis,
+          ut: rolled.ut,
+          bopis: rolled.bopis,
           total,
-          hasActual: Boolean(entry),
-        };
-      });
+          hasActual: rolled.hasActual,
+          factPct,
+          forecastPct,
+          factK: computeSalaryKpiMultiplier(factPct, input.salaryConfig),
+          forecastK: computeSalaryKpiMultiplier(forecastPct, input.salaryConfig),
+          actualSharePct,
+        });
+      }
 
-      const totalActual = totalUt + totalBopis;
-
+      // Крок 3: Рахуємо ДЗП по кожній факт-категорії за її власною ставкою та K її планової категорії
       let factBonusSum = 0;
       let forecastBonusSum = 0;
+      const bonusSumByRoot = new Map<string, { fact: number; forecast: number }>();
 
-      const categories: StoreSalesDashboardCategoryCell[] = prelimCats.map(
+      const empFactCells: StoreSalesDashboardFactCategoryCell[] = prelimFacts.map(
         (item) => {
-          const factPct =
-            item.planAmount !== null && item.planAmount > 0 && anyActual
-              ? Math.round((item.total / item.planAmount) * 10000) / 100
-              : null;
-          const forecastPct =
-            factPct !== null
-              ? Math.round(factPct * forecastScale * 100) / 100
-              : null;
-          const actualSharePct =
-            totalActual > 0
-              ? Math.round((item.total / totalActual) * 10000) / 100
-              : null;
+          const rootKpi = rootKpiById.get(item.rootId);
+          const factK =
+            rootKpi?.factK ??
+            computeSalaryKpiMultiplier(null, input.salaryConfig);
+          const forecastK =
+            rootKpi?.forecastK ??
+            computeSalaryKpiMultiplier(null, input.salaryConfig);
 
-          const bonusRate =
-            resolveCategoryBonusRate(item.cat, input.salaryConfig, rateRole) /
-            100;
-          const factK = computeSalaryKpiMultiplier(factPct, input.salaryConfig);
-          const forecastK = computeSalaryKpiMultiplier(
-            forecastPct,
-            input.salaryConfig
+          const bonusRatePercent = resolveCategoryBonusRate(
+            item.cat,
+            input.salaryConfig,
+            rateRole
           );
+          const bonusRate = bonusRatePercent / 100;
 
-          // Факт бонус: УТ за 100% ставки + Бопіс за bopisMult (напр. 50%), обидва з Факт K
+          // Факт бонус: УТ за 100% ставки + Бопіс за bopisMult, обидва з Факт K батьківської планової категорії
           const factBonus =
             (item.ut + item.bopis * bopisMult) * bonusRate * factK;
 
-          // Прогноз бонус (виправлено!): масштабуємо продажі до повного місяця і множимо на Прогноз K ОДИН раз
+          // Прогноз бонус: масштабуємо продажі до повного місяця і множимо на Прогноз K ОДИН раз
           const forecastBonus =
-            (item.ut + item.bopis * bopisMult) *
-            forecastScale *
-            bonusRate *
-            forecastK;
+            forecastScale !== null
+              ? (item.ut + item.bopis * bopisMult) *
+                forecastScale *
+                bonusRate *
+                forecastK
+              : 0;
 
           factBonusSum += factBonus;
           forecastBonusSum += forecastBonus;
 
+          const acc = bonusSumByRoot.get(item.rootId) ?? { fact: 0, forecast: 0 };
+          acc.fact += factBonus;
+          acc.forecast += forecastBonus;
+          bonusSumByRoot.set(item.rootId, acc);
+
           return {
             categoryId: item.cat.id,
             name: item.cat.name,
-            sharePercent: item.sharePercent,
-            planAmount: item.planAmount,
+            parentCategoryId:
+              item.rootId !== item.cat.id ? item.rootId : null,
             utAmount: item.ut,
             bopisAmount: item.bopis,
             totalActualAmount: item.total,
             hasActual: item.hasActual,
-            factCompletionPercent: factPct,
-            factTone: getPlanCompletionTone(factPct),
-            forecastCompletionPercent: forecastPct,
-            forecastTone: getPlanCompletionTone(forecastPct),
-            actualSharePercent: actualSharePct,
-            actualShareTone: getActualShareTone(
-              actualSharePct,
-              item.sharePercent,
-              item.cat.name
-            ),
+            bonusRatePercent,
+            kpiPlanCategoryId: item.rootId,
             factBonusGross: Math.round(factBonus),
             forecastBonusGross: Math.round(forecastBonus),
+          };
+        }
+      );
+
+      // Крок 4: Збираємо підсумкові комірки планових категорій для вкладки «План, виконання (%) та ЗП»
+      const categories: StoreSalesDashboardCategoryCell[] = activeCategories.map(
+        (root) => {
+          const kpi = rootKpiById.get(root.id)!;
+          const bonus = bonusSumByRoot.get(root.id) ?? { fact: 0, forecast: 0 };
+          return {
+            categoryId: root.id,
+            name: root.name,
+            includedSubcategoryNames: (visibleSubsByParent.get(root.id) ?? []).map(
+              (s) => s.name
+            ),
+            sharePercent: kpi.sharePercent,
+            planAmount: kpi.planAmount,
+            utAmount: kpi.ut,
+            bopisAmount: kpi.bopis,
+            totalActualAmount: kpi.total,
+            hasActual: kpi.hasActual,
+            factCompletionPercent: kpi.factPct,
+            factTone: getPlanCompletionTone(kpi.factPct),
+            forecastCompletionPercent: kpi.forecastPct,
+            forecastTone: getPlanCompletionTone(kpi.forecastPct),
+            actualSharePercent: kpi.actualSharePct,
+            actualShareTone: getActualShareTone(
+              kpi.actualSharePct,
+              kpi.sharePercent,
+              root.name
+            ),
+            factBonusGross: Math.round(bonus.fact),
+            forecastBonusGross: Math.round(bonus.forecast),
           };
         }
       );
@@ -1988,7 +2401,7 @@ export function computeStoreSalesDashboard(input: {
           ? Math.round((totalActual / empTotalPlan) * 10000) / 100
           : null;
       const totalForecastPct =
-        totalFactPct !== null
+        totalFactPct !== null && forecastScale !== null
           ? Math.round(totalFactPct * forecastScale * 100) / 100
           : null;
 
@@ -2006,9 +2419,10 @@ export function computeStoreSalesDashboard(input: {
           ? Math.round(factGrossSalary * netFactor)
           : null;
 
-      const forecastGrossSalary = isParticipating
-        ? Math.round(baseSalaryGross + forecastBonusSum)
-        : null;
+      const forecastGrossSalary =
+        isParticipating && forecastScale !== null
+          ? Math.round(baseSalaryGross + forecastBonusSum)
+          : null;
       const forecastNetSalary =
         forecastGrossSalary !== null
           ? Math.round(forecastGrossSalary * netFactor)
@@ -2033,6 +2447,7 @@ export function computeStoreSalesDashboard(input: {
         totalForecastCompletionPercent: totalForecastPct,
         totalForecastTone: getPlanCompletionTone(totalForecastPct),
         categories,
+        factCategories: empFactCells,
         baseSalaryGross,
         factGrossSalary,
         factNetSalary,
@@ -2045,24 +2460,18 @@ export function computeStoreSalesDashboard(input: {
   // Розрахунок підсумкового рядка «Магазин» + ЗП ДМ
   const resolvedStoreActuals = resolveStorePlanActualsByCategory(
     input.snapshotActuals,
-    activeCategories,
+    factCategories,
     input.storeAggregatedActuals
   );
 
   let storeUtSum = 0;
   let storeBopisSum = 0;
-  const prelimStoreCats = activeCategories.map((cat) => {
-    const sharePercent = Math.min(
-      100,
-      Math.max(
-        0,
-        Number(input.categoryShares[cat.id] ?? cat.defaultSharePercent) || 0
-      )
-    );
-    const planAmount =
-      storeTotalPlan !== null
-        ? Math.round(storeTotalPlan * (sharePercent / 100))
-        : null;
+  const storeRolledByRoot = new Map<
+    string,
+    { ut: number; bopis: number; hasActual: boolean }
+  >();
+
+  const prelimStoreFacts = factCategories.map((cat) => {
     const hasActual = resolvedStoreActuals.totalByCategory.has(cat.id);
     const ut = Math.round(resolvedStoreActuals.utByCategory.get(cat.id) ?? 0);
     const bopis = Math.round(
@@ -2071,78 +2480,169 @@ export function computeStoreSalesDashboard(input: {
     const total = ut + bopis;
     storeUtSum += ut;
     storeBopisSum += bopis;
-    return {
-      cat,
-      sharePercent: Math.round(sharePercent * 100) / 100,
-      planAmount,
-      ut,
-      bopis,
-      total,
-      hasActual,
+
+    const rootId = getEffectivePlanParentId(cat, allActiveById);
+    const acc = storeRolledByRoot.get(rootId) ?? {
+      ut: 0,
+      bopis: 0,
+      hasActual: false,
     };
+    acc.ut += ut;
+    acc.bopis += bopis;
+    if (hasActual) acc.hasActual = true;
+    storeRolledByRoot.set(rootId, acc);
+
+    return { cat, rootId, ut, bopis, total, hasActual };
   });
 
   const storeTotalActual = storeUtSum + storeBopisSum;
   const dmBopisMult = input.salaryConfig.dmBopisMultiplierPercent / 100;
+
+  const storeRootKpiById = new Map<
+    string,
+    {
+      sharePercent: number;
+      planAmount: number | null;
+      ut: number;
+      bopis: number;
+      total: number;
+      hasActual: boolean;
+      factPct: number | null;
+      forecastPct: number | null;
+      factK: number;
+      forecastK: number;
+      actualSharePct: number | null;
+    }
+  >();
+
+  for (const root of activeCategories) {
+    const sharePercent = Math.min(
+      100,
+      Math.max(
+        0,
+        Number(input.categoryShares[root.id] ?? root.defaultSharePercent) || 0
+      )
+    );
+    const planAmount =
+      storeTotalPlan !== null
+        ? Math.round(storeTotalPlan * (sharePercent / 100))
+        : null;
+    const rolled = storeRolledByRoot.get(root.id) ?? {
+      ut: 0,
+      bopis: 0,
+      hasActual: false,
+    };
+    const total = rolled.ut + rolled.bopis;
+    const factPct =
+      planAmount !== null &&
+      planAmount > 0 &&
+      resolvedStoreActuals.hasAnyActual
+        ? Math.round((total / planAmount) * 10000) / 100
+        : null;
+    const forecastPct =
+      factPct !== null && forecastScale !== null
+        ? Math.round(factPct * forecastScale * 100) / 100
+        : null;
+    const actualSharePct =
+      storeTotalActual > 0
+        ? Math.round((total / storeTotalActual) * 10000) / 100
+        : null;
+
+    storeRootKpiById.set(root.id, {
+      sharePercent: Math.round(sharePercent * 100) / 100,
+      planAmount,
+      ut: rolled.ut,
+      bopis: rolled.bopis,
+      total,
+      hasActual: rolled.hasActual,
+      factPct,
+      forecastPct,
+      factK: computeSalaryKpiMultiplier(factPct, input.salaryConfig),
+      forecastK: computeSalaryKpiMultiplier(forecastPct, input.salaryConfig),
+      actualSharePct,
+    });
+  }
+
   let dmFactBonusSum = 0;
   let dmForecastBonusSum = 0;
+  const dmBonusByRoot = new Map<string, { fact: number; forecast: number }>();
 
-  const storeCategories: StoreSalesDashboardCategoryCell[] = prelimStoreCats.map(
-    (item) => {
-      const factPct =
-        item.planAmount !== null &&
-        item.planAmount > 0 &&
-        resolvedStoreActuals.hasAnyActual
-          ? Math.round((item.total / item.planAmount) * 10000) / 100
-          : null;
-      const forecastPct =
-        factPct !== null
-          ? Math.round(factPct * forecastScale * 100) / 100
-          : null;
-      const actualSharePct =
-        storeTotalActual > 0
-          ? Math.round((item.total / storeTotalActual) * 10000) / 100
-          : null;
+  const storeFactCells: StoreSalesDashboardFactCategoryCell[] =
+    prelimStoreFacts.map((item) => {
+      const rootKpi = storeRootKpiById.get(item.rootId);
+      const factK =
+        rootKpi?.factK ?? computeSalaryKpiMultiplier(null, input.salaryConfig);
+      const forecastK =
+        rootKpi?.forecastK ??
+        computeSalaryKpiMultiplier(null, input.salaryConfig);
 
-      const dmRate =
-        resolveCategoryBonusRate(item.cat, input.salaryConfig, 'dm') / 100;
-      const factK = computeSalaryKpiMultiplier(factPct, input.salaryConfig);
-      const forecastK = computeSalaryKpiMultiplier(
-        forecastPct,
-        input.salaryConfig
+      const dmRatePercent = resolveCategoryBonusRate(
+        item.cat,
+        input.salaryConfig,
+        'dm'
       );
+      const dmRate = dmRatePercent / 100;
 
       const factBonus = (item.ut + item.bopis * dmBopisMult) * dmRate * factK;
       const forecastBonus =
-        (item.ut + item.bopis * dmBopisMult) *
-        forecastScale *
-        dmRate *
-        forecastK;
+        forecastScale !== null
+          ? (item.ut + item.bopis * dmBopisMult) *
+            forecastScale *
+            dmRate *
+            forecastK
+          : 0;
 
       dmFactBonusSum += factBonus;
       dmForecastBonusSum += forecastBonus;
 
+      const acc = dmBonusByRoot.get(item.rootId) ?? { fact: 0, forecast: 0 };
+      acc.fact += factBonus;
+      acc.forecast += forecastBonus;
+      dmBonusByRoot.set(item.rootId, acc);
+
       return {
         categoryId: item.cat.id,
         name: item.cat.name,
-        sharePercent: item.sharePercent,
-        planAmount: item.planAmount,
+        parentCategoryId: item.rootId !== item.cat.id ? item.rootId : null,
         utAmount: item.ut,
         bopisAmount: item.bopis,
         totalActualAmount: item.total,
         hasActual: item.hasActual,
-        factCompletionPercent: factPct,
-        factTone: getPlanCompletionTone(factPct),
-        forecastCompletionPercent: forecastPct,
-        forecastTone: getPlanCompletionTone(forecastPct),
-        actualSharePercent: actualSharePct,
-        actualShareTone: getActualShareTone(
-          actualSharePct,
-          item.sharePercent,
-          item.cat.name
-        ),
+        bonusRatePercent: dmRatePercent,
+        kpiPlanCategoryId: item.rootId,
         factBonusGross: Math.round(factBonus),
         forecastBonusGross: Math.round(forecastBonus),
+      };
+    });
+
+  const storeCategories: StoreSalesDashboardCategoryCell[] = activeCategories.map(
+    (root) => {
+      const kpi = storeRootKpiById.get(root.id)!;
+      const bonus = dmBonusByRoot.get(root.id) ?? { fact: 0, forecast: 0 };
+      return {
+        categoryId: root.id,
+        name: root.name,
+        includedSubcategoryNames: (visibleSubsByParent.get(root.id) ?? []).map(
+          (s) => s.name
+        ),
+        sharePercent: kpi.sharePercent,
+        planAmount: kpi.planAmount,
+        utAmount: kpi.ut,
+        bopisAmount: kpi.bopis,
+        totalActualAmount: kpi.total,
+        hasActual: kpi.hasActual,
+        factCompletionPercent: kpi.factPct,
+        factTone: getPlanCompletionTone(kpi.factPct),
+        forecastCompletionPercent: kpi.forecastPct,
+        forecastTone: getPlanCompletionTone(kpi.forecastPct),
+        actualSharePercent: kpi.actualSharePct,
+        actualShareTone: getActualShareTone(
+          kpi.actualSharePct,
+          kpi.sharePercent,
+          root.name
+        ),
+        factBonusGross: Math.round(bonus.fact),
+        forecastBonusGross: Math.round(bonus.forecast),
       };
     }
   );
@@ -2154,7 +2654,7 @@ export function computeStoreSalesDashboard(input: {
       ? Math.round((storeTotalActual / storeTotalPlan) * 10000) / 100
       : null;
   const storeTotalForecastPct =
-    storeTotalFactPct !== null
+    storeTotalFactPct !== null && forecastScale !== null
       ? Math.round(storeTotalFactPct * forecastScale * 100) / 100
       : null;
 
@@ -2166,13 +2666,14 @@ export function computeStoreSalesDashboard(input: {
     : null;
   const dmFactNet =
     dmFactGross !== null ? Math.round(dmFactGross * netFactor) : null;
-  const dmForecastGross = hasStoreActivity
-    ? Math.round(dmBaseGross + dmForecastBonusSum)
-    : null;
+  const dmForecastGross =
+    hasStoreActivity && forecastScale !== null
+      ? Math.round(dmBaseGross + dmForecastBonusSum)
+      : null;
   const dmForecastNet =
     dmForecastGross !== null ? Math.round(dmForecastGross * netFactor) : null;
 
-  // План на день до 100% і до 110%
+  // План на день до 100% і до 110% (по планових категоріях)
   const dailyDivisor = remainingDays > 0 ? remainingDays : 1;
   const calcDaily = (plan: number | null, actual: number, mult: number) => {
     if (plan === null || plan <= 0) return null;
@@ -2210,6 +2711,7 @@ export function computeStoreSalesDashboard(input: {
     remainingDays,
     actualsSource: resolvedStoreActuals.source,
     activeCategories,
+    factCategories,
     dailyTargets,
     employeeRows,
     storeRow: {
@@ -2223,6 +2725,7 @@ export function computeStoreSalesDashboard(input: {
       totalForecastCompletionPercent: storeTotalForecastPct,
       totalForecastTone: getPlanCompletionTone(storeTotalForecastPct),
       categories: storeCategories,
+      factCategories: storeFactCells,
       dmBaseSalaryGross: dmBaseGross,
       dmFactGrossSalary: dmFactGross,
       dmFactNetSalary: dmFactNet,

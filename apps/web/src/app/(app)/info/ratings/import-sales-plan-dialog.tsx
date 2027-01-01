@@ -15,6 +15,8 @@ import {
   formatPeriodMonthUk,
   formatRatingValue,
   formatUahAmount,
+  getActivePlanRootCategories,
+  getOrderedFactCategories,
   normalizeNetworkNpsRowIdentity,
   resolveStoreCategoryShares,
   type RatingMonthlyPlanShares,
@@ -35,6 +37,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { AppSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
@@ -53,15 +57,17 @@ import {
 
 interface ImportSalesPlanDialogProps {
   periodMonth: string;
-  snapshotDate: string;
-  sliceLabel: string;
+  snapshotDate?: string;
+  sliceLabel?: string;
   stores: RatingStoreRef[];
   storeReportAliases: Record<string, string>;
-  snapshotsByStoreId: Map<string, RatingSnapshot>;
+  snapshotsByStoreId?: Map<string, RatingSnapshot>;
   planCategories: RatingPlanCategory[];
   monthlyPlanShares: RatingMonthlyPlanShares[];
   storePlans: RatingStorePlan[];
-  onSuccess: (state: RatingsActionState) => void;
+  closedMonths?: readonly string[];
+  trigger?: React.ReactNode;
+  onSuccess: (state: RatingsActionState, meta?: { periodMonth: string }) => void;
 }
 
 const IMPORT_MODE_OPTIONS: Array<{
@@ -83,9 +89,12 @@ export function ImportSalesPlanDialog({
   planCategories,
   monthlyPlanShares,
   storePlans,
+  closedMonths = [],
+  trigger,
   onSuccess,
 }: ImportSalesPlanDialogProps) {
   const [open, setOpen] = React.useState(false);
+  const [targetMonth, setTargetMonth] = React.useState(periodMonth);
   const [fileName, setFileName] = React.useState<string | null>(null);
   const [sheets, setSheets] = React.useState<ParsedPlanSheet[]>([]);
   const [selectedSheetIndex, setSelectedSheetIndex] = React.useState(0);
@@ -104,13 +113,15 @@ export function ImportSalesPlanDialog({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
+  // Планові (кореневі) категорії — для часток (%)
+  const planRootCategories = React.useMemo(
+    () => getActivePlanRootCategories(planCategories),
+    [planCategories]
+  );
+
+  // Усі активні факт-категорії (включно з підкатегоріями оплати)
   const activeCategories = React.useMemo(
-    () =>
-      planCategories
-        .filter((c) => c.isActive)
-        .sort(
-          (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "uk")
-        ),
+    () => getOrderedFactCategories(planCategories),
     [planCategories]
   );
 
@@ -177,7 +188,9 @@ export function ImportSalesPlanDialog({
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (!nextOpen) {
+    if (nextOpen) {
+      setTargetMonth(periodMonth);
+    } else {
       setFileName(null);
       setSheets([]);
       setSelectedSheetIndex(0);
@@ -192,19 +205,22 @@ export function ImportSalesPlanDialog({
     }
   };
 
+  const isTargetMonthClosed = closedMonths.includes(targetMonth);
+  const isSameAsActiveSliceMonth = targetMonth === periodMonth;
+
   const handleDownloadTemplate = async () => {
     const XLSX = await import("xlsx");
     const wb = XLSX.utils.book_new();
     const headers = [
       "Магазин",
-      `План ${formatPeriodMonthUk(periodMonth)}`,
+      `План ${formatPeriodMonthUk(targetMonth)}`,
       ...activeCategories.map((c) => `Факт: ${c.name} (грн)`),
     ];
     const rows = [
       headers,
       ...stores.map((st) => {
         const existingPlan = storePlans.find(
-          (p) => p.storeId === st.id && p.periodMonth === periodMonth
+          (p) => p.storeId === st.id && p.periodMonth === targetMonth
         );
         return [
           st.storeName,
@@ -218,7 +234,7 @@ export function ImportSalesPlanDialog({
     const sheet = XLSX.utils.aoa_to_sheet(rows);
     sheet["!cols"] = headers.map((_, idx) => ({ wch: idx === 0 ? 28 : 22 }));
     XLSX.utils.book_append_sheet(wb, sheet, "План_і_факт");
-    XLSX.writeFile(wb, `План_продажів_${periodMonth}.xlsx`);
+    XLSX.writeFile(wb, `План_продажів_${targetMonth}.xlsx`);
   };
 
   const handleFileChange = async (file: File) => {
@@ -238,6 +254,12 @@ export function ImportSalesPlanDialog({
       setFileName(file.name);
       setSheets(parsedSheets);
       setSelectedSheetIndex(0);
+      if (
+        parsedSheets[0].detectedPeriodMonth &&
+        !closedMonths.includes(parsedSheets[0].detectedPeriodMonth)
+      ) {
+        setTargetMonth(parsedSheets[0].detectedPeriodMonth);
+      }
       applySheet(parsedSheets[0]);
     } catch (err) {
       setErrorMessage(
@@ -273,12 +295,12 @@ export function ImportSalesPlanDialog({
       return monthlyPlanShares;
     }
     const others = monthlyPlanShares.filter(
-      (m) => m.periodMonth !== periodMonth
+      (m) => m.periodMonth !== targetMonth
     );
     return [
       ...others,
       {
-        periodMonth,
+        periodMonth: targetMonth,
         categoryShares: extractedShares.networkShares,
         createdAt: "",
         updatedAt: "",
@@ -288,7 +310,7 @@ export function ImportSalesPlanDialog({
     applyMonthlyShares,
     extractedShares,
     monthlyPlanShares,
-    periodMonth,
+    targetMonth,
   ]);
 
   const preparedEntries = React.useMemo<StorePlanAndActualInput[]>(() => {
@@ -322,7 +344,9 @@ export function ImportSalesPlanDialog({
         ? extractedShares.rowCustomShares.get(row.rowIndex)
         : undefined;
 
-      const snap = snapshotsByStoreId.get(storeId);
+      const snap = isSameAsActiveSliceMonth
+        ? snapshotsByStoreId?.get(storeId)
+        : undefined;
       byStore.set(storeId, {
         storeId,
         totalPlanAmount: parsedPlan !== null ? parsedPlan : undefined,
@@ -341,19 +365,23 @@ export function ImportSalesPlanDialog({
     colRoles,
     applyMonthlyShares,
     extractedShares,
+    isSameAsActiveSliceMonth,
     snapshotsByStoreId,
   ]);
 
   const willUpdateMonthlyShares =
     applyMonthlyShares && extractedShares.hasShareColumns;
-  const canImport = preparedEntries.length > 0 || willUpdateMonthlyShares;
+  const canImport =
+    !isTargetMonthClosed &&
+    /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(targetMonth) &&
+    (preparedEntries.length > 0 || willUpdateMonthlyShares);
 
   const roleSelectOptions = React.useMemo(
     () => [
       { value: "ignore", label: "— Пропустити —" },
       { value: "store", label: "Магазин" },
       { value: "plan_total", label: "Загальний план (грн)" },
-      ...activeCategories.map((cat) => ({
+      ...planRootCategories.map((cat) => ({
         value: `share:${cat.id}`,
         label: `Частка %: ${cat.name}`,
       })),
@@ -362,7 +390,7 @@ export function ImportSalesPlanDialog({
         label: `Факт: ${cat.name} (грн)`,
       })),
     ],
-    [activeCategories]
+    [planRootCategories, activeCategories]
   );
 
   const handleModeChange = (nextMode: SalesPlanImportMode) => {
@@ -401,8 +429,8 @@ export function ImportSalesPlanDialog({
     setIsSubmitting(true);
     try {
       const res = await saveStorePlansAndActualsAction({
-        periodMonth,
-        snapshotDate,
+        periodMonth: targetMonth,
+        snapshotDate: isSameAsActiveSliceMonth ? snapshotDate : undefined,
         entries: preparedEntries,
         monthlyCategoryShares: willUpdateMonthlyShares
           ? extractedShares.networkShares
@@ -415,7 +443,7 @@ export function ImportSalesPlanDialog({
         return;
       }
       setOpen(false);
-      onSuccess(res);
+      onSuccess(res, { periodMonth: targetMonth });
     } finally {
       setIsSubmitting(false);
     }
@@ -447,10 +475,12 @@ export function ImportSalesPlanDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="bg-card">
-          <FileSpreadsheet className="h-3.5 w-3.5" />
-          <span>Імпорт плану (Excel)</span>
-        </Button>
+        {trigger ?? (
+          <Button type="button" size="sm" variant="outline" className="bg-card">
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>Імпорт плану (Excel)</span>
+          </Button>
+        )}
       </DialogTrigger>
 
       <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
@@ -463,15 +493,66 @@ export function ImportSalesPlanDialog({
             Підтримує робочі таблиці плану (об&apos;єднані заголовки{" "}
             <strong className="text-foreground">Послуги / АСС / ОТ</strong>,
             частки <strong className="text-foreground">%</strong>, суми з
-            комами) та звіти факту. Збережеться у{" "}
+            комами) та звіти факту. Збережеться у робочий місяць{" "}
             <strong className="text-foreground">
-              {formatPeriodMonthUk(periodMonth)}
-            </strong>{" "}
-            (зріз <strong className="text-foreground">«{sliceLabel}»</strong>).
+              {formatPeriodMonthUk(targetMonth)}
+            </strong>
+            {isSameAsActiveSliceMonth && sliceLabel ? (
+              <>
+                {" "}
+                (зріз <strong className="text-foreground">«{sliceLabel}»</strong>)
+              </>
+            ) : (
+              " (відкриє звітний період автоматично)"
+            )}
+            .
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {/* Вибір робочого місяця */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Label
+                  htmlFor="import-plan-working-month"
+                  className="text-xs font-semibold text-foreground"
+                >
+                  Робочий місяць
+                </Label>
+                {currentSheet?.detectedPeriodMonth === targetMonth ? (
+                  <Badge
+                    variant="outline"
+                    className="h-4 border-emerald-500/40 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-700 dark:text-emerald-300"
+                  >
+                    Визначено з файлу
+                  </Badge>
+                ) : null}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Якщо за цей місяць ще немає зрізів — звітність відкриється
+                автоматично.
+              </p>
+            </div>
+            <Input
+              id="import-plan-working-month"
+              type="month"
+              value={targetMonth}
+              onChange={(e) => setTargetMonth(e.target.value)}
+              className="h-8 w-44 bg-card text-xs font-semibold"
+              required
+            />
+          </div>
+
+          {isTargetMonthClosed ? (
+            <Alert variant="destructive">
+              <AlertDescription className="text-xs">
+                Місяць «{formatPeriodMonthUk(targetMonth)}» вже закрито в архів
+                («Історія»). Оберіть інший відкритий робочий місяць.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {/* Зона завантаження файлу */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border bg-muted/20 p-3.5">
             <input
@@ -543,7 +624,7 @@ export function ImportSalesPlanDialog({
             <>
               {/* Попередження, якщо місяць у файлі відрізняється від обраного */}
               {currentSheet.detectedPeriodMonth &&
-              currentSheet.detectedPeriodMonth !== periodMonth ? (
+              currentSheet.detectedPeriodMonth !== targetMonth ? (
                 <div className="flex items-start gap-2 rounded-xl border border-amber-500/45 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <div>
@@ -551,13 +632,13 @@ export function ImportSalesPlanDialog({
                     <strong>
                       {formatPeriodMonthUk(currentSheet.detectedPeriodMonth)}
                     </strong>
-                    , але зараз обрано{" "}
-                    <strong>{formatPeriodMonthUk(periodMonth)}</strong>. Дані
+                    {closedMonths.includes(currentSheet.detectedPeriodMonth)
+                      ? " (цей місяць уже закрито в архів)"
+                      : ""}
+                    , а зараз обрано{" "}
+                    <strong>{formatPeriodMonthUk(targetMonth)}</strong>. Дані
                     збережуться саме за{" "}
-                    <strong>{formatPeriodMonthUk(periodMonth)}</strong> — якщо
-                    потрібно за{" "}
-                    {formatPeriodMonthUk(currentSheet.detectedPeriodMonth)},
-                    спершу створіть або оберіть зріз за той місяць.
+                    <strong>{formatPeriodMonthUk(targetMonth)}</strong>.
                   </div>
                 </div>
               ) : null}
@@ -629,7 +710,7 @@ export function ImportSalesPlanDialog({
                       />
                       <PieChart className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>
-                        Оновити частки на {formatPeriodMonthUk(periodMonth)} для
+                        Оновити частки на {formatPeriodMonthUk(targetMonth)} для
                         всіх магазинів із файлу
                       </span>
                     </label>
@@ -832,7 +913,7 @@ export function ImportSalesPlanDialog({
                                 ? storePlans.find(
                                     (p) =>
                                       p.storeId === boundId &&
-                                      p.periodMonth === periodMonth
+                                      p.periodMonth === targetMonth
                                   )
                                 : undefined;
                             const customRowShares = applyMonthlyShares
@@ -844,7 +925,7 @@ export function ImportSalesPlanDialog({
                                 ? { categoryShares: customRowShares }
                                 : existingPlan,
                               previewMonthlyPlanShares,
-                              periodMonth
+                              targetMonth
                             );
                             const actualMap = new Map<string, number>();
                             colRoles.forEach((role, cIdx) => {

@@ -1273,6 +1273,7 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
+          parent_category_id: string | null
           sort_order: number
           updated_at: string
         }
@@ -1283,6 +1284,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
+          parent_category_id?: string | null
           sort_order?: number
           updated_at?: string
         }
@@ -1292,10 +1294,19 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
+          parent_category_id?: string | null
           sort_order?: number
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "rating_plan_categories_parent_category_id_fkey"
+            columns: ["parent_category_id"]
+            isOneToOne: false
+            referencedRelation: "rating_plan_categories"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       rating_snapshots: {
         Row: {

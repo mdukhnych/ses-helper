@@ -295,7 +295,32 @@ export function matchPlanCategoryFromHeader(
     }
   }
 
-  // 2. Поширені скорочення українських мереж (ОТ, АСС, Послуги тощо)
+  // 2. Поширені скорочення українських мереж (Преміум / Флагман спершу, далі ОТ, АСС, Послуги)
+  for (const cat of categories) {
+    const catNorm = normalizePlanHeaderText(cat.name);
+    if (
+      catNorm.includes("преміум") ||
+      catNorm.includes("премиум") ||
+      catNorm.includes("premium") ||
+      catNorm.includes("флагман") ||
+      catNorm.includes("flagship")
+    ) {
+      if (
+        h.includes("преміум") ||
+        h.includes("премиум") ||
+        h.includes("premium") ||
+        h.includes("флагман") ||
+        h.includes("flagship") ||
+        hCyr.includes("преміум") ||
+        hCyr.includes("премиум") ||
+        hasWord(hCyr, "прем") ||
+        hasWord(hCyr, "прем.")
+      ) {
+        return cat;
+      }
+    }
+  }
+
   for (const cat of categories) {
     const catNorm = normalizePlanHeaderText(cat.name);
     if (catNorm.includes("основн") || catNorm.includes("товар")) {
@@ -417,30 +442,36 @@ export function detectSalesPlanColumnRoles(
     }
   }
 
-  // 3. Колонки категорій: частка % vs сума (план або факт)
+  // 3. Колонки категорій: частка % (лише планові кореневі категорії) vs сума (план або факт)
+  const rootPlanCats = activeCats.filter((c) => !c.parentCategoryId);
   for (const col of columns) {
     if (roles[col.index] !== "ignore") continue;
     const combinedHeader = [col.parentHeader, col.rawHeader]
       .filter(Boolean)
       .join(" ");
-    const matchedCat = matchPlanCategoryFromHeader(combinedHeader, activeCats);
-    if (!matchedCat) continue;
-
     const hNorm = normalizePlanHeaderText(combinedHeader);
     const isPercentColumn =
       col.percentRatio >= 0.5 ||
       (col.moneyRatio < 0.2 && (hNorm.includes("%") || hNorm.includes("частк")));
 
     if (isPercentColumn) {
+      const matchedShareCat = matchPlanCategoryFromHeader(
+        combinedHeader,
+        rootPlanCats.length > 0 ? rootPlanCats : activeCats
+      );
       if (
+        matchedShareCat &&
         (mode === "plan" || mode === "mixed") &&
-        !usedShareCats.has(matchedCat.id)
+        !usedShareCats.has(matchedShareCat.id)
       ) {
-        roles[col.index] = `share:${matchedCat.id}`;
-        usedShareCats.add(matchedCat.id);
+        roles[col.index] = `share:${matchedShareCat.id}`;
+        usedShareCats.add(matchedShareCat.id);
       }
       continue;
     }
+
+    const matchedCat = matchPlanCategoryFromHeader(combinedHeader, activeCats);
+    if (!matchedCat) continue;
 
     // Грошова колонка категорії
     if (mode === "plan") {
