@@ -1,4 +1,5 @@
 export * from './auth';
+export * from './dashboard';
 export * from './file-library';
 export * from './instructions';
 export * from './navigation';
