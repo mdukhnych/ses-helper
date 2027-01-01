@@ -3,7 +3,7 @@ export interface FileLibraryActionState {
   message: string | null;
 }
 
-export interface FileLibraryActions {
+export interface FileLibraryCategoryActions {
   createCategory: (name: string) => Promise<FileLibraryActionState>;
   renameCategory: (
     categoryId: string,
@@ -14,6 +14,10 @@ export interface FileLibraryActions {
     direction: "up" | "down"
   ) => Promise<FileLibraryActionState>;
   deleteCategory: (categoryId: string) => Promise<FileLibraryActionState>;
+}
+
+export interface FileLibraryActions
+  extends Partial<FileLibraryCategoryActions> {
   createItem: (formData: FormData) => Promise<FileLibraryActionState>;
   batchCreateItems: (formData: FormData) => Promise<FileLibraryActionState>;
   updateItem: (formData: FormData) => Promise<FileLibraryActionState>;
@@ -27,7 +31,7 @@ export interface FileLibraryActions {
 
 export interface FileLibraryLabels {
   rowIdPrefix: string;
-  emptyIcon: "book" | "file";
+  emptyIcon: "book" | "file" | "award";
   totalTooltipPrefix: string;
   searchAriaLabel: string;
   allItemsLabel: string;
@@ -38,14 +42,14 @@ export interface FileLibraryLabels {
   editDialogTitle: string;
   createTabAriaLabel: string;
   titlePlaceholder: string;
-  categorySelectAriaLabel: string;
+  categorySelectAriaLabel?: string;
   activeCheckboxLabel: string;
   missingTitleError: string;
   missingFileError: string;
   saveErrorFallback: string;
-  categoriesDialogTitle: string;
-  categoriesDialogDescription: string;
-  categoryNewPlaceholder: string;
+  categoriesDialogTitle?: string;
+  categoriesDialogDescription?: string;
+  categoryNewPlaceholder?: string;
   clearTriggerPrefix: string;
   clearDialogTitlePrefix: string;
   clearDialogItemGenitive: string;

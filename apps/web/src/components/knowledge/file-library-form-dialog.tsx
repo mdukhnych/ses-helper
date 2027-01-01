@@ -53,7 +53,8 @@ interface BatchFileDraft {
 
 interface FileLibraryFormDialogProps {
   mode: "create" | "edit";
-  categories: FileLibraryCategory[];
+  categories?: FileLibraryCategory[];
+  enableCategories?: boolean;
   item?: FileLibraryItem;
   defaultCategoryId?: string | null;
   trigger?: React.ReactNode;
@@ -109,7 +110,8 @@ function FileTypeIcon({
 
 export function FileLibraryFormDialog({
   mode,
-  categories,
+  categories = [],
+  enableCategories = true,
   item,
   defaultCategoryId = null,
   trigger,
@@ -312,7 +314,9 @@ export function FileLibraryFormDialog({
         formData.append("id", item.id);
       }
       formData.append("title", trimmedTitle);
-      formData.append("categoryId", categoryId === "none" ? "" : categoryId);
+      if (enableCategories) {
+        formData.append("categoryId", categoryId === "none" ? "" : categoryId);
+      }
       formData.append("notes", notes.trim());
       formData.append("isActive", isActive ? "true" : "false");
       if (singleFile) {
@@ -346,7 +350,9 @@ export function FileLibraryFormDialog({
     setIsSubmitting(true);
     try {
       const formData = new FormData();
-      formData.append("categoryId", categoryId === "none" ? "" : categoryId);
+      if (enableCategories) {
+        formData.append("categoryId", categoryId === "none" ? "" : categoryId);
+      }
       formData.append("isActive", isActive ? "true" : "false");
       formData.append(
         "titlesJson",
@@ -405,8 +411,12 @@ export function FileLibraryFormDialog({
           </DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "Завантажте один файл із приміткою або одразу пакет файлів у вибрану категорію (PDF, фото, Word, Excel/CSV до 20 МБ)."
-              : "Змініть назву, категорію, примітку або замініть прикріплений файл."}
+              ? enableCategories
+                ? "Завантажте один файл із приміткою або одразу пакет файлів у вибрану категорію (PDF, фото, Word, Excel/CSV до 20 МБ)."
+                : "Завантажте один файл із приміткою або одразу пакет файлів (PDF, фото, Word, Excel/CSV до 20 МБ)."
+              : enableCategories
+                ? "Змініть назву, категорію, примітку або замініть прикріплений файл."
+                : "Змініть назву, примітку або замініть прикріплений файл."}
           </DialogDescription>
         </DialogHeader>
 
@@ -481,16 +491,18 @@ export function FileLibraryFormDialog({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <Label>Категорія</Label>
-                <AppSelect
-                  ariaLabel={labels.categorySelectAriaLabel}
-                  value={categoryId}
-                  onValueChange={setCategoryId}
-                  className="w-full"
-                  options={categoryOptions}
-                />
-              </div>
+              {enableCategories ? (
+                <div className="space-y-1.5">
+                  <Label>Категорія</Label>
+                  <AppSelect
+                    ariaLabel={labels.categorySelectAriaLabel ?? "Категорія"}
+                    value={categoryId}
+                    onValueChange={setCategoryId}
+                    className="w-full"
+                    options={categoryOptions}
+                  />
+                </div>
+              ) : null}
 
               <div className="space-y-1.5">
                 <Label htmlFor={notesInputId}>
@@ -623,16 +635,18 @@ export function FileLibraryFormDialog({
           ) : (
             /* Пакетне завантаження кількох файлів */
             <div className="space-y-3.5">
-              <div className="space-y-1.5">
-                <Label>Спільна категорія для завантажених файлів</Label>
-                <AppSelect
-                  ariaLabel="Категорія для пакета файлів"
-                  value={categoryId}
-                  onValueChange={setCategoryId}
-                  className="w-full"
-                  options={categoryOptions}
-                />
-              </div>
+              {enableCategories ? (
+                <div className="space-y-1.5">
+                  <Label>Спільна категорія для завантажених файлів</Label>
+                  <AppSelect
+                    ariaLabel="Категорія для пакета файлів"
+                    value={categoryId}
+                    onValueChange={setCategoryId}
+                    className="w-full"
+                    options={categoryOptions}
+                  />
+                </div>
+              ) : null}
 
               <input
                 ref={batchInputRef}

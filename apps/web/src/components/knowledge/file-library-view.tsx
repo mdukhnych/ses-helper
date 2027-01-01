@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Award,
   BookOpen,
   Download,
   Eye,
@@ -56,7 +57,8 @@ import type {
 
 interface FileLibraryViewProps {
   items: FileLibraryItem[];
-  categories: FileLibraryCategory[];
+  categories?: FileLibraryCategory[];
+  enableCategories?: boolean;
   isAdmin: boolean;
   pageTitle: string;
   isSectionHidden?: boolean;
@@ -287,7 +289,8 @@ function SortableColumnHeader({
 
 export function FileLibraryView({
   items,
-  categories,
+  categories = [],
+  enableCategories = true,
   isAdmin,
   pageTitle,
   isSectionHidden = false,
@@ -355,13 +358,16 @@ export function FileLibraryView({
   );
 
   const effectiveCategoryFilter = React.useMemo(() => {
+    if (!enableCategories) {
+      return "all";
+    }
     if (categoryFilter === "all" || categoryFilter === "uncategorized") {
       return categoryFilter;
     }
     return categories.some((cat) => cat.id === categoryFilter)
       ? categoryFilter
       : "all";
-  }, [categories, categoryFilter]);
+  }, [enableCategories, categories, categoryFilter]);
 
   const searchTokens = React.useMemo(
     () =>
@@ -535,9 +541,48 @@ export function FileLibraryView({
   };
 
   const hasActiveFilters =
-    effectiveCategoryFilter !== "all" || searchQuery.trim().length > 0;
+    (enableCategories && effectiveCategoryFilter !== "all") ||
+    searchQuery.trim().length > 0;
 
-  const EmptyStateIcon = labels.emptyIcon === "book" ? BookOpen : FileText;
+  const EmptyStateIcon =
+    labels.emptyIcon === "book"
+      ? BookOpen
+      : labels.emptyIcon === "award"
+        ? Award
+        : FileText;
+
+  const categoryActions =
+    enableCategories &&
+    actions.createCategory &&
+    actions.renameCategory &&
+    actions.moveCategory &&
+    actions.deleteCategory
+      ? {
+          createCategory: actions.createCategory,
+          renameCategory: actions.renameCategory,
+          moveCategory: actions.moveCategory,
+          deleteCategory: actions.deleteCategory,
+        }
+      : null;
+
+  const mobileSortOptions = React.useMemo(
+    () =>
+      enableCategories
+        ? [
+            { value: "title:asc", label: "Назва (А → Я)" },
+            { value: "title:desc", label: "Назва (Я → А)" },
+            { value: "category:asc", label: "Категорія (А → Я)" },
+            { value: "updatedAt:desc", label: "Спочатку новіші" },
+            { value: "updatedAt:asc", label: "Спочатку старіші" },
+          ]
+        : [
+            { value: "title:asc", label: "Назва (А → Я)" },
+            { value: "title:desc", label: "Назва (Я → А)" },
+            { value: "updatedAt:desc", label: "Спочатку новіші" },
+            { value: "updatedAt:asc", label: "Спочатку старіші" },
+          ],
+    [enableCategories]
+  );
 
   return (
     <div className="space-y-4 animate-page-enter">
@@ -568,13 +613,15 @@ export function FileLibraryView({
 
         {isAdmin ? (
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            <FileLibraryCategoriesDialog
-              categories={categories}
-              countByCategoryId={countByCategoryId}
-              actions={actions}
-              labels={labels}
-              onFeedback={setFeedback}
-            />
+            {categoryActions ? (
+              <FileLibraryCategoriesDialog
+                categories={categories}
+                countByCategoryId={countByCategoryId}
+                actions={categoryActions}
+                labels={labels}
+                onFeedback={setFeedback}
+              />
+            ) : null}
             <ClearFilteredItemsDialog
               itemsToDelete={filteredAndSorted}
               filterSummary={filterSummary}
@@ -585,7 +632,9 @@ export function FileLibraryView({
             <FileLibraryFormDialog
               mode="create"
               categories={categories}
+              enableCategories={enableCategories}
               defaultCategoryId={
+                enableCategories &&
                 effectiveCategoryFilter !== "all" &&
                 effectiveCategoryFilter !== "uncategorized"
                   ? effectiveCategoryFilter
@@ -650,14 +699,16 @@ export function FileLibraryView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <AppSelect
-              ariaLabel="Фільтр за категорією"
-              size="sm"
-              value={effectiveCategoryFilter}
-              onValueChange={setCategoryFilter}
-              className="w-full sm:w-52"
-              options={categorySelectOptions}
-            />
+            {enableCategories ? (
+              <AppSelect
+                ariaLabel="Фільтр за категорією"
+                size="sm"
+                value={effectiveCategoryFilter}
+                onValueChange={setCategoryFilter}
+                className="w-full sm:w-52"
+                options={categorySelectOptions}
+              />
+            ) : null}
 
             {/* Сортування для мобільних екранів (на десктопі сортується кліком по заголовках таблиці) */}
             <div className="w-full sm:w-44 md:hidden">
@@ -667,13 +718,7 @@ export function FileLibraryView({
                 value={mobileSortValue}
                 onValueChange={handleMobileSortChange}
                 className="w-full"
-                options={[
-                  { value: "title:asc", label: "Назва (А → Я)" },
-                  { value: "title:desc", label: "Назва (Я → А)" },
-                  { value: "category:asc", label: "Категорія (А → Я)" },
-                  { value: "updatedAt:desc", label: "Спочатку новіші" },
-                  { value: "updatedAt:asc", label: "Спочатку старіші" },
-                ]}
+                options={mobileSortOptions}
               />
             </div>
 
@@ -714,6 +759,7 @@ export function FileLibraryView({
               <FileLibraryFormDialog
                 mode="create"
                 categories={categories}
+                enableCategories={enableCategories}
                 actions={actions}
                 labels={labels}
                 onSuccess={(message) =>
@@ -729,7 +775,9 @@ export function FileLibraryView({
             {labels.noMatchTitle}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Спробуйте змінити пошуковий запит або категорію.
+            {enableCategories
+              ? "Спробуйте змінити пошуковий запит або категорію."
+              : "Спробуйте змінити пошуковий запит."}
           </p>
         </section>
       ) : (
@@ -747,14 +795,16 @@ export function FileLibraryView({
                       direction={sortDirection}
                       onToggle={handleToggleSort}
                     />
-                    <SortableColumnHeader
-                      label="Категорія"
-                      field="category"
-                      activeField={sortField}
-                      direction={sortDirection}
-                      onToggle={handleToggleSort}
-                      className="w-48"
-                    />
+                    {enableCategories ? (
+                      <SortableColumnHeader
+                        label="Категорія"
+                        field="category"
+                        activeField={sortField}
+                        direction={sortDirection}
+                        onToggle={handleToggleSort}
+                        className="w-48"
+                      />
+                    ) : null}
                     <SortableColumnHeader
                       label="Файл"
                       field="file"
@@ -830,20 +880,25 @@ export function FileLibraryView({
                           </div>
                         </td>
 
-                        <td className="border-r border-border/70 px-3 py-2.5 align-middle">
-                          {item.categoryName ? (
-                            <Badge variant="secondary" className="font-normal">
-                              <HighlightedText
-                                text={item.categoryName}
-                                tokens={searchTokens}
-                              />
-                            </Badge>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              Без категорії
-                            </span>
-                          )}
-                        </td>
+                        {enableCategories ? (
+                          <td className="border-r border-border/70 px-3 py-2.5 align-middle">
+                            {item.categoryName ? (
+                              <Badge
+                                variant="secondary"
+                                className="font-normal"
+                              >
+                                <HighlightedText
+                                  text={item.categoryName}
+                                  tokens={searchTokens}
+                                />
+                              </Badge>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                Без категорії
+                              </span>
+                            )}
+                          </td>
+                        ) : null}
 
                         <td className="border-r border-border/70 px-3 py-2.5 align-middle">
                           <div className="flex items-center gap-2">
@@ -956,6 +1011,7 @@ export function FileLibraryView({
                                     <FileLibraryFormDialog
                                       mode="edit"
                                       categories={categories}
+                                      enableCategories={enableCategories}
                                       item={item}
                                       actions={actions}
                                       labels={labels}
@@ -1040,7 +1096,7 @@ export function FileLibraryView({
                     ) : null}
 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                      {item.categoryName ? (
+                      {enableCategories && item.categoryName ? (
                         <Badge
                           variant="secondary"
                           className="h-5 px-1.5 text-[11px] font-normal"
@@ -1143,6 +1199,7 @@ export function FileLibraryView({
                           <FileLibraryFormDialog
                             mode="edit"
                             categories={categories}
+                            enableCategories={enableCategories}
                             item={item}
                             actions={actions}
                             labels={labels}

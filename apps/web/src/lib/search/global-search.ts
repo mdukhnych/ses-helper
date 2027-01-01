@@ -964,6 +964,92 @@ async function searchDocuments(
 }
 
 /* ============================================================================
+ * Провайдер 8b: Мотивації (файли з описом діючих мотивацій)
+ * ============================================================================ */
+async function searchMotivations(
+  ctx: SearchContext
+): Promise<GlobalSearchResultItem[]> {
+  if (!ctx.isAdmin && isNavEntryHidden("info-motivations", ctx.customization)) {
+    return [];
+  }
+
+  const { data: motivations } = await ctx.supabase
+    .from("motivations")
+    .select(
+      "id, title, notes, is_active, file:stored_files(original_name, mime_type)"
+    )
+    .order("title", { ascending: true });
+
+  if (!motivations || motivations.length === 0) {
+    return [];
+  }
+
+  const groupLabel = getResolvedNavTitle(
+    "info-motivations",
+    ctx.customization,
+    "Мотивації"
+  );
+  const sectionHidden = isNavEntryHidden(
+    "info-motivations",
+    ctx.customization
+  );
+
+  type MotivationSearchRow = {
+    id: string;
+    title: string;
+    notes: string;
+    is_active: boolean;
+    file:
+      | { original_name: string; mime_type: string }
+      | Array<{ original_name: string; mime_type: string }>
+      | null;
+  };
+
+  const scored: ScoredSearchItem[] = [];
+
+  for (const row of motivations as unknown as MotivationSearchRow[]) {
+    const file = Array.isArray(row.file) ? row.file[0] : row.file;
+    const fileName = file?.original_name ?? "";
+    const formatLabel = file
+      ? getInstructionFileFormatLabel(file.mime_type, file.original_name)
+      : undefined;
+
+    const secondary = [
+      groupLabel,
+      "мотивація діюча умови опис премія",
+      row.notes,
+      fileName,
+      formatLabel ?? "",
+    ].join(" ");
+
+    if (!matchesAllTokens(`${row.title} ${secondary}`, ctx.tokens)) {
+      continue;
+    }
+
+    const snippet = extractSnippet(row.notes, ctx.tokens);
+    const subtitle = snippet || fileName || undefined;
+
+    scored.push({
+      score:
+        scoreMatch(row.title, secondary, ctx.tokens) +
+        (row.is_active ? 5 : 0),
+      item: {
+        id: `motivation-${row.id}`,
+        category: "motivations",
+        groupLabel,
+        title: row.title,
+        subtitle,
+        meta: formatLabel,
+        href: `/info/motivations?item=${encodeURIComponent(row.id)}`,
+        isHidden: sectionHidden || !row.is_active,
+      },
+    });
+  }
+
+  return sortAndLimit(scored, 8);
+}
+
+/* ============================================================================
  * Провайдер 9: Рейтинги магазину (показники, зрізи та мотивації згідно з RLS)
  * ============================================================================ */
 async function searchStoreRatings(
@@ -1093,6 +1179,7 @@ const SEARCH_PROVIDERS: readonly SearchProviderFn[] = [
   searchPromoTable,
   searchInstructions,
   searchDocuments,
+  searchMotivations,
   searchStoreRatings,
   searchUsers,
 ];

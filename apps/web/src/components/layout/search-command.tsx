@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  Award,
   BookOpen,
   CornerDownLeft,
   FileText,
@@ -64,6 +65,7 @@ const CATEGORY_ICON: Record<GlobalSearchCategory, LucideIcon> = {
   promo_table: Table2,
   instructions: BookOpen,
   documents: FileText,
+  motivations: Award,
   ratings: Trophy,
   users: Users,
 };

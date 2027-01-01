@@ -12,6 +12,7 @@ export type GlobalSearchCategory =
   | "promo_table"
   | "instructions"
   | "documents"
+  | "motivations"
   | "ratings"
   | "users";
 

@@ -19,5 +19,7 @@ export type InstructionFileKind = FileLibraryFileKind;
 export type DocumentCategory = FileLibraryCategory;
 export type DocumentItem = FileLibraryItem;
 
+export type MotivationItem = FileLibraryItem;
+
 export const getInstructionFileCategory = getFileLibraryFileCategory;
 export const getInstructionFileFormatLabel = getFileLibraryFormatLabel;

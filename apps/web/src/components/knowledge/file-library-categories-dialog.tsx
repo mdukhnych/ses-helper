@@ -27,17 +27,14 @@ import {
 import { Input } from "@/components/ui/input";
 import type {
   FileLibraryActionState,
-  FileLibraryActions,
+  FileLibraryCategoryActions,
   FileLibraryLabels,
 } from "./file-library-types";
 
 interface FileLibraryCategoriesDialogProps {
   categories: FileLibraryCategory[];
   countByCategoryId: Record<string, number>;
-  actions: Pick<
-    FileLibraryActions,
-    "createCategory" | "renameCategory" | "moveCategory" | "deleteCategory"
-  >;
+  actions: FileLibraryCategoryActions;
   labels: Pick<
     FileLibraryLabels,
     | "categoriesDialogTitle"
