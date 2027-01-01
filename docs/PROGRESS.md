@@ -1,7 +1,7 @@
 # Прогрес та дорожня карта — SES-helper
 
 > **Останнє оновлення:** 2027-01-01
-> **Поточний етап:** `v0.15.0` — Щоденний рольовий дашборд на Головній (`/`) для `employee`, `store` та `admin` із блоком «Фокус дня / Оголошення», прихованою ЗП та днями народження команди
+> **Поточний етап:** `v0.15.1` — Фірмовий брендинг `SES` (векторний логотип, фавікони, PWA-маніфест та адаптивні іконки Android)
 
 ---
 
@@ -19,6 +19,13 @@
 ---
 
 ## Журнал виконаних етапів
+
+### 2027-01-01 — Фірмовий брендинг `SES` для Web, PWA та Android (`v0.15.1`)
+- **Векторний оригінал і генерація асетів (білі геометричні літери `SES` на чорному фоні `#000000`):**
+  - **Web та PWA (`apps/web/src/app/`, `apps/web/public/icons/`):** створено `icon.svg`, оновлено багаторозмірний `favicon.ico` (`16×16 / 32×32 / 48×48`), `apple-icon.png` (`180×180`), `manifest.ts` та іконки `icon-192.png`, `icon-512.png`, `icon-512-maskable.png`; оновлено `metadata` та `viewport` у `apps/web/src/app/layout.tsx`.
+  - **Android / Expo (`apps/mobile/assets/images/`, `apps/mobile/app.json`):** замінено всі стандартні іконки Expo на фірмові `SES` (`icon.png`, прозорий адаптивний `android-icon-foreground.png` у безпечній зоні 66%, суцільний чорний `android-icon-background.png`, монохромний `android-icon-monochrome.png` для Android 13+ Material You та `splash-icon.png`); оновлено `adaptiveIcon.backgroundColor: "#000000"` і параметри `expo-splash-screen`.
+- **Web UI (`BrandLogo`):**
+  - створено векторний компонент `apps/web/src/components/brand-logo.tsx` (із тонким контуром `dark:ring-white/15` для темної теми) та замінено стандартну іконку книжечки в боковому меню (`app-sidebar.tsx`) і шапці входу (`(auth)/layout.tsx`).
 
 ### 2027-01-01 — Щоденний рольовий дашборд на Головній (`/`) та блок «Фокус дня / Оголошення» (`v0.15.0`)
 - **БД та RLS (`supabase/migrations/20270101000007_add_dashboard_announcements.sql` + `database.ts`):**

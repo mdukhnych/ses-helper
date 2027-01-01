@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { BookOpen, ChevronRight, EyeOff, Settings } from "lucide-react";
+import { ChevronRight, EyeOff, Settings } from "lucide-react";
 import {
   DEFAULT_NAVIGATION_CUSTOMIZATION,
   USER_ROLE_LABELS,
@@ -54,6 +54,7 @@ import {
   type NavItem,
 } from "@/config/navigation";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/brand-logo";
 import { ManageNavigationDialog } from "./manage-navigation-dialog";
 
 interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
@@ -290,9 +291,7 @@ export function AppSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="SES-helper">
               <Link href="/" onClick={handleMobileNavigate}>
-                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                  <BookOpen className="size-4" />
-                </div>
+                <BrandLogo className="size-8 rounded-lg" />
                 <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                   <span className="truncate font-semibold tracking-tight">
                     SES-helper

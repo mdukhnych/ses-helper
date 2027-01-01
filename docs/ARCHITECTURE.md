@@ -22,7 +22,7 @@
 
 ### Маршрутизація та Layout (Route Groups)
 - **Next.js 16 App Router** у `apps/web/src/app/` розділено на дві Route Groups:
-  - `src/app/layout.tsx` — мінімальний кореневий layout (`lang="uk"`, `ThemeProvider` із підтримкою `light` / `dark` / `system`).
+  - `src/app/layout.tsx` — мінімальний кореневий layout (`lang="uk"`, `ThemeProvider` із підтримкою `light` / `dark` / `system`, `viewport`, PWA `manifest.ts` і фірмові іконки `SES`: `icon.svg`, `favicon.ico`, `apple-icon.png`, `/icons/icon-*.png`; у сайдбарі та `(auth)/layout.tsx` використовується векторний `BrandLogo`).
   - `src/app/(auth)/` — відкриті сторінки без `Sidebar` (центрований layout із перемикачем теми):
     - `/login` — вхід за Email + Пароль (самостійна реєстрація вимкнена);
     - `/forgot-password` — запит відновлення пароля на пошту;
